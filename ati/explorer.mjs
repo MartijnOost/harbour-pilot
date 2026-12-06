@@ -55,7 +55,7 @@ async function post(url, body) {
     method: "POST",
     headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(40000),
+    signal: AbortSignal.timeout(80000),
   })
   const json = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
@@ -85,7 +85,7 @@ async function propose(alreadyTried) {
   const user = JSON.stringify({ rules: RULES, already_tried: alreadyTried.slice(-60) })
   const text = process.env.EXPLORER_FIXTURE
     ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
-    : (await post(AGENT_URL, { system: SYSTEM, user, max_tokens: 1800 })).text
+    : (await post(AGENT_URL, { system: SYSTEM, user, max_tokens: 6000 })).text
   const list = parseProbes(text)
   propose.sample = Array.isArray(list) && list.length >= 5 ? null : text.slice(0, 500)
   return (Array.isArray(list) ? list : [])

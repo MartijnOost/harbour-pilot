@@ -14,7 +14,7 @@ def handler(e,ctx):
  b=e.get('body') or ''
  if len(b)>30000:return out(413,{'error':'too large'})
  try:
-  q=json.loads(b);sy=str(q['system'])[:8000];us=str(q['user'])[:20000];mt=max(100,min(int(q.get('max_tokens',1200)),2000))
+  q=json.loads(b);sy=str(q['system'])[:8000];us=str(q['user'])[:20000];mt=max(100,min(int(q.get('max_tokens',3000)),8000))
  except Exception:return out(400,{'error':'bad request'})
  if bump('agday#'+time.strftime('%Y-%m-%d'),172800)>int(os.environ['PER_DAY']):return out(429,{'error':'limit'})
  try:
