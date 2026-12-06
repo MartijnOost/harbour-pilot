@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ATI on a real API — try it · transformAItive</title>
+<title>The pilot: Harbour · transformAItive</title>
 <link rel="canonical" href="https://transformaitive.nl/ati-api-demo">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <meta name="description" content="ATI as the front door of a real API: ask the Promotions & Pricing team of a fictional food retailer for something, and get the API's own answer.">
@@ -116,20 +116,20 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-si
 <body>
 <header class="top"><div class="wrap">
   <a class="brand" href="/" aria-label="transformAItive">transform<span class="ai">AI</span>tive</a>
-  <nav aria-label="Main"><a href="/#approach">Approach</a><a href="/#measure">Measure</a><a href="/#who">Who</a><a href="/six-weeks">Six weeks</a><a href="/evalution" aria-current="page">ATI, not API</a><a href="/#writing">Writing</a><a href="/#contact">Contact</a></nav>
+  <nav aria-label="Main"><a href="/#approach">Approach</a><a href="/ati-api-demo" aria-current="page">Pilot</a><a href="/#who">Who</a><a href="/six-weeks">Six weeks</a><a href="/evalution">ATI, not API</a><a href="/#writing">Writing</a><a href="/#contact">Contact</a></nav>
 </div></header>
 
 <header class="demo">
-  <h1>ATI on a real API</h1>
-  <p class="sub">Ask the Promotions &amp; Pricing team for something. If their API can do it, you get the API's answer.</p>
+  <h1>The pilot: Harbour</h1>
+  <p class="sub">A real API, two explorers, a QA agent and an AI front door. All of it runs live.</p>
   <span class="badge" id="jbadge">judgments: —</span><span class="badge">API: Medusa, live</span><span class="badge sim" id="offline" hidden>front door unreachable</span>
 </header>
 <div class="intro">
-  <p>Harbour Group is a fictional food retailer with three store brands. Its Promotions &amp; Pricing team owns an API. ATI sits in front of it: a team asks in plain language, another agent asks in JSON. A judgment model answers typed questions about the request, code decides, and when the request fits the contract ATI makes the real calls with the requester's own rights.</p>
+  <p>Harbour Group is a fictional food retailer with three store brands, running on a real open-source commerce API. This is <a href="/#approach">the approach</a>, running. Under <b>Ontology</b> you see what the explorers found in the API and its code, and the questions only the team can answer. <b>System health</b> shows what the QA agent finds every hour. Under <b>Requests</b> you ask the Promotions &amp; Pricing team yourself: a judgment model answers typed questions about your request, code decides, and when it fits the contract ATI makes the real calls with the requester's own rights.</p>
   <p>Limits live in the API, not in ATI. Promotions end with their campaign. <a href="/evalution">The pattern</a> · <a href="/evalution-demo">The first demo</a></p>
 </div>
 
-<div class="tabs"><button class="chip" id="tab-req" aria-pressed="true">Requests</button><button class="chip" id="tab-health" aria-pressed="false">System health <b id="hcount"></b></button></div>
+<div class="tabs"><button class="chip" id="tab-health" aria-pressed="false">System health <b id="hcount"></b></button><button class="chip" id="tab-req" aria-pressed="true">Requests</button></div>
 
 <div class="scen" id="cases"><span>Try a case:</span></div>
 
@@ -407,8 +407,11 @@ $('tab-req').onclick = () => showTab(false);
 $('tab-health').onclick = () => showTab(true);
 health();
 if (location.hash === '#health') showTab(true);
-// More tabs (ontology) come from the ATI server, so they change together with what they show.
-document.body.appendChild(Object.assign(document.createElement('script'), { src: ATI_URL + '/ati/ui.js' }));
+// The ontology tab comes from the ATI server, so it changes together with what it shows. It is the first tab:
+// until it has loaded, the requests stay out of sight, and they come back if it cannot be loaded.
+const ontologyFirst = !['#health', '#requests'].includes(location.hash);
+if (ontologyFirst) { $('tab-req').setAttribute('aria-pressed', 'false'); $('cases').hidden = true; document.querySelector('main').hidden = true; document.querySelector('section.contract').hidden = true; }
+document.body.appendChild(Object.assign(document.createElement('script'), { src: ATI_URL + '/ati/ui.js', onerror: () => { if (ontologyFirst) showTab(false); } }));
 
 // ---- Setup ----
 for (const [id, r] of Object.entries(ROLES)) {

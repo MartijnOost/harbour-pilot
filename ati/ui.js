@@ -26,7 +26,7 @@
 
   const button = Object.assign(document.createElement('button'), { className: 'chip', id: 'tab-onto', textContent: 'Ontology' });
   button.setAttribute('aria-pressed', 'false');
-  document.querySelector('.tabs').appendChild(button);
+  document.querySelector('.tabs').prepend(button); // the explorers' work comes first
   const section = Object.assign(document.createElement('section'), { className: 'health onto', id: 'onto', hidden: true });
   document.querySelector('footer').before(section);
 
@@ -176,5 +176,5 @@
   }
   button.onclick = show;
   for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
-  if (location.hash === '#ontology') show();
+  if (!['#health', '#requests'].includes(location.hash)) show();
 })();
