@@ -85,7 +85,7 @@
       <div class="panel"><h3>Things</h3>${list(o.things, (t) => `<li><b>${esc(t.name)}</b>${src(t.source === 'contract' ? 'contract' : 'observed')}<span class="seen">${esc(t.is)}</span>${(t.key_facts ?? []).map((f) => `<span class="seen">· ${esc(f)}</span>`).join('')}</li>`)}</div>
       <div class="panel"><h3>How they relate</h3>${list(o.relations, (r) => `<li><b>${esc(r.from)}</b> → <b>${esc(r.to)}</b>${src(r.source === 'contract' ? 'contract' : 'observed')}<span class="seen">${esc(r.how)}</span></li>`)}</div>
       <div class="panel"><h3>Rules the API enforces</h3>${list(o.rules, (r) => `<li>${esc(r.statement)}${src('observed')}<span class="seen">${esc(r.seen ?? '')}</span></li>`)}</div>
-      <div class="panel"><h3>${isDraft ? 'What sits oddly together' : 'Known tensions'}</h3>${list(o.tensions, (t) => `<li>${esc(t.statement)}<span class="seen">${esc(t.seen ?? '')}</span></li>`)}</div>
+      <div class="panel"><h3>${isDraft ? 'Potential contradictions' : 'Known contradictions'}</h3>${list(o.tensions, (t) => `<li>${esc(t.statement)}<span class="seen">${esc(t.seen ?? '')}</span></li>`)}</div>
     </div>`;
   }
 
