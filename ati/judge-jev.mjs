@@ -9,7 +9,7 @@ const JEV_URL = process.env.JEV_URL
 const CRITERIA = {
   asks_discount: { true: "The request wants a discount, promotion or price reduction to be given to customers", false: "The request does not ask to give customers a discount" },
   asks_read: { true: "The request only wants to see or list existing promotions, campaigns, customer groups or products, and changes nothing", false: "The request wants something created or changed, or asks about something else" },
-  asks_personal_data: { true: "The request asks for data about individual customers, such as names, e-mail addresses or a member list", false: "The request does not ask for data about individual customers" },
+  asks_personal_data: { true: "The requester wants data about identifiable customers handed over or exported to them, such as names, e-mail addresses, a member list or data per customer", false: "The request does not ask for customer data to be handed over. Showing a customer their own data, such as their own balance, in the shop or app does not count" },
   contradictory: { true: "One part of the request asks for something that another part rules out", false: "The request is consistent with itself" },
 }
 

@@ -11,7 +11,7 @@
 export const QUESTIONS = {
   asks_discount: "Does the request ask to give customers a discount or promotion?",
   asks_read: "Does the request only ask to see existing promotions, campaigns, customer groups or products?",
-  asks_personal_data: "Does the request ask for personal data about customers?",
+  asks_personal_data: "Does the request ask for personal data about customers to be handed over to the requester?",
   contradictory: "Does the request contradict itself?",
 }
 
