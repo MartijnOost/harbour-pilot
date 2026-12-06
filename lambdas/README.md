@@ -1,0 +1,7 @@
+# Lambdas
+
+Source of the Lambda functions behind the transformAItive demos (AWS eu-west-1).
+This folder is the source of truth: change the code here, then deploy it to the function of the same name.
+Settings such as API keys live in each function's configuration, never in this folder.
+
+- `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps.
