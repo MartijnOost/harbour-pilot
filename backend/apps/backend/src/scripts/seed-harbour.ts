@@ -17,7 +17,9 @@ import {
 } from "@medusajs/framework/utils"
 import {
   createApiKeysWorkflow,
+  createCustomerAccountWorkflow,
   createCustomerGroupsWorkflow,
+  linkCustomersToCustomerGroupWorkflow,
   createProductsWorkflow,
   createSalesChannelsWorkflow,
   createUserAccountWorkflow,
@@ -115,6 +117,29 @@ export default async function seedHarbour({ container }: ExecArgs) {
       input: { customersData: [{ name: "Members" }] },
     })
     members = result[0]
+  }
+
+  // One member, so the member discount can be checked end to end (used by the tester).
+  const customerModule = container.resolve(Modules.CUSTOMER)
+  const memberEmail = "member@harbour.test"
+  let [member] = await customerModule.listCustomers({ email: memberEmail })
+  if (!member && process.env.HARBOUR_PW_MEMBER) {
+    const registered = await auth.register("emailpass", {
+      body: { email: memberEmail, password: process.env.HARBOUR_PW_MEMBER },
+    } as never)
+    if (!registered.success || !registered.authIdentity) {
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Could not register ${memberEmail}: ${registered.error}`)
+    }
+    const { result } = await createCustomerAccountWorkflow(container).run({
+      input: {
+        authIdentityId: registered.authIdentity.id,
+        customerData: { email: memberEmail, first_name: "Mia", last_name: "Member" },
+      },
+    })
+    member = result as never
+    await linkCustomersToCustomerGroupWorkflow(container).run({
+      input: { id: members.id, add: [member.id] },
+    })
   }
 
   // ---- Catalogue ----------------------------------------------------------

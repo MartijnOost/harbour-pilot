@@ -18,6 +18,10 @@ step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
 cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
 
 ENVB="set -a && . /etc/harbour/backend.env && set +a"
+# The tester's member account needs a password the seed can use.
+grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env || echo "HARBOUR_PW_MEMBER=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
+grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/backend.env || grep "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+
 step "installing dependencies"
 as "cd $ROOT/backend && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
 
@@ -29,6 +33,7 @@ fi
 SEED=$(as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa exec ./src/scripts/seed-harbour.ts" | grep "^HARBOUR_SEED " | sed 's/^HARBOUR_SEED //')
 SHOP_KEY=$(echo "$SEED" | jq -r .publishable_keys.fresh)
 [ -n "$SHOP_KEY" ] && [ "$SHOP_KEY" != "null" ]
+echo "$SEED" > "$ROOT/ati/seed.json" && chown harbour:harbour "$ROOT/ati/seed.json"
 
 step "building the API"
 as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa build"
@@ -51,6 +56,7 @@ HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
 HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
+HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
 ENV
 chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
 touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
@@ -71,3 +77,34 @@ curl -fs https://api.harbour.transformaitive.nl/health >/dev/null
 as "cd $ROOT/backend/apps/storefront && npx next build"
 systemctl restart harbour-shop
 step "DONE: shop, API and ATI are running"
+
+# The tester: after every deploy and once an hour. Promotions end with their campaign, so there is no nightly reset.
+cat > /etc/systemd/system/harbour-tester.service <<UNIT
+[Unit]
+Description=Harbour tester
+After=harbour-api.service harbour-ati.service
+[Service]
+Type=oneshot
+User=harbour
+WorkingDirectory=$ROOT/ati
+EnvironmentFile=/etc/harbour/ati.env
+ExecStart=/usr/bin/node tester.mjs
+UNIT
+cat > /etc/systemd/system/harbour-tester.timer <<UNIT
+[Unit]
+Description=Run the Harbour tester every hour
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=120
+[Install]
+WantedBy=timers.target
+UNIT
+cat > /etc/cron.d/harbour <<CRON
+# New commits on main are deployed within five minutes.
+*/5 * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
+CRON
+systemctl daemon-reload
+systemctl enable --now harbour-tester.timer >/dev/null 2>&1
+sleep 20
+systemctl start --no-block harbour-tester.service
+step "tester started"

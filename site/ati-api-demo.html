@@ -100,6 +100,17 @@ section.contract .panel{padding:14px 14px 4px}
 #swagger .opblock.touched{box-shadow:0 0 0 3px var(--acc2)}
 #swagger .swagger-ui .scheme-container{display:none}
 footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-size:13px}
+.tabs{max-width:1240px;margin:0 auto;padding:0 16px 14px;display:flex;gap:8px}
+.tabs .chip{font-weight:650}
+.tabs b{font-weight:650;color:var(--bad)}
+.health{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+.health .counts{grid-template-columns:repeat(4,1fr);max-width:40rem;margin-bottom:14px}
+.hgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(19rem,1fr));gap:14px;align-items:start}
+.find{border:1px solid var(--line);border-left:4px solid var(--bad);border-radius:6px;padding:8px 10px;font-size:13px;margin-top:8px}
+.find.contract{border-left-color:var(--acc2)}.find.flow{border-left-color:var(--per)}
+.find .tag{display:inline-block;margin:0 4px 0 0}
+.find span:not(.tag){display:block;color:var(--mute);font-size:12px;margin-top:3px;word-break:break-word}
+.holds{font-size:13px;color:var(--mute);margin:8px 0 0;padding-left:18px}
 </style>
 </head>
 <body>
@@ -115,8 +126,10 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-si
 </header>
 <div class="intro">
   <p>Harbour Group is a fictional food retailer with three store brands. Its Promotions &amp; Pricing team owns an API. ATI sits in front of it: a team asks in plain language, another agent asks in JSON. A judgment model answers typed questions about the request, code decides, and when the request fits the contract ATI makes the real calls with the requester's own rights.</p>
-  <p>Limits live in the API, not in ATI. The data is reset every night. <a href="/evalution">The pattern</a> · <a href="/evalution-demo">The first demo</a></p>
+  <p>Limits live in the API, not in ATI. Promotions end with their campaign. <a href="/evalution">The pattern</a> · <a href="/evalution-demo">The first demo</a></p>
 </div>
+
+<div class="tabs"><button class="chip" id="tab-req" aria-pressed="true">Requests</button><button class="chip" id="tab-health" aria-pressed="false">System health <b id="hcount"></b></button></div>
 
 <div class="scen" id="cases"><span>Try a case:</span></div>
 
@@ -180,6 +193,12 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-si
     <h2><span class="d" style="background:#2f6fa8"></span>The contract<small>cut from the real Medusa Admin API (MIT) · calls ATI made are outlined</small></h2>
     <div id="swagger"></div>
   </div>
+</section>
+
+<section class="health" id="health" hidden>
+  <div class="intro" style="padding:0 0 14px"><p>A tester explores this setup after every deploy and once an hour, with the same rights as the teams and customers it plays. It looks for three things: the API answering differently from its contract, a rule that can be bypassed, and a flow that breaks. Each finding goes to the team that owns the product. <a href="https://github.com/MartijnOost/harbour-pilot/issues?q=is%3Aissue+is%3Aopen+label%3Atester" target="_blank" rel="noopener">Open findings on GitHub</a></p></div>
+  <div class="counts" id="hsum"></div>
+  <div class="hgrid" id="hteams"></div>
 </section>
 
 <footer><div class="wrap">transform<span class="ai">AI</span>tive is a trade name of East Consulting BV · BE 0466.098.064 · Amsterdam</div></footer>
@@ -360,6 +379,34 @@ async function refresh() {
     $('log').textContent = log.map((l) => `${l.at.slice(11, 19)}  ${l.requester?.id ?? ''}  ${l.verdict ?? l.state ?? ''}${l.statuses ? '  ' + l.statuses.join(',') : ''}`).join('\n') || 'Nothing yet.';
   } catch { $('offline').hidden = false; }
 }
+
+// ---- System health: what the tester found ----
+const KINDS = { contract: 'Contract', rule: 'Rule', flow: 'Flow' };
+async function health() {
+  try {
+    const h = await (await fetch(ATI_URL + '/ati/health')).json();
+    if (!h.summary) { $('hsum').innerHTML = ''; $('hteams').innerHTML = '<p class="reading">The tester has not run yet.</p>'; return; }
+    $('hcount').textContent = h.summary.failed ? '· ' + h.summary.failed : '';
+    const when = new Date(h.run_at).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    $('hsum').innerHTML = `<div><b>${h.summary.checks}</b><span>checks</span></div><div><b>${h.summary.passed}</b><span>hold</span></div><div><b>${h.summary.failed}</b><span>findings</span></div><div><b style="font-size:.8rem;line-height:1.7">${esc(when)}</b><span>last run</span></div>`;
+    const since = (iso) => { const d = Math.floor((Date.now() - new Date(iso)) / 864e5); return d < 1 ? 'found today' : `open for ${d} day${d > 1 ? 's' : ''}`; };
+    $('hteams').innerHTML = [...new Set(h.checks.map((c) => c.owner))].map((owner) => {
+      const mine = h.checks.filter((c) => c.owner === owner), bad = mine.filter((c) => c.status === 'fail'), good = mine.filter((c) => c.status === 'pass');
+      return `<div class="panel"><h2><span class="d" style="background:${bad.length ? 'var(--bad)' : 'var(--ok)'}"></span>${esc(owner)}<small>${bad.length} finding${bad.length === 1 ? '' : 's'} · ${good.length} hold</small></h2>` +
+        bad.map((c) => `<div class="find ${c.kind}"><span class="tag">${KINDS[c.kind]}</span> <b>${esc(c.title)}</b><span>${esc(c.evidence)}</span><span>${since(c.first_failed)}</span></div>`).join('') +
+        `<details><summary>${good.length} check${good.length === 1 ? '' : 's'} that hold</summary><ul class="holds">${good.map((c) => `<li>${esc(c.title)}</li>`).join('')}</ul></details></div>`;
+    }).join('');
+  } catch { $('hteams').innerHTML = '<p class="reading">Could not reach the front door.</p>'; }
+}
+function showTab(healthTab) {
+  $('tab-req').setAttribute('aria-pressed', !healthTab); $('tab-health').setAttribute('aria-pressed', healthTab);
+  $('cases').hidden = healthTab; document.querySelector('main').hidden = healthTab; document.querySelector('section.contract').hidden = healthTab; $('health').hidden = !healthTab;
+  if (healthTab) health();
+}
+$('tab-req').onclick = () => showTab(false);
+$('tab-health').onclick = () => showTab(true);
+health();
+if (location.hash === '#health') showTab(true);
 
 // ---- Setup ----
 for (const [id, r] of Object.entries(ROLES)) {

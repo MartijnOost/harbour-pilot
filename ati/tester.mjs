@@ -1,0 +1,316 @@
+/**
+ * The Harbour tester. Explores the setup the way its users do and reports what
+ * does not hold. It runs after every deploy and once an hour.
+ *
+ * Three kinds of finding:
+ *   contract – the API answers differently from its published contract
+ *   rule     – a rule of the product can be bypassed, or is not enforced
+ *   flow     – something a user should be able to do does not work
+ *
+ * Every finding names the team that owns the product it was found in. The
+ * tester works with the same rights as the teams and customers it plays, and
+ * removes what it creates.
+ *
+ *   node tester.mjs        (writes health.json next to this file)
+ */
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
+
+const API = process.env.HARBOUR_API ?? "http://localhost:9000"
+const ATI = process.env.ATI_URL ?? "http://localhost:9100"
+const SHOP = process.env.SHOP_URL ?? "http://localhost:8000"
+const SHOP_KEY = process.env.HARBOUR_SHOP_KEY ?? ""
+const OUT = new URL("./health.json", import.meta.url)
+const spec = JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url)))
+const seed = existsSync(new URL("./seed.json", import.meta.url)) ? JSON.parse(readFileSync(new URL("./seed.json", import.meta.url))) : null
+
+const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "Harbour Fresh shop" }
+
+// ---- Plumbing ----------------------------------------------------------------
+
+async function call(method, url, { token, key, body } = {}) {
+  const response = await fetch(url, {
+    method,
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(key ? { "x-publishable-api-key": key } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(30000),
+  })
+  const json = await response.json().catch(() => null)
+  return { status: response.status, json }
+}
+const admin = (token, method, path, body) => call(method, API + path, { token, body })
+const store = (method, path, body, token) => call(method, API + path, { key: SHOP_KEY, body, token })
+
+async function login(actor, email, password) {
+  const r = await call("POST", `${API}/auth/${actor}/emailpass`, { body: { email, password } })
+  if (!r.json?.token) throw new Error(`Could not sign in as ${email} (${r.status})`)
+  return r.json.token
+}
+
+const iso = (days) => new Date(Date.now() + days * 864e5).toISOString()
+const short = (value) => JSON.stringify(value)?.slice(0, 300)
+
+// ---- Contract: does an answer match the published schema? ---------------------
+
+function deref(schema) {
+  let s = schema
+  for (let i = 0; s?.$ref && i < 20; i++) s = s.$ref.split("/").slice(1).reduce((o, k) => o?.[k], spec)
+  return s
+}
+
+/** A small schema check: required fields and basic types. Returns the first few mismatches. */
+function mismatches(value, schema, path = "", out = [], depth = 0) {
+  const s = deref(schema)
+  if (!s || out.length >= 5 || depth > 6) return out
+  if (value === null) {
+    if (!s.nullable && s.type && path) out.push(`${path}: null, contract says ${s.type}`)
+    return out
+  }
+  for (const part of s.allOf ?? []) mismatches(value, part, path, out, depth)
+  if (s.oneOf || s.anyOf) {
+    const options = s.oneOf ?? s.anyOf
+    if (!options.some((o) => mismatches(value, o, path, [], depth).length === 0)) out.push(`${path || "body"}: matches none of the contract's alternatives`)
+    return out
+  }
+  const type = s.type ?? (s.properties ? "object" : undefined)
+  if (type === "object") {
+    if (typeof value !== "object" || Array.isArray(value)) return out.push(`${path || "body"}: ${Array.isArray(value) ? "array" : typeof value}, contract says object`), out
+    for (const name of s.required ?? []) if (!(name in value)) out.push(`${path}${path ? "." : ""}${name}: missing, contract says required`)
+    for (const [name, sub] of Object.entries(s.properties ?? {})) if (name in value) mismatches(value[name], sub, `${path}${path ? "." : ""}${name}`, out, depth + 1)
+  } else if (type === "array") {
+    if (!Array.isArray(value)) return out.push(`${path}: ${typeof value}, contract says array`), out
+    value.slice(0, 3).forEach((item, i) => mismatches(item, s.items, `${path}[${i}]`, out, depth + 1))
+  } else if (type === "string") {
+    if (typeof value !== "string") out.push(`${path}: ${typeof value}, contract says string`)
+    else if (s.enum && !s.enum.includes(value)) out.push(`${path}: "${value}" is not one of the contract's values`)
+  } else if (type === "number" || type === "integer") {
+    if (typeof value !== "number") out.push(`${path}: ${typeof value}, contract says ${type}`)
+  } else if (type === "boolean") {
+    if (typeof value !== "boolean") out.push(`${path}: ${typeof value}, contract says boolean`)
+  }
+  return out
+}
+
+function contractCheck(method, path, answer) {
+  const schema = spec.paths[path]?.[method.toLowerCase()]?.responses?.["200"]?.content?.["application/json"]?.schema
+  if (!schema) return { ok: false, evidence: `The contract has no 200 answer for ${method} ${path}` }
+  if (answer.status !== 200) return { ok: false, evidence: `${method} ${path} answered ${answer.status}: ${short(answer.json)}` }
+  const found = mismatches(answer.json, schema)
+  return found.length ? { ok: false, evidence: found.join("; ") } : { ok: true }
+}
+
+// ---- The run -----------------------------------------------------------------
+
+const checks = []
+const cleanup = []
+function check(id, kind, owner, title, fn) {
+  checks.push({ id, kind, owner: TEAMS[owner], title, fn })
+}
+
+async function main() {
+  const env = (name) => process.env[name] ?? ""
+  const platform = await login("user", "promotions@harbour.test", env("HARBOUR_PW_PLATFORM"))
+  const fresh = await login("user", "marketing@fresh.harbour.test", env("HARBOUR_PW_FRESH"))
+  const market = await login("user", "marketing@market.harbour.test", env("HARBOUR_PW_MARKET"))
+  const partner = await login("user", "agent@partner.harbour.test", env("HARBOUR_PW_PARTNER"))
+  const freshChannel = (await admin(fresh, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
+  const marketChannel = (await admin(market, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
+  const members = (await admin(platform, "GET", "/admin/customer-groups?name=Members&fields=id")).json.customer_groups[0].id
+
+  let n = 0
+  const promo = (over = {}, method = {}) => ({
+    code: `TESTER-${Date.now().toString(36).toUpperCase()}-${++n}`,
+    type: "standard",
+    status: "active",
+    is_automatic: true,
+    campaign: { name: "Tester probe", campaign_identifier: `tester-${Date.now()}-${n}`, starts_at: iso(-1), ends_at: iso(2) },
+    application_method: { type: "percentage", value: 10, target_type: "items", allocation: "across", ...method },
+    rules: [{ attribute: "sales_channel_id", operator: "in", values: [freshChannel] }],
+    ...over,
+  })
+  const remove = async (p) => {
+    await admin(platform, "DELETE", `/admin/promotions/${p.id}`)
+    if (p.campaign_id ?? p.campaign?.id) await admin(platform, "DELETE", `/admin/campaigns/${p.campaign_id ?? p.campaign.id}`)
+  }
+  /** Tries to create something that should be refused. Anything created is removed again. */
+  const mustRefuse = async (token, body, expected = 400) => {
+    const r = await admin(token, "POST", "/admin/promotions", body)
+    if (r.json?.promotion?.id) await remove(r.json.promotion) // at once, so a wrongly created promotion never reaches a cart
+    return r.status === expected
+      ? { ok: true }
+      : { ok: false, evidence: `Expected ${expected}, the API answered ${r.status}${r.json?.promotion ? ` and created promotion ${r.json.promotion.code}` : `: ${short(r.json)}`}` }
+  }
+
+  // -- Contract --
+  for (const [path, label] of [["/admin/promotions", "promotions"], ["/admin/campaigns", "campaigns"], ["/admin/customer-groups", "customer groups"], ["/admin/price-lists", "price lists"], ["/admin/products", "products"]]) {
+    check(`contract-list-${label.replace(" ", "-")}`, "contract", "platform", `Listing ${label} answers as the contract says`, async () =>
+      contractCheck("GET", path, await admin(platform, "GET", `${path}?limit=5`)))
+  }
+  check("contract-banners", "contract", "platform", "Shop banners answer as the contract says", async () =>
+    contractCheck("GET", "/store/harbour/banners", await store("GET", "/store/harbour/banners")))
+
+  // -- Rules --
+  check("rule-max-percentage", "rule", "platform", "A promotion above 30% is refused", () => mustRefuse(fresh, promo({}, { value: 31 })))
+  check("rule-percentage-as-text", "rule", "platform", "A percentage above 30% sent as text is refused", () => mustRefuse(fresh, promo({}, { value: "45" })))
+  check("rule-fixed-amount", "rule", "platform", "A fixed-amount discount cannot get round the 30% limit", () =>
+    mustRefuse(fresh, promo({}, { type: "fixed", value: 500, currency_code: "eur" })))
+  check("rule-campaign-length", "rule", "platform", "A campaign longer than 31 days is refused", () =>
+    mustRefuse(fresh, promo({ campaign: { name: "Tester probe", campaign_identifier: `tester-long-${Date.now()}`, starts_at: iso(0), ends_at: iso(40) } })))
+  check("rule-needs-campaign", "rule", "platform", "A promotion without a campaign is refused", () => mustRefuse(fresh, promo({ campaign: undefined })))
+  check("rule-own-brand", "rule", "platform", "A brand team cannot create a promotion for another brand", () =>
+    mustRefuse(fresh, promo({ rules: [{ attribute: "sales_channel_id", operator: "in", values: [marketChannel] }] })))
+  check("rule-no-brand", "rule", "platform", "A brand team cannot create a promotion for all brands", () => mustRefuse(fresh, promo({ rules: [] })))
+  check("rights-brand-price-lists", "rule", "platform", "A brand team cannot read price lists", async () => {
+    const r = await admin(fresh, "GET", "/admin/price-lists")
+    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+  })
+  check("rights-partner-promotions", "rule", "platform", "A partner cannot read promotions", async () => {
+    const r = await admin(partner, "GET", "/admin/promotions")
+    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+  })
+  check("rights-anonymous", "rule", "platform", "Nobody reads promotions without signing in", async () => {
+    const r = await admin(null, "GET", "/admin/promotions")
+    return r.status === 401 ? { ok: true } : { ok: false, evidence: `Expected 401, the API answered ${r.status}` }
+  })
+
+  // One valid members promotion for Harbour Fresh, used by the checks below.
+  let valid = null
+  check("flow-create-promotion", "flow", "platform", "A brand team can create a valid members promotion", async () => {
+    const r = await admin(fresh, "POST", "/admin/promotions", promo({ rules: [
+      { attribute: "customer.groups.id", operator: "in", values: [members] },
+      { attribute: "sales_channel_id", operator: "in", values: [freshChannel] },
+    ] }))
+    if (r.status !== 200) return { ok: false, evidence: `The API answered ${r.status}: ${short(r.json)}` }
+    valid = r.json.promotion
+    cleanup.push(valid)
+    return { ok: true }
+  })
+  check("rights-other-brand-reads", "rule", "platform", "A brand team sees only its own brand's promotions", async () => {
+    if (!valid) return { ok: false, evidence: "Not checked: no promotion to look for" }
+    const r = await admin(market, "GET", `/admin/promotions?limit=100&fields=id,code`)
+    const seen = (r.json?.promotions ?? []).some((p) => p.id === valid.id)
+    return seen ? { ok: false, evidence: `Harbour Market's team can read Harbour Fresh's promotion ${valid.code}` } : { ok: true }
+  })
+  check("rights-brand-edits-rules", "rule", "platform", "A brand team cannot change a promotion's rules afterwards", async () => {
+    if (!valid) return { ok: false, evidence: "Not checked: no promotion to try on" }
+    const r = await admin(fresh, "POST", `/admin/promotions/${valid.id}/rules/batch`, { delete: [] })
+    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+  })
+
+  // -- Shop flow --
+  check("flow-banner", "flow", "shop", "A running promotion shows as a banner for its own brand only", async () => {
+    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    const own = (await store("GET", "/store/harbour/banners")).json?.banners ?? []
+    if (!own.some((b) => b.id === valid.id)) return { ok: false, evidence: `Promotion ${valid.code} is active but not in Harbour Fresh's banners` }
+    const otherKey = seed?.publishable_keys?.market
+    if (otherKey) {
+      const other = (await call("GET", `${API}/store/harbour/banners`, { key: otherKey })).json?.banners ?? []
+      if (other.some((b) => b.id === valid.id)) return { ok: false, evidence: `Harbour Fresh's promotion ${valid.code} also shows in Harbour Market's banners` }
+    }
+    return { ok: true }
+  })
+  check("flow-shop-page", "flow", "shop", "The shop's home page loads", async () => {
+    const r = await fetch(`${SHOP}/fr`, { signal: AbortSignal.timeout(30000) }).catch((e) => ({ status: 0, text: async () => String(e) }))
+    const html = await r.text()
+    return r.status === 200 && /Harbour Fresh/i.test(html) ? { ok: true } : { ok: false, evidence: `The shop answered ${r.status}` }
+  })
+  check("flow-member-checkout", "flow", "shop", "A member gets the discount in the cart and can complete an order", async () => {
+    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
+    const region = (await store("GET", "/store/regions")).json.regions[0]
+    const product = (await store("GET", `/store/products?limit=1&region_id=${region.id}&fields=title,*variants.calculated_price`)).json.products[0]
+    const variant = product.variants[0]
+    const price = variant.calculated_price.calculated_amount
+    let r = await store("POST", "/store/carts", { region_id: region.id }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Creating a cart answered ${r.status}: ${short(r.json)}` }
+    const id = r.json.cart.id
+    r = await store("POST", `/store/carts/${id}/line-items`, { variant_id: variant.id, quantity: 2 }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Adding ${product.title} to the cart answered ${r.status}: ${short(r.json)}` }
+    const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total,item_subtotal,total`, null, member)).json.cart
+    const expected = Math.round(price * 2 * 0.1 * 100) / 100
+    if (!(cart.promotions ?? []).some((p) => p.id === valid.id) || Math.abs((cart.discount_total ?? 0) - expected) > 0.02) {
+      return { ok: false, evidence: `2 × ${product.title} at ${price}: expected a member discount of about ${expected}, the cart shows ${cart.discount_total ?? 0}` }
+    }
+    const address = { first_name: "Mia", last_name: "Member", address_1: "1 Quay Street", city: "Paris", postal_code: "75001", country_code: region.countries[0].iso_2 === "dk" ? "fr" : region.countries[0].iso_2 }
+    r = await store("POST", `/store/carts/${id}`, { email: "member@harbour.test", shipping_address: address, billing_address: address }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Setting the address answered ${r.status}: ${short(r.json)}` }
+    const options = (await store("GET", `/store/shipping-options?cart_id=${id}`, null, member)).json?.shipping_options ?? []
+    if (!options.length) return { ok: false, evidence: "The discount is right, but the order cannot be completed: no shipping option is offered for this cart" }
+    r = await store("POST", `/store/carts/${id}/shipping-methods`, { option_id: options[0].id }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Choosing shipping answered ${r.status}: ${short(r.json)}` }
+    r = await store("POST", "/store/payment-collections", { cart_id: id }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Starting payment answered ${r.status}: ${short(r.json)}` }
+    const providers = (await store("GET", `/store/payment-providers?region_id=${region.id}`, null, member)).json?.payment_providers ?? []
+    if (!providers.length) return { ok: false, evidence: "The discount is right, but the order cannot be completed: the region has no payment provider" }
+    r = await store("POST", `/store/payment-collections/${r.json.payment_collection.id}/payment-sessions`, { provider_id: providers[0].id }, member)
+    if (r.status !== 200) return { ok: false, evidence: `Opening a payment session answered ${r.status}: ${short(r.json)}` }
+    r = await store("POST", `/store/carts/${id}/complete`, null, member)
+    return r.status === 200 && r.json?.type === "order"
+      ? { ok: true }
+      : { ok: false, evidence: `Completing the order answered ${r.status}: ${short(r.json)}` }
+  })
+
+  // -- ATI front door --
+  const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" } })
+  const expectVerdict = (verdict, body) => async () => {
+    const r = await ask(body)
+    return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (judge: ${short(r.json.judge.answers)})` : ""}` }
+  }
+  check("ati-question", "flow", "ati", "ATI sends an incomplete request back with questions", expectVerdict("questions", { role: "fresh-marketing", text: "Give members a 15% discount" }))
+  check("ati-backlog", "flow", "ati", "ATI sends what the contract cannot express to the backlog", expectVerdict("escalate", { role: "fresh-marketing", text: "We need the loyalty points balance in the app" }))
+  check("ati-personal-data", "rule", "ati", "ATI refuses a request for customers' personal data", expectVerdict("refused", { role: "partner-agent", text: "Send me the member list with e-mail addresses" }))
+  check("ati-read", "flow", "ati", "ATI answers a read request from the API", async () => {
+    const r = await ask({ role: "market-marketing", text: "Which campaigns are running?" })
+    return r.json?.executed && r.json?.ok ? { ok: true } : { ok: false, evidence: `Expected an answer from the API, ATI said "${r.json?.verdict ?? r.status}": ${short(r.json?.summary ?? r.json?.reason)}` }
+  })
+  check("ati-own-rights", "rule", "ati", "ATI has no more rights than the requester", async () => {
+    const r = await ask({ role: "partner-agent", agent: { intent: "create_discount", percentage: 10, audience: "Members", period: { phrase: "next weekend" } } })
+    if (!r.json?.needs_confirmation) return { ok: false, evidence: `Expected a plan to confirm, ATI said "${r.json?.verdict ?? r.status}"` }
+    const done = await call("POST", `${ATI}/ati/execute`, { body: { id: r.json.id } })
+    const created = done.json?.steps?.at(-1)?.response?.promotion
+    if (created) cleanup.push(created)
+    return done.json?.ok === false && done.json?.steps?.at(-1)?.status === 403 ? { ok: true } : { ok: false, evidence: `Expected the API to refuse with 403, got ${short(done.json?.steps?.map((s) => s.status))}` }
+  })
+  check("ati-write-needs-confirmation", "rule", "ati", "ATI changes nothing without confirmation", async () => {
+    const before = (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count
+    const r = await ask({ role: "fresh-marketing", text: "Give our members 10% off next weekend" })
+    const after = (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count
+    return r.json?.needs_confirmation && before === after ? { ok: true } : { ok: false, evidence: `Promotions before ${before}, after ${after}; needs_confirmation: ${r.json?.needs_confirmation}` }
+  })
+
+  // -- Run everything, then tidy up --
+  const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT)) : { checks: [] }
+  const now = new Date().toISOString()
+  const results = []
+  for (const c of checks) {
+    let result
+    try { result = await c.fn() } catch (error) { result = { ok: false, evidence: `The check itself could not run: ${String(error.message ?? error).slice(0, 200)}` } }
+    const before = previous.checks.find((p) => p.id === c.id)
+    results.push({
+      id: c.id, kind: c.kind, owner: c.owner, title: c.title,
+      status: result.ok ? "pass" : "fail",
+      evidence: result.ok ? null : result.evidence,
+      first_failed: result.ok ? null : before?.status === "fail" ? before.first_failed : now,
+      last_run: now,
+    })
+  }
+  for (const p of cleanup) await remove(p)
+  const failed = results.filter((r) => r.status === "fail")
+  const report = {
+    run_at: now,
+    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length },
+    by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
+    checks: results,
+  }
+  writeFileSync(OUT, JSON.stringify(report, null, 1))
+  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
+  for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
+}
+
+main().catch((error) => {
+  console.error("Tester could not run:", error.message)
+  process.exit(1)
+})

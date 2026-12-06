@@ -1,0 +1,34 @@
+name: Tester findings to issues
+# Keeps one GitHub issue per open finding of the Harbour tester, and closes it when the check holds again.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+permissions:
+  issues: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const health = await (await fetch("https://ati.harbour.transformaitive.nl/ati/health")).json();
+            if (!health.summary) return;
+            const { owner, repo } = context.repo;
+            const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: "open", labels: "tester" });
+            const marker = (id) => `<!-- tester:${id} -->`;
+            for (const check of health.checks) {
+              const issue = open.find((i) => (i.body ?? "").includes(marker(check.id)));
+              if (check.status === "fail" && !issue) {
+                await github.rest.issues.create({
+                  owner, repo,
+                  title: `[${check.kind}] ${check.title}`,
+                  labels: ["tester", check.kind],
+                  body: `${marker(check.id)}\n**Owning team:** ${check.owner}\n**Kind:** ${check.kind}\n**First found:** ${check.first_failed}\n\n**What the tester saw**\n${check.evidence}\n\nFound by the Harbour tester. This issue closes by itself when the check holds again.\nHealth: https://transformaitive.nl/ati-api-demo#health`,
+                });
+              } else if (check.status === "pass" && issue) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: `The check holds again (run of ${health.run_at}).` });
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: "closed" });
+              }
+            }

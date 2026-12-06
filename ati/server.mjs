@@ -145,6 +145,8 @@ async function handleRequest(input, ip) {
     id,
     requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
     request: agent ? { agent } : { text },
+    // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
+    source: input.source === "tester" ? "tester" : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
     verdict: decision.verdict,
     reason: decision.reason,
@@ -211,6 +213,10 @@ createServer(async (req, res) => {
       // What the Harbour Fresh shop shows right now, straight from the store API.
       const r = await fetch(`${API}/store/harbour/banners`, { headers: { "x-publishable-api-key": process.env.HARBOUR_SHOP_KEY ?? "" } })
       return send(r.status, await r.json().catch(() => ({ banners: [] })))
+    }
+    if (req.method === "GET" && path === "/ati/health") {
+      const file = new URL("./health.json", import.meta.url)
+      return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
     }
     if (req.method === "GET" && path === "/ati/log") {
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).slice(-50) : []

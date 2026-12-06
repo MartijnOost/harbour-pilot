@@ -96,8 +96,6 @@ systemctl enable caddy >/dev/null && systemctl restart caddy
 cat > /etc/cron.d/harbour <<CRON
 # New commits on main are deployed within five minutes.
 */5 * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
-# Nightly reset of everything visitors created.
-30 2 * * * harbour cd $ROOT/backend/apps/backend && set -a && . /etc/harbour/backend.env && set +a && npx medusa exec ./src/scripts/reset-harbour.ts >> /tmp/harbour-reset.log 2>&1
 CRON
 
 step "bootstrap done, deploying"
