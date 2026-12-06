@@ -3,6 +3,7 @@
   const css = `
 .onto h3{font:700 .95rem/1.3 var(--sans);margin:0 0 8px}
 .onto .src{font:11px var(--mono);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.src.code{background:#e9e4f7;color:#3d2f7a}.onto a.where{font:11px var(--mono);margin-left:6px;white-space:nowrap}
 .src.contract{background:#e3eef7;color:#1f4f7a}.src.observed{background:#dcefe3;color:#1d5a36}.src.team{background:#efe6f7;color:#4e3278}.src.you{background:#fdf1d6;color:#7a5a12}
 .onto li{margin:5px 0;font-size:13px}.onto ul{margin:0;padding-left:18px}
 .onto li span.seen{display:block;color:var(--mute);font-size:12px}
@@ -40,7 +41,8 @@
   const chats = {};
   let data = null;
 
-  const src = (s) => `<span class="src ${s}">${{ contract: 'from the contract', observed: 'observed', team: 'from the team', you: 'your answer, in this browser only' }[s] ?? 'observed'}</span>`;
+  const src = (s) => `<span class="src ${s}">${{ contract: 'from the contract', observed: 'observed', code: 'from the code', team: 'from the team', you: 'your answer, in this browser only' }[s] ?? 'observed'}</span>`;
+  const where = (x) => (x.file && x.line ? `<a class="where" href="https://github.com/MartijnOost/harbour-pilot/blob/main/${encodeURI(x.file)}#L${x.line}" target="_blank" rel="noopener">${esc(x.file.split('/').pop())}:${x.line}</a>` : '');
   const list = (items, row) => (items?.length ? `<ul>${items.map(row).join('')}</ul>` : '<p class="reading">Nothing yet.</p>');
   const when = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const post = async (path, body) => {
@@ -84,20 +86,20 @@
     return `<div class="hgrid">
       <div class="panel"><h3>Things</h3>${list(o.things, (t) => `<li><b>${esc(t.name)}</b>${src(t.source === 'contract' ? 'contract' : 'observed')}<span class="seen">${esc(t.is)}</span>${(t.key_facts ?? []).map((f) => `<span class="seen">· ${esc(f)}</span>`).join('')}</li>`)}</div>
       <div class="panel"><h3>How they relate</h3>${list(o.relations, (r) => `<li><b>${esc(r.from)}</b> → <b>${esc(r.to)}</b>${src(r.source === 'contract' ? 'contract' : 'observed')}<span class="seen">${esc(r.how)}</span></li>`)}</div>
-      <div class="panel"><h3>Rules the API enforces</h3>${list(o.rules, (r) => `<li>${esc(r.statement)}${src('observed')}<span class="seen">${esc(r.seen ?? '')}</span></li>`)}</div>
-      <div class="panel"><h3>${isDraft ? 'Potential contradictions' : 'Known contradictions'}</h3>${list(o.tensions, (t) => `<li>${esc(t.statement)}<span class="seen">${esc(t.seen ?? '')}</span></li>`)}</div>
+      <div class="panel"><h3>Rules the API enforces</h3>${list(o.rules, (r) => `<li>${esc(r.statement)}${src(r.source === 'code' ? 'code' : 'observed')}${where(r)}<span class="seen">${esc(r.seen ?? '')}</span></li>`)}</div>
+      <div class="panel"><h3>${isDraft ? 'Potential contradictions' : 'Known contradictions'}</h3>${list(o.tensions, (t) => `<li>${esc(t.statement)}<span class="seen">${esc(t.seen ?? '')}</span>${t.in_the_code ? `<span class="seen">${src('code')}${where(t)} ${esc(t.in_the_code)}</span>` : ''}</li>`)}</div>
     </div>`;
   }
 
   function paint() {
     const { draft, confirmed, team_can_answer } = data;
-    const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this product's things are, how they relate, and which rules the API enforces. It is drafted from two sources only, the published contract and the observed behaviour, and redone when either changes. The explorer cannot know what the team meant, so intent is put as questions for the team to answer below. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
+    const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this product's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent is put as questions for the team to answer below. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
     if (!draft && !confirmed) { section.innerHTML = intro + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
     let html = intro;
     if (confirmed) html += `<p><span class="state ok">confirmed by the team</span></p>${view(confirmed, false)}`;
     if (draft && (!confirmed || draft.based_on !== confirmed.based_on)) {
       const open = draft.questions.filter((q) => !q.answered).length;
-      html += `<p style="margin-top:${confirmed ? 28 : 0}px"><span class="state">${confirmed ? 'new draft: contract or behaviour changed' : 'draft'}</span> <span class="reading">drafted ${esc(when(draft.drafted_at))} from the contract and ${esc(draft.sources?.observed ?? 'probes')}</span></p><p style="font-size:14px;max-width:80ch">${esc(draft.summary)}</p>${view(draft, true)}
+      html += `<p style="margin-top:${confirmed ? 28 : 0}px"><span class="state">${confirmed ? 'new draft: contract or behaviour changed' : 'draft'}</span> <span class="reading">drafted ${esc(when(draft.drafted_at))} from the contract, ${esc(draft.sources?.observed ?? 'probes')}${draft.sources?.code ? ' and ' + esc(draft.sources.code) : ''}</span></p><p style="font-size:14px;max-width:80ch">${esc(draft.summary)}</p>${view(draft, true)}
       <div class="k" style="margin-top:18px">Questions only the team can answer · ${open} open</div>
       <div class="mode">${teamOk ? '<b>You answer as the team.</b> Each answer is confirmed at once and recorded.' : `<span><b>Sandbox.</b> Your answers stay in this browser and change nothing for others.</span>${team_can_answer ? '<span><input type="password" placeholder="Team key" data-key aria-label="Team key" style="width:11rem"> <button class="btn" data-act="key">I am on the team</button></span>' : ''}`}<span class="reading" data-keymsg></span></div>
       ${draft.questions.map(questionHtml).join('') || '<p class="reading">None.</p>'}`;

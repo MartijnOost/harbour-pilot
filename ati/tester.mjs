@@ -16,6 +16,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
 import { draftOntology, confirmed, meaningFindings } from "./ontology.mjs"
+import { exploreCode, codeFindings } from "./code-explorer.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -345,7 +346,9 @@ async function main() {
   results.push(...explored.checks)
   // The explorer's probes are observations too.
   for (const p of explored.stats?.last_probes ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
-  const ontology = await draftOntology({ spec, observations, now })
+  // The code explorer reads the code behind the API (only when it changed); the ontology uses all three sources.
+  const code = await exploreCode({ now })
+  const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
   for (const p of cleanup) await remove(p)
   const failed = results.filter((r) => r.status === "fail")
@@ -354,12 +357,14 @@ async function main() {
     summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
+    code,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,
   }
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
+  console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
