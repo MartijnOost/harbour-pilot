@@ -196,7 +196,7 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-si
 </section>
 
 <section class="health" id="health" hidden>
-  <div class="intro" style="padding:0 0 14px"><p>A tester explores this setup after every deploy and once an hour, with the same rights as the teams and customers it plays. It looks for three things: the API answering differently from its contract, a rule that can be bypassed, and a flow that breaks. Each finding goes to the team that owns the product. <a href="https://github.com/MartijnOost/harbour-pilot/issues?q=is%3Aissue+is%3Aopen+label%3Atester" target="_blank" rel="noopener">Open findings on GitHub</a></p></div>
+  <div class="intro" style="padding:0 0 14px"><p>The QA agent checks this setup after every deploy and once an hour, with the same rights as the teams and customers it plays. It looks for four things: the API answering differently from its contract, a rule that can be bypassed, a flow that breaks, and the API doing something else than the team said it should. Each finding goes to the team that owns the product, and closes only when the check holds again. For each finding about a rule, a developer agent drafts a fix or says why it cannot; a person on the team decides. <a href="https://github.com/MartijnOost/harbour-pilot/issues?q=is%3Aissue+is%3Aopen+label%3Atester" target="_blank" rel="noopener">Open findings on GitHub</a> · <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">Proposed fixes on GitHub</a></p></div>
   <div class="counts" id="hsum"></div>
   <div class="hgrid" id="hteams"></div>
 </section>
@@ -385,7 +385,15 @@ const KINDS = { contract: 'Contract', rule: 'Rule', flow: 'Flow' };
 async function health() {
   try {
     const h = await (await fetch(ATI_URL + '/ati/health')).json();
-    if (!h.summary) { $('hsum').innerHTML = ''; $('hteams').innerHTML = '<p class="reading">The tester has not run yet.</p>'; return; }
+    // What the developer agent did with each finding. The page still works when this cannot be read.
+    const dev = await fetch(ATI_URL + '/ati/proposals').then((r) => r.json()).catch(() => ({ proposals: [], declined: {} }));
+    const fix = (c) => {
+      const p = (dev.proposals ?? []).find((x) => x.finding_id === c.id), no = (dev.declined ?? {})[c.id];
+      if (p) return `<span><b>Developer agent:</b> fix proposed, waiting for the team to review. ${esc(p.explanation)} <a href="https://github.com/MartijnOost/harbour-pilot/pulls?q=is%3Apr+head%3Aagent-fix%2F${encodeURIComponent(c.id)}" target="_blank" rel="noopener">The pull request</a></span>`;
+      if (no) return `<span><b>Developer agent:</b> no fix proposed. ${esc(no)}</span>`;
+      return '';
+    };
+    if (!h.summary) { $('hsum').innerHTML = ''; $('hteams').innerHTML = '<p class="reading">The QA agent has not run yet.</p>'; return; }
     $('hcount').textContent = h.summary.failed ? '· ' + h.summary.failed : '';
     const when = new Date(h.run_at).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
     $('hsum').innerHTML = `<div><b>${h.summary.checks}</b><span>checks</span></div><div><b>${h.summary.passed}</b><span>hold</span></div><div><b>${h.summary.failed}</b><span>findings</span></div><div><b style="font-size:.8rem;line-height:1.7">${esc(when)}</b><span>last run</span></div>`;
@@ -393,7 +401,7 @@ async function health() {
     $('hteams').innerHTML = [...new Set(h.checks.map((c) => c.owner))].map((owner) => {
       const mine = h.checks.filter((c) => c.owner === owner), bad = mine.filter((c) => c.status === 'fail'), good = mine.filter((c) => c.status === 'pass');
       return `<div class="panel"><h2><span class="d" style="background:${bad.length ? 'var(--bad)' : 'var(--ok)'}"></span>${esc(owner)}<small>${bad.length} finding${bad.length === 1 ? '' : 's'} · ${good.length} hold</small></h2>` +
-        bad.map((c) => `<div class="find ${c.kind}"><span class="tag">${KINDS[c.kind]}</span> <b>${esc(c.title)}</b><span>${esc(c.evidence)}</span><span>${since(c.first_failed)}</span></div>`).join('') +
+        bad.map((c) => `<div class="find ${c.kind}"><span class="tag">${KINDS[c.kind]}</span> <b>${esc(c.title)}</b><span>${esc(c.evidence)}</span><span>${since(c.first_failed)}</span>${fix(c)}</div>`).join('') +
         `<details><summary>${good.length} check${good.length === 1 ? '' : 's'} that hold</summary><ul class="holds">${good.map((c) => `<li>${esc(c.title)}</li>`).join('')}</ul></details></div>`;
     }).join('');
   } catch { $('hteams').innerHTML = '<p class="reading">Could not reach the front door.</p>'; }
