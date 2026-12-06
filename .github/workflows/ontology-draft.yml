@@ -11,12 +11,14 @@ jobs:
   draft:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - name: Fetch the draft and update the branch
+        env:
+          TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
           curl -fsS https://ati.harbour.transformaitive.nl/ati/ontology -o /tmp/ontology.json
           node -e '
             const fs = require("fs");
