@@ -26,7 +26,8 @@ export async function judge(text, questions) {
   }
   const response = await fetch(JEV_URL, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    // The relay lets this server in on its own key; browsers get in by their origin.
+    headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(15000),
   })

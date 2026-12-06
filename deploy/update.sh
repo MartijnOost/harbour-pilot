@@ -33,8 +33,10 @@ for i in $(seq 1 60); do curl -fs http://127.0.0.1:9000/health >/dev/null && bre
 curl -fs http://127.0.0.1:9000/health >/dev/null
 step "API is up"
 
+grep -q "^JEV_KEY=" /etc/harbour/secrets.env || echo "JEV_KEY=$(openssl rand -hex 32)" >> /etc/harbour/secrets.env
 . /etc/harbour/secrets.env
 cat > /etc/harbour/ati.env <<ENV
+JEV_KEY=$JEV_KEY
 HARBOUR_API=http://127.0.0.1:9000
 ATI_PORT=9100
 ATI_CORS=https://transformaitive.nl,https://www.transformaitive.nl,https://transformaitive.com,https://www.transformaitive.com

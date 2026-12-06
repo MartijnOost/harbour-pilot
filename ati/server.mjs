@@ -11,7 +11,7 @@
  * audit log and a rate limit.
  */
 import { createServer } from "node:http"
-import { randomUUID } from "node:crypto"
+import { randomUUID, createHash } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide } from "./decide.mjs"
@@ -203,6 +203,10 @@ createServer(async (req, res) => {
       return send(200, { roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, kind: r.kind })) })
     }
     if (req.method === "GET" && path === "/ati/contract") return send(200, contract)
+    if (req.method === "GET" && path === "/ati/relay-key-hash") {
+      // Only the fingerprint of this server's relay key. The relay stores it to recognise this server; the key itself never leaves.
+      return send(200, { sha256: process.env.JEV_KEY ? createHash("sha256").update(process.env.JEV_KEY).digest("hex") : null })
+    }
     if (req.method === "GET" && path === "/ati/banners") {
       // What the Harbour Fresh shop shows right now, straight from the store API.
       const r = await fetch(`${API}/store/harbour/banners`, { headers: { "x-publishable-api-key": process.env.HARBOUR_SHOP_KEY ?? "" } })
