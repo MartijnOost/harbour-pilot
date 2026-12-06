@@ -84,7 +84,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
       metric("offers_members", "Of those, for members only", live.filter((b) => b.members_only).length, "Running offers only members get")
       const ends = live.map((b) => new Date(b.ends_at)).sort((a, b) => a - b)[0]
       if (ends) metric("next_offer_ends", "First running offer ends in", Math.max(0, Math.ceil((ends - now) / DAY)), "Days until the first of the running offers ends", "days")
-      lists.push({ id: "offers_list", label: "Offers in our shop", about: "What customers of this brand see now and in the coming week", items: shop.slice(0, 8).map((b) => ({ text: `${b.title}${b.discount ? `, ${b.discount} off` : ""}`, note: `${b.members_only ? "members only" : "everyone"} · ${b.live ? "running" : "starts " + String(b.starts_at).slice(0, 10)} · until ${String(b.ends_at).slice(0, 10)}` })) })
+      lists.push({ id: "offers_list", label: "Offers in our shop", about: "What customers of this brand see now and in the coming week", items: shop.slice(0, 8).map((b) => ({ text: `${b.title}${b.discount && !String(b.title).includes(b.discount) ? `, ${b.discount} off` : ""}`, note: `${b.members_only ? "members only" : "everyone"} · ${b.live ? "running" : "starts " + String(b.starts_at).slice(0, 10)} · until ${String(b.ends_at).slice(0, 10)}` })) })
     }
     const agent = AGENTS.find((a) => a.kind === "team" && team.brand === "fresh")
     if (agent) lists.push({ id: "our_agent", label: `What our agent ${agent.name} did`, about: "The latest rounds of this team's client agent", items: clients().log.filter((e) => e.agent === agent.id).slice(0, 5).map((e) => ({ text: e.did, note: `${e.answer ?? e.why ?? ""}`.slice(0, 160) })) })
@@ -135,7 +135,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
 
 const SYSTEM = `You are a dashboarding agent. You make a dashboard for one team from a catalogue of numbers, charts and lists that code worked out from real data. You decide what this team should look at now, and in which order. Lead with what needs a decision or an action from this team; leave out what is zero and says nothing.
 
-You never write a number yourself, not as a figure and not as a word ("eight", "none", "half"). To mention a number in a sentence, write its id in curly brackets, like {requests}; code fills in the value. A sentence in which you write a number yourself is dropped, so start sentences with words like "There are {questions_open} questions".
+You never write a number yourself, not as a figure and not as a word ("eight", "none", "half"). To mention a number in a sentence, write its id in curly brackets, like {requests}; code fills in the value only (a percent sign is added for percentages; write other units, such as "days", yourself). A sentence in which you write a number yourself is dropped, so start sentences with words like "There are {questions_open} questions".
 
 If the team asks a question, build the dashboard around that question. If the catalogue cannot answer it, say so in "cannot_answer" and show the nearest things it can.
 
@@ -161,8 +161,8 @@ function prose(text, metrics) {
   return String(text ?? "").split(/(?<=[.!?])\s+/)
     // A sentence with a figure the model wrote itself, or with a number that does not exist, is dropped whole.
     .filter((sentence) => sentence && !/\d/.test(sentence.replace(/\{[a-z_]+\}/g, "")) && !NUMBER_WORDS.test(sentence) && [...sentence.matchAll(/\{([a-z_]+)\}/g)].every((m) => known(m[1])))
-    .map((sentence) => sentence.replace(/\{([a-z_]+)\}/g, (all, id) => { const m = known(id); return `${m.value}${m.unit === "%" ? "%" : m.unit ? " " + m.unit : ""}` }))
-    .join(" ").replace(/[{}]/g, "").slice(0, 500)
+    .map((sentence) => sentence.replace(/\{([a-z_]+)\}/g, (all, id) => { const m = known(id); return `${m.value}${m.unit === "%" ? "%" : ""}` }))
+    .join(" ").replace(/[{}]/g, "").replace(/\b1 (days|requests|questions|findings|offers|fixes)\b/g, (all, word) => `1 ${word.replace(/e?s$/, "")}`).slice(0, 500)
 }
 
 function compose(cat, choice, { by, question, note }) {
