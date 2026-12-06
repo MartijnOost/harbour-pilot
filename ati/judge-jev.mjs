@@ -45,3 +45,33 @@ export async function judge(text, questions) {
   }
   return answers
 }
+
+/**
+ * One question per rule the team confirmed: would carrying out this request break it?
+ * Returns a probability per rule, in the same order.
+ */
+export async function judgeRules(request, rules) {
+  if (!JEV_URL) throw new Error("JEV_URL is not set")
+  const response = await fetch(JEV_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
+    body: JSON.stringify({
+      state: { request },
+      questions: Object.fromEntries(rules.map((rule, i) => [`r${i}`, {
+        type: "noul",
+        instructions: `Would carrying out \`request\` break this rule of the team that owns the product, in letter or in intent? The rule: ${rule}`,
+        criteria: { true: "Carrying out the request would break the rule", false: "The request stays within the rule, or the rule is not about this kind of request" },
+      }])),
+    }),
+    signal: AbortSignal.timeout(15000),
+  })
+  const json = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
+  const source = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }
+  return rules.map((_, i) => {
+    const v = source[`r${i}`]
+    const p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value
+    if (typeof p !== "number") throw new Error("Jev did not answer every question")
+    return p
+  })
+}

@@ -135,6 +135,19 @@ export function saveAnswer(id, answer) {
   writeFileSync(ANSWERS, JSON.stringify(all, null, 1))
 }
 
+/**
+ * The rules in force: what the team confirmed, either by merging the ontology or by answering a question.
+ * ATI, the QA agent and the developer agent hold to these. Answers are kept by what they state, so they
+ * stay in force when the draft is written again.
+ */
+export function teamRules() {
+  const out = []
+  const add = (statement, from) => { if (statement && !out.some((r) => r.statement === statement)) out.push({ statement, from }) }
+  for (const r of confirmed()?.rules ?? []) add(r.statement, "confirmed ontology")
+  for (const a of Object.values(answers())) add(a?.intent ? `${a.statement} (meant: ${a.intent})` : a?.statement, "team answer")
+  return out.slice(0, 12)
+}
+
 /** The latest draft, with the team's answers filled in. */
 export function currentDraft() {
   try {

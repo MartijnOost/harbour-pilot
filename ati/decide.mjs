@@ -183,3 +183,15 @@ export function decide({ text, agent, answers, requester, contract }) {
     reason: "The contract has no way to express this. It goes to the Promotions & Pricing backlog, with this request as evidence.",
   }
 }
+
+/**
+ * A plan the API would accept is still held to what the owning team confirmed.
+ * The judge says how likely each rule is broken; these bands decide.
+ */
+export function againstRules(rules, probabilities) {
+  const broken = rules.filter((_, i) => probabilities[i] >= HIGH)
+  if (broken.length) return { verdict: "refused", reason: `The owning team confirmed a rule that this request would break: "${broken[0].statement}" The API itself would still accept it today; ATI holds to what the team means.` }
+  const unsure = rules.filter((_, i) => probabilities[i] > LOW)
+  if (unsure.length) return { verdict: "people", reason: `The judge is not sure whether this stays within a rule the owning team confirmed: "${unsure[0].statement}" People decide.` }
+  return null
+}

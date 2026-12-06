@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url"
 
 const AGENT_URL = process.env.AGENT_URL
 const KEY = process.env.JEV_KEY
-const REPO = fileURLToPath(new URL("..", import.meta.url))
+export const REPO = fileURLToPath(new URL("..", import.meta.url))
 const OUT = new URL("./code-findings.json", import.meta.url)
 const VERSION = 1
 
@@ -41,7 +41,7 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
 }
 At most 14 rules, 8 allowed, 8 hints.`
 
-function files() {
+export function files() {
   const out = []
   const walk = (dir) => {
     for (const name of readdirSync(dir)) {

@@ -92,10 +92,11 @@
   }
 
   function paint() {
-    const { draft, confirmed, team_can_answer } = data;
+    const { draft, confirmed, team_can_answer, in_force } = data;
     const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this product's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent is put as questions for the team to answer below. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
     if (!draft && !confirmed) { section.innerHTML = intro + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
     let html = intro;
+    if (in_force?.length) html += `<div class="panel"><h3>In force: ${in_force.length} rule${in_force.length === 1 ? '' : 's'} the team confirmed</h3><p class="reading">ATI holds every change to these, also where the API would still accept it. The QA agent probes against them and the developer agent drafts fixes towards them.</p>${list(in_force, (r) => `<li>${esc(r.statement)}${src('team')}</li>`)}</div>`;
     if (confirmed) html += `<p><span class="state ok">confirmed by the team</span></p>${view(confirmed, false)}`;
     if (draft && (!confirmed || draft.based_on !== confirmed.based_on)) {
       const open = draft.questions.filter((q) => !q.answered).length;

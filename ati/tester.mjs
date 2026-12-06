@@ -15,7 +15,8 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
-import { draftOntology, confirmed, meaningFindings } from "./ontology.mjs"
+import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
+import { develop } from "./developer.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -341,7 +342,7 @@ async function main() {
     tokens: { fresh, market, partner },
     ids: { freshChannel, marketChannel, members },
     tried: checks.map((c) => c.title),
-    rules: (confirmed()?.rules ?? []).map((r) => r.statement).filter(Boolean),
+    rules: teamRules().map((r) => r.statement),
   }).catch((error) => ({ checks: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...explored.checks)
   // The explorer's probes are observations too.
@@ -350,6 +351,8 @@ async function main() {
   const code = await exploreCode({ now })
   const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
+  // The developer agent drafts a fix for one open finding; a person on the team decides about it on GitHub.
+  const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   const failed = results.filter((r) => r.status === "fail")
   const report = {
@@ -358,6 +361,8 @@ async function main() {
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
     code,
+    developer,
+    rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,
@@ -365,6 +370,7 @@ async function main() {
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
+  console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)

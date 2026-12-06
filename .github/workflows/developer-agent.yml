@@ -1,0 +1,26 @@
+name: Developer agent proposals to pull requests
+# Turns what the developer agent drafted into pull requests. It never merges: a person on the team reviews and decides.
+on:
+  schedule:
+    - cron: "37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the proposals and open pull requests
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          curl -fsS https://ati.harbour.transformaitive.nl/ati/proposals -o /tmp/proposals.json
+          # The script is taken from main, so a proposal cannot change how proposals are handled.
+          cp .github/scripts/proposals-to-prs.mjs /tmp/proposals-to-prs.mjs
+          node /tmp/proposals-to-prs.mjs /tmp/proposals.json

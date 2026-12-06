@@ -14,8 +14,9 @@ import { createServer } from "node:http"
 import { randomUUID, createHash } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
-import { decide } from "./decide.mjs"
-import { currentDraft, confirmed, saveAnswer, effectOf } from "./ontology.mjs"
+import { decide, againstRules } from "./decide.mjs"
+import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
+import { proposals } from "./developer.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -151,7 +152,7 @@ async function handleRequest(input, ip) {
     requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
-    source: ["tester", "team", "sandbox"].includes(input.source) ? input.source : "visitor",
+    source: ["tester", "team", "sandbox", "mcp"].includes(input.source) ? input.source : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
     verdict: decision.verdict,
     reason: decision.reason,
@@ -166,6 +167,25 @@ async function handleRequest(input, ip) {
     return [200, base]
   }
   const writes = decision.plan.some((c) => c.method !== "GET")
+  // A change the API would accept is still held to what the owning team confirmed in its ontology.
+  const rules = writes ? teamRules() : []
+  if (rules.length) {
+    let held
+    try {
+      const subject = { asked_by: role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
+      const ps = process.env.RULES_JUDGE_FIXTURE ? rules.map(() => Number(process.env.RULES_JUDGE_FIXTURE)) : await (await import("./judge-jev.mjs")).judgeRules(subject, rules.map((r) => r.statement))
+      base.team_rules = rules.map((r, i) => ({ statement: r.statement, from: r.from, breaks: ps[i] }))
+      held = againstRules(rules, ps)
+    } catch (error) {
+      // Not checked means not carried out.
+      held = { verdict: "people", reason: `This could not be checked against the ${rules.length} rule(s) the owning team confirmed (${String(error.message ?? error).slice(0, 80)}). People decide.` }
+    }
+    if (held) {
+      const body = { ...base, verdict: held.verdict, reason: held.reason, plan: undefined }
+      if (base.source !== "sandbox") audit(body)
+      return [200, body]
+    }
+  }
   if (writes) {
     pending.set(id, { decision, role: input.role, expires: Date.now() + 10 * 60e3 })
     audit({ ...base, state: "awaiting confirmation" })
@@ -264,6 +284,68 @@ async function handleTalk(input) {
   }
 }
 
+// ---- The same door for agents: Model Context Protocol ---------------------------
+
+const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
+const MCP_TOOLS = [
+  {
+    name: "list_requesters",
+    title: "Who can ask",
+    description: "Lists the requesters this front door knows. Every request is carried out with that requester's own rights in the API, never more.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+  },
+  {
+    name: "ask",
+    title: "Ask the Promotions & Pricing team",
+    description: "Ask the Promotions & Pricing team of Harbour Group for something, in plain language (for example: \"10% off for members this weekend\", or \"which promotions are running?\"). A judge reads the request and code decides: it is answered from the API at once (reads), prepared as a plan that waits for `confirm` (changes), answered with questions, sent to people or to the team's backlog, or refused. Changes are never carried out by this call.",
+    inputSchema: { type: "object", properties: { requester: { type: "string", enum: PUBLIC_ROLES, description: "Who is asking; see list_requesters" }, request: { type: "string", maxLength: 500, description: "The request, in plain language" } }, required: ["requester", "request"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
+    name: "confirm",
+    title: "Carry out a prepared plan",
+    description: "Carries out a plan that `ask` prepared, exactly as it was shown, within 10 minutes. Call it only after the person you act for has seen the plan and agreed.",
+    inputSchema: { type: "object", properties: { id: { type: "string", description: "The id that `ask` returned with needs_confirmation" } }, required: ["id"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+]
+
+async function handleMcp(message, ip) {
+  const { id, method, params } = message
+  if (id === undefined || id === null) return null // a notification: nothing to answer
+  const result = (value) => ({ jsonrpc: "2.0", id, result: value })
+  const error = (code, text) => ({ jsonrpc: "2.0", id, error: { code, message: text } })
+  const content = (value, isError = false) => result({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value, isError })
+  if (method === "initialize") {
+    return result({
+      protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_VERSIONS[1],
+      capabilities: { tools: {} },
+      serverInfo: { name: "harbour-ati", title: "Harbour ATI front door", version: "0.1.0" },
+      instructions: "The front door of the Promotions & Pricing team of Harbour Group, a pilot food retailer. Ask in plain language with `ask`. Changes wait for `confirm`. Everything asked here is logged.",
+    })
+  }
+  if (method === "ping") return result({})
+  if (method === "tools/list") return result({ tools: MCP_TOOLS })
+  if (method !== "tools/call") return error(-32601, "Method not found")
+  const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {}
+  if (params?.name === "list_requesters") return content({ requesters: PUBLIC_ROLES.map((r) => ({ id: r, label: ROLES[r].label, kind: ROLES[r].kind })) })
+  if (params?.name === "ask") {
+    if (!PUBLIC_ROLES.includes(args.requester) || typeof args.request !== "string" || !args.request.trim()) return content({ error: "Send `requester` (see list_requesters) and `request`." }, true)
+    if (limited(ip, "r", 30, 10 * 60e3)) return content({ error: "Too many requests. Try again in a few minutes." }, true)
+    const [status, body] = await handleRequest({ role: args.requester, text: args.request, source: "mcp" }, ip)
+    const { judge: judged, capability, ...rest } = body
+    return content(status === 200 ? { ...rest, next: body.needs_confirmation ? "Show the plan to the person you act for; call `confirm` with this id once they agree." : undefined } : body, status !== 200)
+  }
+  if (params?.name === "confirm") {
+    if (typeof args.id !== "string") return content({ error: "Send the `id` that `ask` returned." }, true)
+    if (limited(ip, "w", 5, 10 * 60e3)) return content({ error: "Too many requests. Try again in a few minutes." }, true)
+    const [status, body] = await handleExecute({ id: args.id })
+    return content(body, status !== 200)
+  }
+  return error(-32602, "Unknown tool")
+}
+
 createServer(async (req, res) => {
   const origin = req.headers.origin
   const send = (status, body) => {
@@ -296,7 +378,28 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/ontology") {
       // The explorer's latest draft, and what the team has confirmed so far.
-      return send(200, { draft: currentDraft(), confirmed: confirmed(), team_can_answer: !!TEAM_KEY_SHA256 })
+      return send(200, { draft: currentDraft(), confirmed: confirmed(), in_force: teamRules(), team_can_answer: !!TEAM_KEY_SHA256 })
+    }
+    if (req.method === "GET" && path === "/ati/proposals") {
+      // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.
+      const { based_on, proposals: list, declined } = proposals()
+      return send(200, { based_on, proposals: list, declined: declined ?? {} })
+    }
+    if (path === "/ati/mcp") {
+      // The same front door for agents, over the Model Context Protocol (one JSON reply per call, no session).
+      if (req.method !== "POST") { res.writeHead(405, { allow: "POST" }); return res.end() }
+      if (origin && !ORIGINS.includes(origin)) return send(403, { error: "Origin not allowed" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 20_000) return send(413, { error: "Request too large" })
+      }
+      let message
+      try { message = JSON.parse(raw) } catch { return send(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) }
+      if (Array.isArray(message) || !message || message.jsonrpc !== "2.0") return send(400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC 2.0 message per request" } })
+      const reply = await handleMcp(message, ip)
+      if (!reply) { res.writeHead(202); return res.end() }
+      return send(200, reply)
     }
     if (req.method === "GET" && path === "/ati/ui.js") {
       // Extra tabs for the demo page, served from here so they change with the code they show.
