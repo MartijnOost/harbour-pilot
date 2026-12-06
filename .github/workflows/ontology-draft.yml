@@ -1,0 +1,36 @@
+name: Ontology draft to pull request branch
+# Puts the explorer's latest ontology draft on the branch "ontology-draft" whenever it differs from what
+# the team has confirmed. The pull request from that branch is where the team edits, answers and confirms.
+on:
+  schedule:
+    - cron: "27 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch the draft and update the branch
+        run: |
+          set -euo pipefail
+          curl -fsS https://ati.harbour.transformaitive.nl/ati/ontology -o /tmp/ontology.json
+          node -e '
+            const fs = require("fs");
+            const { draft } = JSON.parse(fs.readFileSync("/tmp/ontology.json", "utf8"));
+            if (!draft) process.exit(3);
+            const file = "ontology/promotions-pricing.json";
+            const confirmed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+            if (confirmed && confirmed.based_on === draft.based_on) process.exit(3);
+            fs.writeFileSync(file, JSON.stringify(draft, null, 1) + "\n");
+          ' || { echo "Nothing new to propose."; exit 0; }
+          git config user.name "Harbour explorer"
+          git config user.email "explorer@harbour.test"
+          git checkout -B ontology-draft
+          git add ontology/promotions-pricing.json
+          git commit -m "Ontology draft for Promotions & Pricing, from the contract and observed behaviour"
+          if git diff --quiet HEAD origin/ontology-draft -- ontology/promotions-pricing.json 2>/dev/null; then echo "The branch already has this draft."; exit 0; fi
+          git push --force origin ontology-draft
