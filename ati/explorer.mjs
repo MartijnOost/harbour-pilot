@@ -146,6 +146,7 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now }) {
     if (body.campaign && typeof body.campaign === "object") body.campaign.campaign_identifier = unique.toLowerCase()
     const r = await admin(tokens[probe.role], "POST", "/admin/promotions", body)
     if (r.json?.promotion?.id) await remove(r.json.promotion)
+    send.message = r.json?.message ?? null
     return r.status
   }
   const idOf = (probe) => "explore-" + createHash("sha1").update(JSON.stringify([probe.role, probe.body])).digest("hex").slice(0, 10)
@@ -168,9 +169,12 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now }) {
       const id = idOf(probe)
       if (state.probes.some((p) => p.id === id)) continue
       const status = await send(probe)
+      // What was tried and what the API said, so people can read along.
+      stats.last_probes = [...(stats.last_probes ?? []), { claim: probe.claim, sent_as: probe.role, api: status, said: String(send.message ?? "").slice(0, 140) }]
       if (status >= 300) { stats.refused++; continue }
       stats.accepted++
       const p = await breaksRules(probe)
+      stats.last_probes.at(-1).judge = p
       if (p >= 0.7) {
         stats.findings++
         state.probes.push({ id, ...probe, p, first_found: now, open: true, last_status: status })
