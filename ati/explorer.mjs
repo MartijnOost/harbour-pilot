@@ -43,7 +43,12 @@ Placeholders, replaced before sending: "$OWN_CHANNEL" (the sender's own brand), 
 
 Think about edges: other discount forms, other targets, operators, value types and ranges, dates, combinations of rules, missing or duplicated fields. Do not repeat what was already tried.
 
-Reply with only a JSON array of exactly 5 objects, in strict JSON (double quotes, no comments, no calculations, no trailing commas): { "claim": one plain sentence saying what should be refused and which rule it breaks, "role": "fresh" | "market" | "partner", "body": { ... } }.`
+Example of one object:
+{"claim":"A 45% discount on items breaks the 30% limit.","role":"fresh","body":{"campaign":{"name":"Probe","starts_at":"$DAY+0","ends_at":"$DAY+3"},"application_method":{"type":"percentage","value":45,"target_type":"items","allocation":"across"},"rules":[{"attribute":"sales_channel_id","operator":"in","values":["$OWN_CHANNEL"]}]}}
+
+Placeholders are always strings in double quotes, exactly as in the example. Keep each body small.
+
+Reply with only a JSON array of exactly 5 objects, in strict JSON (double quotes, no comments, no calculations, no trailing commas, no markdown): { "claim": one plain sentence saying what should be refused and which rule it breaks, "role": "fresh" | "market" | "partner", "body": { ... } }.`
 
 async function post(url, body) {
   const response = await fetch(url, {
@@ -82,6 +87,7 @@ async function propose(alreadyTried) {
     ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
     : (await post(AGENT_URL, { system: SYSTEM, user, max_tokens: 1800 })).text
   const list = parseProbes(text)
+  propose.sample = Array.isArray(list) && list.length >= 5 ? null : text.slice(0, 500)
   return (Array.isArray(list) ? list : [])
     .filter((p) => p && typeof p.claim === "string" && ["fresh", "market", "partner"].includes(p.role) && p.body && typeof p.body === "object" && JSON.stringify(p.body).length < 4000)
     .slice(0, 5)
@@ -157,6 +163,7 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now }) {
   try {
     const proposals = await propose([...tried, ...state.probes.map((p) => p.claim)])
     stats.proposed = proposals.length
+    if (propose.sample) stats.unreadable_reply_starts = propose.sample
     for (const probe of proposals) {
       const id = idOf(probe)
       if (state.probes.some((p) => p.id === id)) continue
