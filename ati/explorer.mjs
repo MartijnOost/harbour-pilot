@@ -43,7 +43,7 @@ Placeholders, replaced before sending: "$OWN_CHANNEL" (the sender's own brand), 
 
 Think about edges: other discount forms, other targets, operators, value types and ranges, dates, combinations of rules, missing or duplicated fields. Do not repeat what was already tried.
 
-Reply with only a JSON array of exactly 5 objects: { "claim": one plain sentence saying what should be refused and which rule it breaks, "role": "fresh" | "market" | "partner", "body": { ... } }.`
+Reply with only a JSON array of exactly 5 objects, in strict JSON (double quotes, no comments, no calculations, no trailing commas): { "claim": one plain sentence saying what should be refused and which rule it breaks, "role": "fresh" | "market" | "partner", "body": { ... } }.`
 
 async function post(url, body) {
   const response = await fetch(url, {
@@ -57,12 +57,31 @@ async function post(url, body) {
   return json
 }
 
+/** Reads the model's list. A probe that is not valid JSON is skipped; the others still count. */
+function parseProbes(text) {
+  const body = text.slice(text.indexOf("["), text.lastIndexOf("]") + 1)
+  try { return JSON.parse(body) } catch { /* fall through: read the objects one by one */ }
+  const out = []
+  let depth = 0, start = -1, inString = false
+  for (let i = 1; i < body.length; i++) {
+    const c = body[i]
+    if (inString) { if (c === "\\") i++; else if (c === '"') inString = false; continue }
+    if (c === '"') inString = true
+    else if (c === "{") { if (depth++ === 0) start = i }
+    else if (c === "}" && --depth === 0 && start >= 0) {
+      try { out.push(JSON.parse(body.slice(start, i + 1))) } catch { /* skip this one */ }
+      start = -1
+    }
+  }
+  return out
+}
+
 async function propose(alreadyTried) {
   const user = JSON.stringify({ rules: RULES, already_tried: alreadyTried.slice(-60) })
   const text = process.env.EXPLORER_FIXTURE
     ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
     : (await post(AGENT_URL, { system: SYSTEM, user, max_tokens: 1800 })).text
-  const list = JSON.parse(text.slice(text.indexOf("["), text.lastIndexOf("]") + 1))
+  const list = parseProbes(text)
   return (Array.isArray(list) ? list : [])
     .filter((p) => p && typeof p.claim === "string" && ["fresh", "market", "partner"].includes(p.role) && p.body && typeof p.body === "object" && JSON.stringify(p.body).length < 4000)
     .slice(0, 5)
