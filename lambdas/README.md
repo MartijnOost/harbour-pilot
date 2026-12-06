@@ -7,3 +7,4 @@ Settings such as API keys live in each function's configuration, never in this f
 - `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps.
 - `evalution-brief` — writes a sample brief for the first demo (Bedrock), with usage caps.
 - `evalution-phrase` — rewrites the intake's drafted questions for the first demo (Bedrock), with usage caps.
+- `harbour-agent-relay` — model relay (Bedrock) for the Harbour agents; only the Harbour server gets in; daily cap.

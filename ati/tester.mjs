@@ -14,6 +14,7 @@
  *   node tester.mjs        (writes health.json next to this file)
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { explore } from "./explorer.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -320,16 +321,26 @@ async function main() {
       last_run: now,
     })
   }
+  // Exploring: a model proposes what else to try; findings join the list as standing checks.
+  const explored = await explore({
+    admin, remove, iso, now,
+    tokens: { fresh, market, partner },
+    ids: { freshChannel, marketChannel, members },
+    tried: checks.map((c) => c.title),
+  }).catch((error) => ({ checks: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
+  results.push(...explored.checks)
   for (const p of cleanup) await remove(p)
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
     summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
+    explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,
   }
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
+  if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
 }
 

@@ -1,0 +1,24 @@
+import json,os,time,hashlib,hmac,boto3
+# Model relay for the Harbour agents (tester, later shoppers and brand agents).
+# Only the Harbour server gets in, recognised by the fingerprint of a key that only that server holds.
+T=boto3.resource('dynamodb').Table(os.environ['TABLE']);BR=boto3.client('bedrock-runtime')
+ATI=os.environ.get('ATI_KEY_SHA256','').strip()
+def bump(k,ttl):
+ r=T.update_item(Key={'k':k},UpdateExpression='ADD n :o SET t=:t',ExpressionAttributeValues={':o':1,':t':int(time.time())+ttl},ReturnValues='UPDATED_NEW')
+ return int(r['Attributes']['n'])
+def out(c,b):return{'statusCode':c,'headers':{'content-type':'application/json'},'body':json.dumps(b)}
+def handler(e,ctx):
+ h={k.lower():v for k,v in (e.get('headers') or {}).items()}
+ k=h.get('x-ati-key','')
+ if not(ATI and k and hmac.compare_digest(hashlib.sha256(k.encode()).hexdigest(),ATI)):return out(403,{'error':'key'})
+ b=e.get('body') or ''
+ if len(b)>30000:return out(413,{'error':'too large'})
+ try:
+  q=json.loads(b);sy=str(q['system'])[:8000];us=str(q['user'])[:20000];mt=max(100,min(int(q.get('max_tokens',1200)),2000))
+ except Exception:return out(400,{'error':'bad request'})
+ if bump('agday#'+time.strftime('%Y-%m-%d'),172800)>int(os.environ['PER_DAY']):return out(429,{'error':'limit'})
+ try:
+  r=BR.converse(modelId=os.environ['MODEL'],system=[{'text':sy}],messages=[{'role':'user','content':[{'text':us}]}],inferenceConfig={'maxTokens':mt})
+  t=''.join(x.get('text','') for x in r['output']['message'].get('content',[]))
+ except Exception as x:return out(502,{'error':'model','detail':str(x)[:200]})
+ return out(200,{'text':t,'model':os.environ['LABEL'],'usage':r.get('usage')})

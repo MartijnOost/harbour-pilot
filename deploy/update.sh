@@ -52,6 +52,7 @@ ATI_CORS=https://transformaitive.nl,https://www.transformaitive.nl,https://trans
 HARBOUR_SHOP_KEY=$SHOP_KEY
 ATI_JUDGE=jev
 JEV_URL=https://lk6pqbzy6uq5viwdeje4m4thm40eaotp.lambda-url.eu-west-1.on.aws/
+AGENT_URL=https://jdsemdgt2tm7lcmnmanu5tw2pi0ajutl.lambda-url.eu-west-1.on.aws/
 HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
 HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
