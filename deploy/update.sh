@@ -7,9 +7,13 @@ step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
 as() { sudo -u harbour -H bash -lc "$1"; }
 trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /var/log/harbour-deploy.log 2>/dev/null | grep -viE "password|secret|postgres://|_PW_" >> "$STATUS" || true' ERR
 
-as "cd $ROOT && git fetch -q origin main"
-if [ "${1:-}" = "--if-changed" ] && [ "$(as "cd $ROOT && git rev-parse HEAD")" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
-as "cd $ROOT && git reset -q --hard origin/main"
+if [ "${1:-}" != "--deploy" ]; then
+  as "cd $ROOT && git fetch -q origin main"
+  if [ "${1:-}" = "--if-changed" ] && [ "$(as "cd $ROOT && git rev-parse HEAD")" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
+  as "cd $ROOT && git reset -q --hard origin/main"
+  # Continue with the version of this script that was just fetched.
+  exec bash "$ROOT/deploy/update.sh" --deploy
+fi
 step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
 cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
 
