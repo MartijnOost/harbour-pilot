@@ -58,6 +58,7 @@ HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
 HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
+TEAM_KEY_SHA256=$(cat "$ROOT/ontology/team-key.sha256" 2>/dev/null | tr -d '[:space:]')
 ENV
 chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
 touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"

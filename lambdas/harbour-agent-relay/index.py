@@ -16,9 +16,11 @@ def handler(e,ctx):
  try:
   q=json.loads(b);sy=str(q['system'])[:8000];us=str(q['user'])[:20000];mt=max(100,min(int(q.get('max_tokens',3000)),8000))
  except Exception:return out(400,{'error':'bad request'})
- if bump('agday#'+time.strftime('%Y-%m-%d'),172800)>int(os.environ['PER_DAY']):return out(429,{'error':'limit'})
+ # Two budgets: "talk" is conversations with visitors and the team, everything else is the agents' own work.
+ tk=q.get('tier')=='talk';E=os.environ
+ if bump(('agtalk#' if tk else 'agday#')+time.strftime('%Y-%m-%d'),172800)>int(E.get('PER_DAY_TALK','200') if tk else E['PER_DAY']):return out(429,{'error':'limit'})
  try:
-  r=BR.converse(modelId=os.environ['MODEL'],system=[{'text':sy}],messages=[{'role':'user','content':[{'text':us}]}],inferenceConfig={'maxTokens':mt})
+  r=BR.converse(modelId=(E.get('MODEL_TALK') or E['MODEL']) if tk else E['MODEL'],system=[{'text':sy}],messages=[{'role':'user','content':[{'text':us}]}],inferenceConfig={'maxTokens':mt})
   t=''.join(x.get('text','') for x in r['output']['message'].get('content',[]))
  except Exception as x:return out(502,{'error':'model','detail':str(x)[:200]})
- return out(200,{'text':t,'model':os.environ['LABEL'],'usage':r.get('usage')})
+ return out(200,{'text':t,'model':(E.get('LABEL_TALK') or E['LABEL']) if tk else E['LABEL'],'usage':r.get('usage')})

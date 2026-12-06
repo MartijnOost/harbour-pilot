@@ -157,6 +157,15 @@ export function decide({ text, agent, answers, requester, contract }) {
     }
   }
 
+  if (intent === "change_product") {
+    // A request to change the product, not to use it. The API cannot be asked to do this; the owning team has to.
+    return {
+      verdict: "escalate",
+      kind: "change",
+      reason: "This asks for a change to the product, not for a use of it. It goes to the Promotions & Pricing backlog, with what the explorer saw as evidence.",
+    }
+  }
+
   if (intent === "read" || (!agent && a.asks_read >= HIGH)) {
     const subject = agent?.resource ?? text
     const hit = READS.find(([pattern]) => pattern.test(subject))

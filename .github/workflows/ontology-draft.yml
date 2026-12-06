@@ -26,7 +26,10 @@ jobs:
             if (!draft) process.exit(3);
             const file = "ontology/promotions-pricing.json";
             const confirmed = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-            if (confirmed && confirmed.based_on === draft.based_on) process.exit(3);
+            // Propose when the draft is new, or when the team answered more questions since.
+            const answered = (o) => JSON.stringify((o?.questions ?? []).map((q) => [q.id, q.answer]));
+            if (confirmed && confirmed.based_on === draft.based_on && answered(confirmed) === answered(draft)) process.exit(3);
+            (draft.questions ?? []).forEach((q) => delete q.answered);
             fs.writeFileSync(file, JSON.stringify(draft, null, 1) + "\n");
           ' || { echo "Nothing new to propose."; exit 0; }
           git config user.name "Harbour explorer"

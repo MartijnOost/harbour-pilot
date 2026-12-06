@@ -15,7 +15,7 @@ import { randomUUID, createHash } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide } from "./decide.mjs"
-import { currentDraft, confirmed } from "./ontology.mjs"
+import { currentDraft, confirmed, saveAnswer, effectOf } from "./ontology.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -27,8 +27,12 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 const ROLES = {
   "fresh-marketing": { label: "Harbour Fresh marketing team", kind: "team", email: "marketing@fresh.harbour.test", env: "HARBOUR_PW_FRESH" },
   "market-marketing": { label: "Harbour Market marketing team", kind: "team", email: "marketing@market.harbour.test", env: "HARBOUR_PW_MARKET" },
+  // The owning team itself, when it states what its own product should do.
+  "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
   "partner-agent": { label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER" },
 }
+
+const PUBLIC_ROLES = ["fresh-marketing", "market-marketing", "partner-agent"]
 
 // ---- Calling the real API with the requester's own rights -------------------
 
@@ -147,7 +151,7 @@ async function handleRequest(input, ip) {
     requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
-    source: input.source === "tester" ? "tester" : "visitor",
+    source: ["tester", "team", "sandbox"].includes(input.source) ? input.source : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
     verdict: decision.verdict,
     reason: decision.reason,
@@ -158,7 +162,7 @@ async function handleRequest(input, ip) {
   }
 
   if (decision.verdict !== "accept") {
-    audit({ ...base, plan: undefined })
+    if (base.source !== "sandbox") audit({ ...base, plan: undefined }) // a visitor trying things out leaves no trace
     return [200, base]
   }
   const writes = decision.plan.some((c) => c.method !== "GET")
@@ -185,6 +189,81 @@ async function handleExecute(input) {
   return [200, { id: input.id, executed: true, ok: result.ok, steps: result.steps, summary }]
 }
 
+// ---- The team answers the explorer's questions ---------------------------------
+
+const TEAM_KEY_SHA256 = (process.env.TEAM_KEY_SHA256 ?? "").trim()
+const isTeam = (key) => !!TEAM_KEY_SHA256 && typeof key === "string" && createHash("sha256").update(key).digest("hex") === TEAM_KEY_SHA256
+
+/**
+ * An answer to one question. With the team's key it is recorded and confirmed at once; without it,
+ * the visitor only sees what the answer would do (a sandbox: nothing is stored).
+ * An answer that says the API should behave differently from today goes through the front door
+ * as a request to change the product.
+ */
+async function handleAnswer(input, ip) {
+  const question = (currentDraft()?.questions ?? []).find((q) => q.id === input.question_id)
+  if (!question) return [404, { error: "That question is not in the current draft." }]
+  const value = ["yes", "no"].includes(input.value) ? input.value : "wording"
+  if (value !== "wording" && !question.yes_no) return [400, { error: "This question needs a wording, not yes or no." }]
+  const clip = (v, n) => String(v ?? "").slice(0, n)
+  const given = { value, letter: clip(input.letter, 300), intent: clip(input.intent, 300), matches_today: input.matches_today }
+  if (value === "wording" && !given.letter) return [400, { error: "A wording is missing." }]
+  const effect = effectOf(question, given)
+  const team = isTeam(input.key)
+  let ati = null
+  if (effect.matches_today === false) {
+    const [, result] = await handleRequest({
+      role: "platform-team",
+      source: team ? "team" : "sandbox",
+      agent: { intent: "change_product", statement: effect.statement, because: clip(question.why_it_matters, 300), question: question.question },
+    }, ip)
+    ati = { id: result.id, verdict: result.verdict, reason: result.reason }
+  }
+  const answer = { ...effect, value, text: value === "wording" ? given.letter : value === "yes" ? "Yes" : "No", at: new Date().toISOString(), request: ati?.id ?? null }
+  if (team) saveAnswer(question.id, answer)
+  return [200, { mode: team ? "team" : "sandbox", answer, ati }]
+}
+
+const TALK = `You help a product team pin down what one of their own rules means. You get a question the explorer could not answer by itself, what it observed, and the conversation so far. The person you talk to is on the team and knows the business; you know only what was observed.
+
+Ask one short question at a time, in plain language, and at most three in the whole conversation. As soon as you can state the rule, propose it. Never decide for the team, and do not repeat what they already said.
+
+Reply with only strict JSON: {"say": "your next message, at most 50 words", "proposal": null}
+or, when you can state the rule: {"say": "one sentence introducing the wording", "proposal": {"letter": "the rule as the API should check it, one plain sentence", "intent": "what the rule is for, one plain sentence", "matches_today": true or false, whether the API already behaves this way given what was observed}}`
+
+async function handleTalk(input) {
+  const draft = currentDraft()
+  const question = (draft?.questions ?? []).find((q) => q.id === input.question_id)
+  if (!question) return [404, { error: "That question is not in the current draft." }]
+  const conversation = (Array.isArray(input.messages) ? input.messages : []).slice(-12).map((m) => ({ who: m.who === "ai" ? "you" : "team member", said: String(m.text ?? "").slice(0, 600) }))
+  let text
+  if (process.env.TALK_FIXTURE) text = readFileSync(process.env.TALK_FIXTURE, "utf8")
+  else {
+    if (!process.env.AGENT_URL) return [503, { error: "The conversation model is not connected here." }]
+    const response = await fetch(process.env.AGENT_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+      body: JSON.stringify({
+        tier: "talk",
+        system: TALK,
+        user: JSON.stringify({ question: question.question, about: question.about, why_it_matters: question.why_it_matters, api_today: question.today, rules_seen: draft.rules, tensions_seen: draft.tensions, conversation }),
+        max_tokens: 4000,
+      }),
+      signal: AbortSignal.timeout(80000),
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok) return [json.error === "limit" ? 429 : 502, { error: json.error === "limit" ? "Today's limit for conversations is reached. Yes and No still work." : "The conversation model did not answer." }]
+    text = json.text
+  }
+  try {
+    const reply = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
+    const p = reply.proposal && typeof reply.proposal === "object" && reply.proposal.letter ? { letter: String(reply.proposal.letter).slice(0, 300), intent: String(reply.proposal.intent ?? "").slice(0, 300), matches_today: reply.proposal.matches_today === true ? true : reply.proposal.matches_today === false ? false : null } : null
+    return [200, { say: String(reply.say ?? "").slice(0, 500), proposal: p }]
+  } catch {
+    return [502, { error: "The conversation model answered in a form that could not be read. Try again." }]
+  }
+}
+
 createServer(async (req, res) => {
   const origin = req.headers.origin
   const send = (status, body) => {
@@ -203,7 +282,7 @@ createServer(async (req, res) => {
     const path = new URL(req.url, "http://x").pathname
 
     if (req.method === "GET" && path === "/ati/roles") {
-      return send(200, { roles: Object.entries(ROLES).map(([id, r]) => ({ id, label: r.label, kind: r.kind })) })
+      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label, kind: ROLES[id].kind })) })
     }
     if (req.method === "GET" && path === "/ati/contract") return send(200, contract)
     if (req.method === "GET" && path === "/ati/relay-key-hash") {
@@ -217,7 +296,7 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/ontology") {
       // The explorer's latest draft, and what the team has confirmed so far.
-      return send(200, { draft: currentDraft(), confirmed: confirmed() })
+      return send(200, { draft: currentDraft(), confirmed: confirmed(), team_can_answer: !!TEAM_KEY_SHA256 })
     }
     if (req.method === "GET" && path === "/ati/ui.js") {
       // Extra tabs for the demo page, served from here so they change with the code they show.
@@ -232,6 +311,18 @@ createServer(async (req, res) => {
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).slice(-50) : []
       return send(200, { log: lines.map((l) => JSON.parse(l)).reverse() })
     }
+    if (req.method === "POST" && (path === "/ati/ontology/answer" || path === "/ati/ontology/talk")) {
+      const talk = path.endsWith("/talk")
+      if (limited(ip, talk ? "t" : "a", talk ? 20 : 40, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 12_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const [status, body] = talk ? await handleTalk(input) : await handleAnswer(input, ip)
+      return send(status, body)
+    }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"
       if (limited(ip, write ? "w" : "r", write ? 5 : 30, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
@@ -241,6 +332,11 @@ createServer(async (req, res) => {
         if (raw.length > 10_000) return send(413, { error: "Request too large" })
       }
       const input = JSON.parse(raw || "{}")
+      // From outside, only the preset requesters can ask, and nobody can pose as the team or hide from the log.
+      if (!write && (!PUBLIC_ROLES.includes(input.role) || !["tester", undefined].includes(input.source))) {
+        if (!PUBLIC_ROLES.includes(input.role)) return send(400, { error: "Unknown requester" })
+        input.source = "visitor"
+      }
       const [status, body] = write ? await handleExecute(input) : await handleRequest(input, ip)
       return send(status, body)
     }

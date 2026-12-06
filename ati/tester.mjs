@@ -15,7 +15,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
-import { draftOntology, confirmed } from "./ontology.mjs"
+import { draftOntology, confirmed, meaningFindings } from "./ontology.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -346,6 +346,7 @@ async function main() {
   // The explorer's probes are observations too.
   for (const p of explored.stats?.last_probes ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
   const ontology = await draftOntology({ spec, observations, now })
+  results.push(...meaningFindings(now))
   for (const p of cleanup) await remove(p)
   const failed = results.filter((r) => r.status === "fail")
   const report = {

@@ -16,6 +16,8 @@ const AGENT_URL = process.env.AGENT_URL
 const KEY = process.env.JEV_KEY
 const DRAFT = new URL("./ontology-draft.json", import.meta.url)
 const CONFIRMED = new URL("../ontology/promotions-pricing.json", import.meta.url)
+const ANSWERS = new URL("./ontology-answers.json", import.meta.url)
+const VERSION = 2 // of the instructions below; a new version means a new draft
 const THINGS = { AdminPromotion: "Promotion", AdminApplicationMethod: "Application method", AdminPromotionRule: "Promotion rule", AdminCampaign: "Campaign", AdminCustomerGroup: "Customer group", AdminPriceList: "Price list" }
 
 const SYSTEM = `You are an explorer agent. Your first deliverable for a product team is a light ontology of their product: what its things are, how they relate, and which rules the API enforces.
@@ -31,8 +33,9 @@ Reply with only strict JSON (double quotes, no comments, no markdown) in this sh
  "relations": [{ "from": "", "to": "", "how": "one short phrase", "source": "contract or observed" }],
  "rules": [{ "statement": "what the API enforces, as one plain sentence", "source": "observed", "seen": "what was tried and what the API answered" }],
  "tensions": [{ "statement": "something the API allows that sits oddly next to a rule above", "seen": "what was tried and what the API answered" }],
- "questions": [{ "about": "", "question": "a question only the team can answer", "why_it_matters": "one sentence" }]
+ "questions": [{ "about": "", "question": "a question only the team can answer, phrased so that yes or no answers it whenever that is possible", "yes_no": true, "today": "yes, no or unknown: the answer the API's behaviour amounts to today", "if_yes": "the rule in one plain sentence if the team says yes", "if_no": "the rule in one plain sentence if the team says no", "why_it_matters": "one sentence" }]
 }
+For a question that cannot be put as yes or no, set "yes_no" to false and leave "if_yes" and "if_no" empty.
 At most 7 things, 8 relations, 12 rules, 6 tensions, 8 questions.`
 
 /** What the contract declares about the main things, read by code. */
@@ -62,7 +65,14 @@ function parse(text) {
     relations: list(d.relations, 8),
     rules: list(d.rules, 12),
     tensions: list(d.tensions, 6),
-    questions: list(d.questions, 8).map((q) => ({ ...q, answer: "" })),
+    questions: list(d.questions, 8).map((q) => ({
+      id: createHash("sha1").update(String(q.question ?? "")).digest("hex").slice(0, 8),
+      about: String(q.about ?? ""), question: String(q.question ?? ""), why_it_matters: String(q.why_it_matters ?? ""),
+      yes_no: q.yes_no !== false && !!(q.if_yes && q.if_no),
+      today: ["yes", "no"].includes(q.today) ? q.today : "unknown",
+      if_yes: String(q.if_yes ?? ""), if_no: String(q.if_no ?? ""),
+      answer: "",
+    })),
   }
 }
 
@@ -77,7 +87,7 @@ export async function draftOntology({ spec, observations, now }) {
   // The fingerprint ignores wording and codes that differ on every run: only what was tried and how the API reacted counts.
   // Probes the explorer invents change every hour; they only count here once the API accepted one.
   const behaviour = observations.filter((o) => !o.explored || o.api < 300).map((o) => [o.tried, o.as, o.api]).sort()
-  const based_on = createHash("sha1").update(JSON.stringify([things, behaviour])).digest("hex").slice(0, 12)
+  const based_on = createHash("sha1").update(JSON.stringify([VERSION, things, behaviour])).digest("hex").slice(0, 12)
   const previous = existsSync(DRAFT) ? JSON.parse(readFileSync(DRAFT, "utf8")) : null
   if (previous?.based_on === based_on) return { redrafted: false, based_on }
   if (!AGENT_URL && !process.env.ONTOLOGY_FIXTURE) return { redrafted: false, based_on, error: "no model to draft with" }
@@ -110,6 +120,49 @@ export async function draftOntology({ spec, observations, now }) {
   }
 }
 
+/** The team's answers so far, by question id. */
+export function answers() {
+  try { return existsSync(ANSWERS) ? JSON.parse(readFileSync(ANSWERS, "utf8")) : {} } catch { return {} }
+}
+export function saveAnswer(id, answer) {
+  const all = answers()
+  all[id] = answer
+  writeFileSync(ANSWERS, JSON.stringify(all, null, 1))
+}
+
+/** The latest draft, with the team's answers filled in. */
 export function currentDraft() {
-  try { return existsSync(DRAFT) ? JSON.parse(readFileSync(DRAFT, "utf8")) : null } catch { return null }
+  try {
+    if (!existsSync(DRAFT)) return null
+    const draft = JSON.parse(readFileSync(DRAFT, "utf8"))
+    const given = answers()
+    draft.questions = (draft.questions ?? []).map((q) => (given[q.id] ? { ...q, answer: given[q.id].text, answered: given[q.id] } : q))
+    return draft
+  } catch { return null }
+}
+
+/** What an answer amounts to: the rule it states, and whether the API already behaves that way. */
+export function effectOf(question, { value, letter, intent, matches_today }) {
+  if (value === "yes" || value === "no") {
+    return {
+      statement: value === "yes" ? question.if_yes : question.if_no,
+      matches_today: question.today === "unknown" ? null : question.today === value,
+    }
+  }
+  return { statement: letter ?? "", intent: intent ?? "", matches_today: typeof matches_today === "boolean" ? matches_today : null }
+}
+
+/** Answers that say the API should behave differently from today are findings of the kind "meaning". */
+export function meaningFindings(now) {
+  const draft = currentDraft()
+  return (draft?.questions ?? []).filter((q) => q.answered && q.answered.matches_today === false).map((q) => ({
+    id: `meaning-${q.id}`,
+    kind: "meaning",
+    owner: "Promotions & Pricing",
+    title: `What the team means is not what the API does: ${q.answered.statement}`.slice(0, 170),
+    status: "fail",
+    evidence: `Asked: "${q.question}" The team answered: ${q.answered.text}. Today the API behaves otherwise. ${q.why_it_matters}`.slice(0, 600),
+    first_failed: q.answered.at,
+    last_run: now,
+  }))
 }
