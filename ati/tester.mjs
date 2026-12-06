@@ -231,8 +231,9 @@ async function main() {
     if (r.status !== 200) return { ok: false, evidence: `Adding ${product.title} to the cart answered ${r.status}: ${short(r.json)}` }
     const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total,item_subtotal,total`, null, member)).json.cart
     const expected = Math.round(price * 2 * 0.1 * 100) / 100
-    if (!(cart.promotions ?? []).some((p) => p.id === valid.id) || Math.abs((cart.discount_total ?? 0) - expected) > 0.02) {
-      return { ok: false, evidence: `2 × ${product.title} at ${price}: expected a member discount of about ${expected}, the cart shows ${cart.discount_total ?? 0}` }
+    // Other promotions may be running too; this check is about this one reaching the member's cart.
+    if (!(cart.promotions ?? []).some((p) => p.id === valid.id) || (cart.discount_total ?? 0) < expected - 0.02) {
+      return { ok: false, evidence: `2 × ${product.title} at ${price}: expected a member discount of at least ${expected}, the cart shows ${cart.discount_total ?? 0}` }
     }
     const address = { first_name: "Mia", last_name: "Member", address_1: "1 Quay Street", city: "Paris", postal_code: "75001", country_code: region.countries[0].iso_2 === "dk" ? "fr" : region.countries[0].iso_2 }
     r = await store("POST", `/store/carts/${id}`, { email: "member@harbour.test", shipping_address: address, billing_address: address }, member)
@@ -251,6 +252,28 @@ async function main() {
     return r.status === 200 && r.json?.type === "order"
       ? { ok: true }
       : { ok: false, evidence: `Completing the order answered ${r.status}: ${short(r.json)}` }
+  })
+
+  check("rule-stacking", "rule", "platform", "Promotions together cannot give more than the 30% limit", async () => {
+    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    // A second promotion that is allowed on its own (30%), next to the 10% one.
+    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 30 }))
+    if (extra.status !== 200) return { ok: false, evidence: `Could not create the second promotion: ${extra.status}` }
+    try {
+      const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
+      const region = (await store("GET", "/store/regions")).json.regions[0]
+      const product = (await store("GET", `/store/products?limit=1&region_id=${region.id}&fields=title,*variants.calculated_price`)).json.products[0]
+      const price = product.variants[0].calculated_price.calculated_amount
+      const id = (await store("POST", "/store/carts", { region_id: region.id }, member)).json.cart.id
+      await store("POST", `/store/carts/${id}/line-items`, { variant_id: product.variants[0].id, quantity: 2 }, member)
+      const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total`, null, member)).json.cart
+      const share = Math.round(((cart.discount_total ?? 0) / (price * 2)) * 100)
+      return share <= 30
+        ? { ok: true }
+        : { ok: false, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the 30% limit that holds for each of them` }
+    } finally {
+      await remove(extra.json.promotion)
+    }
   })
 
   // -- ATI front door --

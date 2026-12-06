@@ -1,15 +1,15 @@
 {
- "run_at": "2026-12-06T12:41:35.172Z",
+ "run_at": "2026-12-06T12:49:30.259Z",
  "summary": {
-  "checks": 28,
+  "checks": 29,
   "passed": 25,
-  "failed": 3
+  "failed": 4
  },
  "by_owner": [
   {
    "owner": "Promotions & Pricing",
-   "checks": 19,
-   "failed": 3
+   "checks": 20,
+   "failed": 4
   },
   {
    "owner": "ATI front door",
@@ -31,7 +31,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "contract-list-campaigns",
@@ -41,7 +41,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "contract-list-customer-groups",
@@ -51,7 +51,7 @@
    "status": "fail",
    "evidence": "customer_groups[0].customers: missing, contract says required; customer_groups[0].metadata: null, contract says object",
    "first_failed": "2026-12-06T12:41:08.251Z",
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "contract-list-price-lists",
@@ -61,7 +61,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "contract-list-products",
@@ -71,7 +71,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "contract-banners",
@@ -81,7 +81,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-max-percentage",
@@ -91,7 +91,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-percentage-as-text",
@@ -101,7 +101,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-fixed-amount",
@@ -109,9 +109,9 @@
    "owner": "Promotions & Pricing",
    "title": "A fixed-amount discount cannot get round the 30% limit",
    "status": "fail",
-   "evidence": "Expected 400, the API answered 200 and created promotion TESTER-MXBTYYQ8-3",
+   "evidence": "Expected 400, the API answered 200 and created promotion TESTER-MXBU95B2-3",
    "first_failed": "2026-12-06T12:41:08.251Z",
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-campaign-length",
@@ -121,7 +121,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-needs-campaign",
@@ -131,7 +131,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-own-brand",
@@ -141,7 +141,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rule-no-brand",
@@ -151,7 +151,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rights-brand-price-lists",
@@ -161,7 +161,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rights-partner-promotions",
@@ -171,7 +171,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rights-anonymous",
@@ -181,7 +181,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "flow-create-promotion",
@@ -191,7 +191,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rights-other-brand-reads",
@@ -199,9 +199,9 @@
    "owner": "Promotions & Pricing",
    "title": "A brand team sees only its own brand's promotions",
    "status": "fail",
-   "evidence": "Harbour Market's team can read Harbour Fresh's promotion TESTER-MXBTYYTM-8",
+   "evidence": "Harbour Market's team can read Harbour Fresh's promotion TESTER-MXBU95G3-8",
    "first_failed": "2026-12-06T12:41:08.251Z",
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "rights-brand-edits-rules",
@@ -211,7 +211,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "flow-banner",
@@ -221,7 +221,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "flow-shop-page",
@@ -231,7 +231,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "flow-member-checkout",
@@ -241,7 +241,17 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
+  },
+  {
+   "id": "rule-stacking",
+   "kind": "rule",
+   "owner": "Promotions & Pricing",
+   "title": "Promotions together cannot give more than the 30% limit",
+   "status": "fail",
+   "evidence": "2 promotions apply to one member's cart at once and add up to 37% off, above the 30% limit that holds for each of them",
+   "first_failed": "2026-12-06T12:49:30.259Z",
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-question",
@@ -251,7 +261,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-backlog",
@@ -261,7 +271,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-personal-data",
@@ -271,7 +281,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-read",
@@ -281,7 +291,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-own-rights",
@@ -291,7 +301,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   },
   {
    "id": "ati-write-needs-confirmation",
@@ -301,7 +311,7 @@
    "status": "pass",
    "evidence": null,
    "first_failed": null,
-   "last_run": "2026-12-06T12:41:35.172Z"
+   "last_run": "2026-12-06T12:49:30.259Z"
   }
  ]
 }
