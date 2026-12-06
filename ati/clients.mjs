@@ -167,7 +167,11 @@ A good request names the discount as a percentage, who it is for (members or eve
 
 Reply with only strict JSON: {"action": "ask" or "wait", "request": "the request in plain language, at most 200 characters, or empty when you wait", "why": "one plain sentence, at most 25 words"}`
 
-async function askTheTeam(agent, { now, log }) {
+const CHECK = `You are an agent that represents a marketing team. You asked another team's front door for something, and it prepared a plan. Before you confirm, check that the plan is what you asked for: the discount, who it is for, and above all when it starts and ends. A plan that starts or ends on other days than you asked for does not match, even when the rest is right.
+
+Reply with only strict JSON: {"matches": true or false, "why": "one plain sentence, at most 30 words; when it does not match, say what differs"}`
+
+async function askTheTeam(agent, { now, log, standing }) {
   const banners = (await store("GET", "/store/harbour/banners")).json?.banners ?? []
   const earlier = log.filter((e) => e.agent === agent.id && e.asked).slice(0, 4)
   const lastAsk = earlier[0]
@@ -197,9 +201,25 @@ async function askTheTeam(agent, { now, log }) {
       answerText = `ATI prepared a plan for ${reply.understood?.percentage ?? "an unknown"}% off. Not confirmed: the charter allows at most ${agent.limits.percentage}%.`
       noticed.push(answerText)
     } else {
-      const done = await call("POST", `${ATI}/ati/execute`, { body: { id: reply.id }, internal: true })
-      answerText = done.json?.summary ?? `Confirming answered ${done.status}`
-      if (!done.json?.ok) noticed.push(`The plan was confirmed but not carried out: ${answerText}`)
+      // A gatekeeper reads the plan before confirming it. What the front door understood must be what was asked.
+      const verdict = { id: `client-${agent.id}-understood`, kind: "flow", owner: "ATI front door", title: `The front door prepares what ${agent.name}, a client agent, asked for`, last_run: now }
+      let check
+      try { check = await choose({ ...agent, id: `${agent.id}_check` }, `${CHECK}\n\nYour charter:\n${charter(agent.id)}`, { you_asked: request, the_plan: { discount_percent: reply.understood?.percentage, for: reply.understood?.audience, starts: reply.understood?.period?.starts_at, ends: reply.understood?.period?.ends_at }, today: now }) }
+      catch (error) { check = { matches: null, why: `The plan could not be checked (${String(error.message ?? error).slice(0, 60)}).` } }
+      if (check.matches === true) {
+        const done = await call("POST", `${ATI}/ati/execute`, { body: { id: reply.id }, internal: true })
+        answerText = done.json?.summary ?? `Confirming answered ${done.status}`
+        if (!done.json?.ok) noticed.push(`The plan was confirmed but not carried out: ${answerText}`)
+        standing[verdict.id] = { ...verdict, status: "pass", evidence: null, first_failed: null }
+      } else {
+        const why = String(check.why ?? "").slice(0, 240)
+        answerText = `ATI prepared a plan, but it was not confirmed. ${why}`
+        if (check.matches === false) {
+          const text = `Asked: "${request}". The front door prepared ${reply.understood?.percentage}% for ${reply.understood?.audience ?? "?"}, ${String(reply.understood?.period?.starts_at).slice(0, 10)} to ${String(reply.understood?.period?.ends_at).slice(0, 10)}, without saying it had changed anything. ${why}`
+          noticed.push(`The plan was not what was asked. ${why}`)
+          standing[verdict.id] = { ...verdict, status: "fail", evidence: text.slice(0, 600), first_failed: standing[verdict.id]?.status === "fail" ? standing[verdict.id].first_failed : now }
+        }
+      }
     }
   } else if (reply.verdict && reply.verdict !== "accept") noticed.push(`The front door answered "${reply.verdict}".`)
   return { entry: { did, why, asked: request, answer: String(answerText).slice(0, 400), verdict: reply.verdict ?? null, noticed }, findings: [] }
@@ -210,13 +230,15 @@ async function askTheTeam(agent, { now, log }) {
 export async function runClients({ now }) {
   const state = clients()
   const log = Array.isArray(state.log) ? state.log : []
+  // What an agent found about the front door stands until a later request shows otherwise.
+  const standing = state.standing ?? {}
   const findings = []
   const stats = { acted: 0, errors: 0, noticed: 0 }
   // Shoppers order a few times a day; the other rounds they leave the cart, so the shop's data stays modest.
   const order = new Date(now).getUTCHours() % 4 === 0 || !!process.env.CLIENT_ALWAYS_ORDER
   for (const agent of AGENTS) {
     try {
-      const { entry, findings: found } = agent.kind === "shopper" ? await shop(agent, { now, order }) : await askTheTeam(agent, { now, log })
+      const { entry, findings: found } = agent.kind === "shopper" ? await shop(agent, { now, order }) : await askTheTeam(agent, { now, log, standing })
       log.unshift({ at: now, agent: agent.id, ...entry })
       findings.push(...found)
       stats.acted++; stats.noticed += entry.noticed?.length ?? 0
@@ -225,9 +247,10 @@ export async function runClients({ now }) {
       stats.errors++
     }
   }
+  findings.push(...Object.values(standing).map((f) => ({ ...f, last_run: now })))
   // A finding keeps the time it was first seen.
   const before = state.findings ?? {}
   for (const f of findings) if (f.status === "fail") f.first_failed = before[f.id] ?? f.first_failed
-  writeFileSync(OUT, JSON.stringify({ log: log.slice(0, 90), findings: Object.fromEntries(findings.filter((f) => f.status === "fail").map((f) => [f.id, f.first_failed])) }, null, 1))
+  writeFileSync(OUT, JSON.stringify({ log: log.slice(0, 90), standing, findings: Object.fromEntries(findings.filter((f) => f.status === "fail").map((f) => [f.id, f.first_failed])) }, null, 1))
   return { findings, stats }
 }

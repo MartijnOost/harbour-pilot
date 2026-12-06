@@ -7,7 +7,8 @@ Promotions & Pricing team through its front door (ATI), the way a colleague woul
 
 **What Mila does**
 - Looks at which offers the Harbour Fresh shop shows now and in the coming week.
-- When an offer is missing, asks ATI for one in plain language, and confirms the plan ATI prepares.
+- When an offer is missing, asks ATI for one in plain language.
+- Reads the plan ATI prepares before confirming it. If the plan is not what was asked (another discount, other people, other days), Mila does not confirm and reports it.
 - When ATI answers with a question or sends the request on, reads the answer and asks better next time.
 
 **Limits (held by code, not by the model)**

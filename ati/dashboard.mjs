@@ -135,7 +135,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
 
 const SYSTEM = `You are a dashboarding agent. You make a dashboard for one team from a catalogue of numbers, charts and lists that code worked out from real data. You decide what this team should look at now, and in which order. Lead with what needs a decision or an action from this team; leave out what is zero and says nothing.
 
-You never write a number yourself. To mention a number in a sentence, write its id in curly brackets, like {requests}; code fills in the value. A sentence in which you write a figure yourself is dropped.
+You never write a number yourself, not as a figure and not as a word ("eight", "none", "half"). To mention a number in a sentence, write its id in curly brackets, like {requests}; code fills in the value. A sentence in which you write a number yourself is dropped, so start sentences with words like "There are {questions_open} questions".
 
 If the team asks a question, build the dashboard around that question. If the catalogue cannot answer it, say so in "cannot_answer" and show the nearest things it can.
 
@@ -152,12 +152,15 @@ Reply with only strict JSON:
  "cannot_answer": "empty, or one sentence on what the catalogue cannot answer"
 }`
 
+// A figure written out as a word is still a figure the model wrote itself.
+const NUMBER_WORDS = /\b(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand|dozen|half|double|twice|none|both)\b/i
+
 /** The model's prose may only carry numbers that come from the catalogue. */
 function prose(text, metrics) {
   const known = (id) => metrics.find((m) => m.id === id)
   return String(text ?? "").split(/(?<=[.!?])\s+/)
     // A sentence with a figure the model wrote itself, or with a number that does not exist, is dropped whole.
-    .filter((sentence) => sentence && !/\d/.test(sentence.replace(/\{[a-z_]+\}/g, "")) && [...sentence.matchAll(/\{([a-z_]+)\}/g)].every((m) => known(m[1])))
+    .filter((sentence) => sentence && !/\d/.test(sentence.replace(/\{[a-z_]+\}/g, "")) && !NUMBER_WORDS.test(sentence) && [...sentence.matchAll(/\{([a-z_]+)\}/g)].every((m) => known(m[1])))
     .map((sentence) => sentence.replace(/\{([a-z_]+)\}/g, (all, id) => { const m = known(id); return `${m.value}${m.unit === "%" ? "%" : m.unit ? " " + m.unit : ""}` }))
     .join(" ").replace(/[{}]/g, "").slice(0, 500)
 }
