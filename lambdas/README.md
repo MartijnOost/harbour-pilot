@@ -5,3 +5,4 @@ This folder is the source of truth: change the code here, then deploy it to the 
 Settings such as API keys live in each function's configuration, never in this folder.
 
 - `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps.
+- `evalution-brief` — writes a sample brief for the first demo (Bedrock), with usage caps.
