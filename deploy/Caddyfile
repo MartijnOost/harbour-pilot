@@ -1,0 +1,27 @@
+# Harbour pilot: HTTPS for the shop, the public part of the API, and ATI.
+
+harbour.transformaitive.nl {
+	handle /_status.txt {
+		root * /var/www/harbour-status
+		rewrite * /status.txt
+		file_server
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8000
+	}
+}
+
+api.harbour.transformaitive.nl {
+	# Only what shops and apps need. The Admin API is reached through ATI, on the server itself.
+	@public path /store/* /auth/customer/* /health
+	handle @public {
+		reverse_proxy 127.0.0.1:9000
+	}
+	handle {
+		respond "Not available here" 403
+	}
+}
+
+ati.harbour.transformaitive.nl {
+	reverse_proxy 127.0.0.1:9100
+}

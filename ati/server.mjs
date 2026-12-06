@@ -193,7 +193,10 @@ createServer(async (req, res) => {
   }
   try {
     if (req.method === "OPTIONS") return send(204, {})
-    const ip = req.socket.remoteAddress ?? "?"
+    // Behind the web server every connection is local; the visitor's address is the last forwarded one.
+    const direct = req.socket.remoteAddress ?? "?"
+    const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim()
+    const ip = /^(::1|127\.|::ffff:127\.)/.test(direct) && forwarded ? forwarded : direct
     const path = new URL(req.url, "http://x").pathname
 
     if (req.method === "GET" && path === "/ati/roles") {

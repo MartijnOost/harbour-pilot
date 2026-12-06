@@ -11,6 +11,7 @@
 import type { ExecArgs } from "@medusajs/framework/types"
 import {
   ContainerRegistrationKeys,
+  MedusaError,
   Modules,
   ProductStatus,
 } from "@medusajs/framework/utils"
@@ -71,31 +72,31 @@ export default async function seedHarbour({ container }: ExecArgs) {
   const keys: Record<string, string> = {}
 
   for (const brand of BRANDS) {
-    let channel = existingChannels.find((c) => c.name === brand.name)
+    let channel: { id: string } | undefined = existingChannels.find((c) => c.name === brand.name)
     if (!channel) {
       const { result } = await createSalesChannelsWorkflow(container).run({
         input: { salesChannelsData: [{ name: brand.name, description: brand.description }] },
       })
       channel = result[0]
       await linkSalesChannelsToStockLocationWorkflow(container).run({
-        input: { id: locations[0].id, add: [channel.id] },
+        input: { id: locations[0].id, add: [channel!.id] },
       })
     }
-    channels[brand.key] = channel.id
+    channels[brand.key] = channel!.id
 
     const { data: existingKeys } = await query.graph({
       entity: "api_key",
       fields: ["id", "token", "title"],
       filters: { title: `${brand.name} storefront` },
     })
-    let key = existingKeys[0]
+    let key: { id: string; token: string } = existingKeys[0]
     if (!key) {
       const { result } = await createApiKeysWorkflow(container).run({
         input: { api_keys: [{ title: `${brand.name} storefront`, type: "publishable", created_by: "" }] },
       })
       key = result[0]
       await linkSalesChannelsToApiKeyWorkflow(container).run({
-        input: { id: key.id, add: [channel.id] },
+        input: { id: key.id, add: [channel!.id] },
       })
     }
     keys[brand.key] = key.token
@@ -108,7 +109,7 @@ export default async function seedHarbour({ container }: ExecArgs) {
     fields: ["id", "name"],
     filters: { name: "Members" },
   })
-  let members = groups[0]
+  let members: { id: string } = groups[0]
   if (!members) {
     const { result } = await createCustomerGroupsWorkflow(container).run({
       input: { customersData: [{ name: "Members" }] },
@@ -174,7 +175,7 @@ export default async function seedHarbour({ container }: ExecArgs) {
       body: { email: team.email, password },
     } as never)
     if (!success || !authIdentity) {
-      throw new Error(`Could not register ${team.email}: ${error}`)
+      throw new MedusaError(MedusaError.Types.UNEXPECTED_STATE, `Could not register ${team.email}: ${error}`)
     }
     await createUserAccountWorkflow(container).run({
       input: {

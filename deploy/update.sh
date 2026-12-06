@@ -1,0 +1,67 @@
+#!/bin/bash
+# Deploys what is on main. Run as root; bootstrap.sh and cron call it.
+set -euo pipefail
+ROOT=/opt/harbour
+STATUS=/var/www/harbour-status/status.txt
+step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
+as() { sudo -u harbour -H bash -lc "$1"; }
+trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /var/log/harbour-deploy.log 2>/dev/null | grep -viE "password|secret|postgres://|_PW_" >> "$STATUS" || true' ERR
+
+as "cd $ROOT && git fetch -q origin main"
+if [ "${1:-}" = "--if-changed" ] && [ "$(as "cd $ROOT && git rev-parse HEAD")" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
+as "cd $ROOT && git reset -q --hard origin/main"
+step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
+cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
+
+ENVB="set -a && . /etc/harbour/backend.env && set +a"
+step "installing dependencies"
+as "cd $ROOT/backend && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
+
+step "migrating and seeding the database"
+as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa db:migrate"
+if [ "$(sudo -u postgres psql -d harbour -tAc "SELECT count(*) FROM region")" = "0" ]; then
+  as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa exec ./src/migration-scripts/initial-data-seed.ts"
+fi
+SEED=$(as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa exec ./src/scripts/seed-harbour.ts" | grep "^HARBOUR_SEED " | sed 's/^HARBOUR_SEED //')
+SHOP_KEY=$(echo "$SEED" | jq -r .publishable_keys.fresh)
+[ -n "$SHOP_KEY" ] && [ "$SHOP_KEY" != "null" ]
+
+step "building the API"
+as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa build"
+systemctl restart harbour-api
+for i in $(seq 1 60); do curl -fs http://127.0.0.1:9000/health >/dev/null && break; sleep 3; done
+curl -fs http://127.0.0.1:9000/health >/dev/null
+step "API is up"
+
+. /etc/harbour/secrets.env
+cat > /etc/harbour/ati.env <<ENV
+HARBOUR_API=http://127.0.0.1:9000
+ATI_PORT=9100
+ATI_CORS=https://transformaitive.nl,https://www.transformaitive.nl,https://transformaitive.com,https://www.transformaitive.com
+HARBOUR_SHOP_KEY=$SHOP_KEY
+ATI_JUDGE=jev
+JEV_URL=https://lk6pqbzy6uq5viwdeje4m4thm40eaotp.lambda-url.eu-west-1.on.aws/
+HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
+HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
+HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
+HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
+ENV
+chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
+touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
+systemctl restart harbour-ati
+step "ATI is up"
+
+step "building the shop"
+cat > "$ROOT/backend/apps/storefront/.env.local" <<ENV
+NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$SHOP_KEY
+NEXT_PUBLIC_MEDUSA_BACKEND_URL=https://api.harbour.transformaitive.nl
+NEXT_PUBLIC_DEFAULT_REGION=fr
+NEXT_PUBLIC_BASE_URL=https://harbour.transformaitive.nl
+ENV
+chown harbour:harbour "$ROOT/backend/apps/storefront/.env.local"
+# The build reads from the API over HTTPS, so wait for the certificate.
+for i in $(seq 1 60); do curl -fs https://api.harbour.transformaitive.nl/health >/dev/null && break; sleep 5; done
+curl -fs https://api.harbour.transformaitive.nl/health >/dev/null
+as "cd $ROOT/backend/apps/storefront && npx next build"
+systemctl restart harbour-shop
+step "DONE: shop, API and ATI are running"
