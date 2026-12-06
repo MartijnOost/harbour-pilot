@@ -17,6 +17,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
+import { runClients } from "./clients.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -31,13 +32,15 @@ const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "
 
 // ---- Plumbing ----------------------------------------------------------------
 
-async function call(method, url, { token, key, body } = {}) {
+async function call(method, url, { token, key, body, internal } = {}) {
   const response = await fetch(url, {
     method,
     headers: {
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(key ? { "x-publishable-api-key": key } : {}),
+      // Shows the front door that this really is the QA agent, so its traffic is never counted as demand.
+      ...(internal && process.env.JEV_KEY ? { "x-internal-key": process.env.JEV_KEY } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(30000),
@@ -293,7 +296,7 @@ async function main() {
   })
 
   // -- ATI front door --
-  const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" } })
+  const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)
     return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (judge: ${short(r.json.judge.answers)})` : ""}` }
@@ -354,6 +357,10 @@ async function main() {
   // The developer agent drafts a fix for one open finding; a person on the team decides about it on GitHub.
   const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
+  // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
+  // two shoppers and a brand team's agent, each within its charter.
+  const clientRound = await runClients({ now }).catch((error) => ({ findings: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
+  results.push(...clientRound.findings)
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
@@ -362,6 +369,7 @@ async function main() {
     ontology,
     code,
     developer,
+    clients: clientRound.stats,
     rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
@@ -371,6 +379,7 @@ async function main() {
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
+  console.log(`Client agents: ${JSON.stringify(report.clients)}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)

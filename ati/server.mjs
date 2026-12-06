@@ -17,6 +17,8 @@ import { judge, QUESTIONS } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
+import { clients, AGENTS } from "./clients.mjs"
+import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -152,7 +154,7 @@ async function handleRequest(input, ip) {
     requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
-    source: ["tester", "team", "sandbox", "mcp"].includes(input.source) ? input.source : "visitor",
+    source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
     verdict: decision.verdict,
     reason: decision.reason,
@@ -385,6 +387,26 @@ createServer(async (req, res) => {
       const { based_on, proposals: list, declined } = proposals()
       return send(200, { based_on, proposals: list, declined: declined ?? {} })
     }
+    if (req.method === "GET" && path === "/ati/clients") {
+      // The client agents: who they are, their charters, and what they did and noticed.
+      return send(200, { agents: AGENTS.map(({ id, name, kind, represents, charter_url, limits }) => ({ id, name, kind, represents, charter_url, limits })), log: clients().log ?? [] })
+    }
+    if (req.method === "GET" && path === "/ati/dashboard/teams") {
+      return send(200, { teams: Object.entries(DASHBOARD_TEAMS).map(([id, t]) => ({ id, label: t.label })) })
+    }
+    if (req.method === "POST" && path === "/ati/dashboard") {
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const question = typeof input.question === "string" ? input.question.trim().slice(0, 200) : ""
+      // A dashboard built around a question costs a model call every time, so it has the tighter limit.
+      if (limited(ip, question ? "dq" : "d", question ? 5 : 30, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      const view = await dashboard(input.team, question)
+      return view ? send(200, view) : send(400, { error: "Unknown team" })
+    }
     if (path === "/ati/mcp") {
       // The same front door for agents, over the Model Context Protocol (one JSON reply per call, no session).
       if (req.method !== "POST") { res.writeHead(405, { allow: "POST" }); return res.end() }
@@ -436,9 +458,12 @@ createServer(async (req, res) => {
       }
       const input = JSON.parse(raw || "{}")
       // From outside, only the preset requesters can ask, and nobody can pose as the team or hide from the log.
-      if (!write && (!PUBLIC_ROLES.includes(input.role) || !["tester", undefined].includes(input.source))) {
+      // Only this server's own QA agent and client agents can label their traffic: they show the server's own key.
+      // (Where no key is set, as on a developer's machine, a call from the machine itself counts.)
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!write) {
         if (!PUBLIC_ROLES.includes(input.role)) return send(400, { error: "Unknown requester" })
-        input.source = "visitor"
+        if (!(own && ["tester", "agent"].includes(input.source))) input.source = "visitor"
       }
       const [status, body] = write ? await handleExecute(input) : await handleRequest(input, ip)
       return send(status, body)
