@@ -1,0 +1,167 @@
+/**
+ * Harbour Group product rules for the Promotions & Pricing API.
+ *
+ * These live in the product, not in any caller: every client of the API
+ * (admin dashboard, scripts, ATI) gets the same answer.
+ *
+ * 1. Team rights: what each team may call.
+ * 2. Limits: what a promotion or campaign may look like, whoever asks.
+ */
+import type {
+  MedusaNextFunction,
+  MedusaRequest,
+  MedusaResponse,
+} from "@medusajs/framework/http"
+import { MedusaError, Modules } from "@medusajs/framework/utils"
+
+export const LIMITS = {
+  /** Highest percentage discount a promotion may give. */
+  max_percentage: Number(process.env.HARBOUR_MAX_PERCENTAGE ?? 30),
+  /** Longest a campaign may run, in days. */
+  max_campaign_days: Number(process.env.HARBOUR_MAX_CAMPAIGN_DAYS ?? 31),
+}
+
+type Rule = [method: string, path: RegExp]
+
+/** What each team may call on the Admin API. Anything else is refused. */
+export const TEAM_RIGHTS: Record<string, Rule[]> = {
+  "promotions-pricing": [
+    ["GET", /^\/admin\/users\/me$/],
+    ["*", /^\/admin\/promotions(\/.*)?$/],
+    ["*", /^\/admin\/campaigns(\/.*)?$/],
+    ["*", /^\/admin\/price-lists(\/.*)?$/],
+    ["*", /^\/admin\/price-preferences(\/.*)?$/],
+    ["GET", /^\/admin\/customer-groups(\/.*)?$/],
+    ["GET", /^\/admin\/products(\/.*)?$/],
+  ],
+  brand: [
+    ["GET", /^\/admin\/users\/me$/],
+    ["GET", /^\/admin\/promotions(\/[^/]+)?$/],
+    ["POST", /^\/admin\/promotions$/],
+    ["GET", /^\/admin\/campaigns(\/[^/]+)?$/],
+    ["POST", /^\/admin\/campaigns$/],
+    ["GET", /^\/admin\/customer-groups(\/[^/]+)?$/],
+    ["GET", /^\/admin\/products(\/[^/]+)?$/],
+  ],
+  partner: [["GET", /^\/admin\/users\/me$/]],
+}
+
+type Caller = { team?: string; brand?: string; sales_channel_id?: string }
+
+async function resolveCaller(req: MedusaRequest): Promise<Caller | null> {
+  const auth = (req as MedusaRequest & {
+    auth_context?: { actor_id?: string; actor_type?: string }
+  }).auth_context
+  if (!auth?.actor_id || auth.actor_type !== "user") {
+    return null
+  }
+  const users = req.scope.resolve(Modules.USER)
+  const user = await users.retrieveUser(auth.actor_id, {
+    select: ["id", "metadata"],
+  })
+  return (user.metadata ?? {}) as Caller
+}
+
+/** Refuses calls outside the caller's team rights. Users without a team own the platform. */
+export async function enforceTeamRights(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const caller = await resolveCaller(req)
+  if (!caller?.team) {
+    return next()
+  }
+  const path = req.baseUrl + (req.path === "/" ? "" : req.path)
+  const allowed = (TEAM_RIGHTS[caller.team] ?? []).some(
+    ([method, pattern]) =>
+      (method === "*" || method === req.method) && pattern.test(path)
+  )
+  if (!allowed) {
+    return next(
+      new MedusaError(
+        MedusaError.Types.FORBIDDEN,
+        `Not allowed for team "${caller.team}": ${req.method} ${path}`
+      )
+    )
+  }
+  ;(req as MedusaRequest & { harbour_caller?: Caller }).harbour_caller = caller
+  next()
+}
+
+function refuse(message: string) {
+  return new MedusaError(MedusaError.Types.NOT_ALLOWED, message)
+}
+
+function campaignWindowError(starts?: string | null, ends?: string | null) {
+  if (!starts || !ends) {
+    return "A campaign needs a start and an end date."
+  }
+  const days = (new Date(ends).getTime() - new Date(starts).getTime()) / 864e5
+  if (!(days > 0)) {
+    return "A campaign must end after it starts."
+  }
+  if (days > LIMITS.max_campaign_days) {
+    return `A campaign may run at most ${LIMITS.max_campaign_days} days (asked: ${Math.ceil(days)}).`
+  }
+  return null
+}
+
+/** Limits on POST /admin/campaigns. */
+export function enforceCampaignLimits(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = (req.body ?? {}) as Record<string, any>
+  const error = campaignWindowError(body.starts_at, body.ends_at)
+  next(error ? refuse(error) : undefined)
+}
+
+/** Limits on POST /admin/promotions. */
+export function enforcePromotionLimits(
+  req: MedusaRequest,
+  _res: MedusaResponse,
+  next: MedusaNextFunction
+) {
+  const body = (req.body ?? {}) as Record<string, any>
+  const caller = (req as MedusaRequest & { harbour_caller?: Caller })
+    .harbour_caller
+  const method = body.application_method ?? {}
+
+  if (method.type === "percentage" && Number(method.value) > LIMITS.max_percentage) {
+    return next(
+      refuse(
+        `A promotion may give at most ${LIMITS.max_percentage}% (asked: ${method.value}%).`
+      )
+    )
+  }
+  if (!body.campaign_id && !body.campaign) {
+    return next(refuse("A promotion must belong to a campaign with an end date."))
+  }
+  if (body.campaign) {
+    const error = campaignWindowError(body.campaign.starts_at, body.campaign.ends_at)
+    if (error) {
+      return next(refuse(error))
+    }
+  }
+  if (caller?.team === "brand") {
+    const rule = (body.rules ?? []).find(
+      (r: any) => r.attribute === "sales_channel_id"
+    )
+    const values = rule ? [rule.values].flat() : []
+    const ownOnly =
+      rule &&
+      ["in", "eq"].includes(rule.operator) &&
+      values.length === 1 &&
+      values[0] === caller.sales_channel_id
+    if (!ownOnly) {
+      return next(
+        refuse(
+          `A brand team may only create promotions for its own brand (${caller.brand}).`
+        )
+      )
+    }
+  }
+  next()
+}

@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.medusa/
+.turbo/
+.env
+.env.local
+.env.*.local
+ati/audit.jsonl
+*.log

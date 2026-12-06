@@ -1,0 +1,32 @@
+{
+ "source": "Medusa Admin API 2.23.1 (MIT)",
+ "operations": {
+  "/admin/promotions": [
+   "get",
+   "post"
+  ],
+  "/admin/promotions/{id}": [
+   "get"
+  ],
+  "/admin/campaigns": [
+   "get",
+   "post"
+  ],
+  "/admin/campaigns/{id}": [
+   "get"
+  ],
+  "/admin/customer-groups": [
+   "get"
+  ],
+  "/admin/price-lists": [
+   "get",
+   "post"
+  ],
+  "/admin/products": [
+   "get"
+  ]
+ },
+ "fixed_rules": {
+  "personal_data": "Customer personal data does not leave through this API."
+ }
+}

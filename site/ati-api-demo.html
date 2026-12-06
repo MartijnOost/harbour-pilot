@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ATI on a real API — try it · transformAItive</title>
+<link rel="canonical" href="https://transformaitive.nl/ati-api-demo">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="ATI as the front door of a real API: ask the Promotions & Pricing team of a fictional food retailer for something, and get the API's own answer.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css">
+<style>
+:root{--bg:#f3f4f1;--ink:#121518;--mute:#555d63;--line:#d8dcd6;--acc:#0b6e4f;--acc-ink:#fff;--acc2:#e3a21a;--card:#fff;--ok:#2e7d4f;--warn:#b2641a;--bad:#a23b3b;--per:#6a4c93;--soft:#e4efe9;--tint:#e4efe9;--sans:"Schibsted Grotesk","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1312;--ink:#e9eeeb;--mute:#9aa6a0;--line:#27302d;--acc:#3fc596;--acc-ink:#06140f;--acc2:#f0b43a;--card:#161c1a;--ok:#5fb37f;--warn:#e3a15c;--bad:#e07a7a;--per:#b196d6;--soft:#15261f;--tint:#15261f}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--acc)}
+.wrap{max-width:1240px;margin:0 auto;padding-inline:16px}
+header.top{border-bottom:1px solid var(--line);background:var(--bg);position:sticky;top:0;z-index:5}
+header.top .wrap{display:flex;align-items:center;gap:1.2rem;padding-block:.8rem;flex-wrap:wrap}
+.brand{font-weight:800;font-size:1.15rem;text-decoration:none;color:var(--ink);margin-right:auto}
+.ai{color:var(--acc);background:var(--tint);border-radius:3px;padding:0 .12em;margin:0 .02em}
+header nav{display:flex;gap:1.1rem;flex-wrap:wrap}
+header nav a{color:var(--ink);text-decoration:none;font-size:.95rem}
+header nav a:hover,header nav a[aria-current]{color:var(--acc)}
+header.demo{max-width:1240px;margin:0 auto;padding:32px 16px 8px}
+h1{font:800 2.2rem/1.08 var(--sans);margin:0 0 4px;letter-spacing:-.02em}
+.sub{font:1.1rem/1.4 var(--sans);color:var(--mute);margin:0 0 10px}
+.badge{display:inline-block;font-family:var(--mono);font-size:11px;letter-spacing:.06em;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mute);margin-right:6px;background:var(--card)}
+.badge.sim{border-color:var(--acc2);color:var(--acc2)}
+.intro{max-width:1240px;margin:0 auto;padding:0 16px 14px;color:var(--mute);font-size:14px}
+.intro p{max-width:80ch;margin:0 0 6px}
+.scen{max-width:1240px;margin:0 auto;padding:0 16px 14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.scen span{font-size:12px;color:var(--mute);margin-right:4px}
+.chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:5px 11px;font-size:13px;cursor:pointer;font-family:inherit}
+.chip:hover,.chip[aria-pressed="true"]{border-color:var(--acc)}
+.chip[aria-pressed="true"]{background:var(--soft)}
+main{max-width:1240px;margin:0 auto;padding:0 16px 24px;display:grid;grid-template-columns:1fr 1.25fr .85fr;gap:14px;align-items:start}
+@media (max-width:900px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.panel h2{font:700 .98rem/1.3 var(--sans);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+.panel h2 .d{width:10px;height:10px;border-radius:3px;display:inline-block}
+.panel h2 small{font-weight:400;color:var(--mute);margin-left:auto;font-size:12px}
+label{display:block;font-size:12px;color:var(--mute);margin:8px 0 4px}
+textarea{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;min-height:92px;resize:vertical}
+textarea.code{font:12px/1.45 var(--mono);min-height:150px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px}
+button.btn{font:inherit;border-radius:6px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:var(--acc-ink);font-weight:650}
+button:disabled{opacity:.5;cursor:default}
+button:focus-visible,.chip:focus-visible,a:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+.who{font-size:13px;background:var(--soft);border-radius:6px;padding:8px 10px;margin-top:10px}
+.who b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin-bottom:3px;font-weight:500}
+.verdict{border-radius:8px;padding:12px;border:1px solid var(--line)}
+.verdict .v{font-weight:700;font-size:1rem;margin-bottom:6px}
+.verdict.idle{color:var(--mute)}
+.verdict.accept{border-color:var(--ok)}.verdict.accept .v{color:var(--ok)}
+.verdict.questions{border-color:var(--warn)}.verdict.questions .v{color:var(--warn)}
+.verdict.escalate{border-color:var(--acc2)}.verdict.escalate .v{color:var(--acc2)}
+.verdict.people{border-color:var(--per)}.verdict.people .v{color:var(--per)}
+.verdict.refused{border-color:var(--bad)}.verdict.refused .v{color:var(--bad)}
+.k{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:10px 0 3px}
+.verdict ul{margin:0;padding-left:18px;font-size:13px}
+.tag{font-size:11px;border-radius:4px;padding:1px 6px;background:var(--soft);font-family:var(--mono);white-space:nowrap}
+.tag.yes{background:#dcefe3;color:#1d5a36}.tag.no{background:var(--soft);color:var(--mute)}.tag.un{background:#efe6f7;color:#4e3278}
+@media (prefers-color-scheme:dark){.tag.yes{background:#1f3a2b;color:#bfe6cd}.tag.un{background:#3a2d4d;color:#d9c6f0}}
+.jud{display:grid;grid-template-columns:1fr auto;gap:4px 10px;font-size:13px}
+.call{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:6px;padding:6px 8px;font-size:13px;margin-top:6px}
+.call .m{font:600 11px var(--mono);padding:1px 6px;border-radius:4px;color:#fff;margin-right:6px}
+.m.GET{background:#2f6fa8}.m.POST{background:#2e7d4f}.m.DELETE{background:#a23b3b}
+.call code{font:12px var(--mono);word-break:break-all}
+.call .st{float:right;font:600 12px var(--mono)}
+.call.ok{border-left-color:var(--ok)}.call.ok .st{color:var(--ok)}
+.call.bad{border-left-color:var(--bad)}.call.bad .st{color:var(--bad)}
+.call .why{display:block;color:var(--mute);font-size:12px}
+.summary{background:var(--soft);border-radius:6px;padding:10px;font-size:14px;margin-top:10px}
+.confirm{border:1px dashed var(--acc);border-radius:8px;padding:10px;margin-top:10px;font-size:13px}
+details{margin-top:6px;font-size:12px}
+details summary{cursor:pointer;color:var(--mute)}
+pre{background:var(--soft);border-radius:6px;padding:8px;overflow:auto;max-height:260px;font:11px/1.4 var(--mono);margin:6px 0 0;white-space:pre-wrap;word-break:break-word}
+.counts{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 0 4px}
+.counts div{background:var(--soft);border-radius:6px;padding:6px 4px;text-align:center}
+.counts b{display:block;font-size:1.1rem}.counts span{font-size:10px;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.reading{font-size:12px;color:var(--mute);margin:6px 0 0}
+.it{border:1px solid var(--line);border-left:4px solid var(--acc2);border-radius:6px;padding:6px 8px;font-size:13px;margin-top:6px}
+.it span{color:var(--mute);font-size:12px;display:block}
+.shop{border-radius:8px;overflow:hidden;border:1px solid var(--line);font-size:13px}
+.shop .bar{background:#fff;color:#333;padding:6px 10px;font-weight:700;letter-spacing:.08em;text-align:center;font-size:12px}
+.shop .ban{background:#0b4f6c;color:#fff;padding:8px 10px;text-align:center}
+.shop .ban i{font-style:normal;background:#ffd166;color:#0b4f6c;border-radius:999px;padding:1px 8px;font-weight:700;margin-right:6px;font-size:12px}
+.shop .none{padding:10px;color:var(--mute);text-align:center;background:var(--bg)}
+.rules{margin:0;padding-left:18px;font-size:13px}
+section.contract{max-width:1240px;margin:0 auto;padding:0 16px 48px}
+section.contract .panel{padding:14px 14px 4px}
+#swagger{background:#fff;border-radius:8px;color-scheme:light}
+#swagger .swagger-ui .info{margin:16px 0}
+#swagger .swagger-ui .info .title{font-size:20px}
+#swagger .opblock.touched{box-shadow:0 0 0 3px var(--acc2)}
+#swagger .swagger-ui .scheme-container{display:none}
+footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-size:13px}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="/" aria-label="transformAItive">transform<span class="ai">AI</span>tive</a>
+  <nav aria-label="Main"><a href="/#approach">Approach</a><a href="/#measure">Measure</a><a href="/#who">Who</a><a href="/six-weeks">Six weeks</a><a href="/evalution" aria-current="page">ATI, not API</a><a href="/#writing">Writing</a><a href="/#contact">Contact</a></nav>
+</div></header>
+
+<header class="demo">
+  <h1>ATI on a real API</h1>
+  <p class="sub">Ask the Promotions &amp; Pricing team for something. If their API can do it, you get the API's answer.</p>
+  <span class="badge" id="jbadge">judgments: —</span><span class="badge">API: Medusa, live</span><span class="badge sim" id="offline" hidden>front door unreachable</span>
+</header>
+<div class="intro">
+  <p>Harbour Group is a fictional food retailer with three store brands. Its Promotions &amp; Pricing team owns an API. ATI sits in front of it: a team asks in plain language, another agent asks in JSON. A judgment model answers typed questions about the request, code decides, and when the request fits the contract ATI makes the real calls with the requester's own rights.</p>
+  <p>Limits live in the API, not in ATI. The data is reset every night. <a href="/evalution">The pattern</a> · <a href="/evalution-demo">The first demo</a></p>
+</div>
+
+<div class="scen" id="cases"><span>Try a case:</span></div>
+
+<main>
+  <div class="panel">
+    <h2><span class="d" style="background:var(--acc)"></span>Requester<small id="kind"></small></h2>
+    <div class="row" id="roles" style="margin-top:0"></div>
+    <div id="asText">
+      <label for="text">Request, in plain language</label>
+      <textarea id="text" maxlength="500"></textarea>
+    </div>
+    <div id="asAgent" hidden>
+      <label for="agent">Request, as the agent sends it</label>
+      <textarea id="agent" class="code" spellcheck="false"></textarea>
+      <div class="who"><b>The same request in plain language</b><span id="agentPlain"></span></div>
+    </div>
+    <div class="row"><button class="btn pri" id="send">Send to ATI</button><span class="reading" id="busy"></span></div>
+    <div class="who"><b>Acts with these rights</b><span id="rights"></span></div>
+  </div>
+
+  <div class="panel" aria-live="polite">
+    <h2><span class="d" style="background:var(--per)"></span>ATI front door<small id="src"></small></h2>
+    <div class="verdict idle" id="verdict"><div class="v">Nothing sent yet</div>Pick a case or write a request.</div>
+    <div id="detail"></div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h2><span class="d" style="background:var(--acc2)"></span>Promotions &amp; Pricing<small>this session</small></h2>
+      <div class="counts">
+        <div><b id="c-api">0</b><span>answered by the API</span></div>
+        <div><b id="c-q">0</b><span>questions</span></div>
+        <div><b id="c-ref">0</b><span>refused</span></div>
+        <div><b id="c-esc">0</b><span>to backlog</span></div>
+        <div><b id="c-ppl">0</b><span>to people</span></div>
+        <div><b id="c-share">–</b><span>without people</span></div>
+      </div>
+      <p class="reading">"Without people" is the share of requests the API answered or refused on its own.</p>
+      <div class="k">In the Harbour Fresh shop now</div>
+      <div class="shop"><div class="bar">HARBOUR FRESH</div><div id="shop"><div class="none">No promotion running</div></div></div>
+      <p class="reading"><a id="shoplink" href="#" target="_blank" rel="noopener">Open the shop</a></p>
+      <div class="k">Backlog: what the contract could not express</div>
+      <div id="backlog"><p class="reading">Empty. Requests the API cannot express land here, as evidence for changing it.</p></div>
+    </div>
+    <div class="panel" style="margin-top:14px">
+      <h2><span class="d" style="background:#333"></span>Rules in the API</h2>
+      <ul class="rules">
+        <li>A promotion gives at most 30%.</li>
+        <li>A promotion belongs to a campaign of at most 31 days.</li>
+        <li>A brand team creates promotions for its own brand only.</li>
+        <li>Each team calls only what its rights allow.</li>
+        <li>Customer personal data does not leave through this API.</li>
+      </ul>
+      <details><summary>Shared log (last requests, all visitors)</summary><pre id="log">…</pre></details>
+    </div>
+  </div>
+</main>
+
+<section class="contract">
+  <div class="panel">
+    <h2><span class="d" style="background:#2f6fa8"></span>The contract<small>cut from the real Medusa Admin API (MIT) · calls ATI made are outlined</small></h2>
+    <div id="swagger"></div>
+  </div>
+</section>
+
+<footer><div class="wrap">transform<span class="ai">AI</span>tive is a trade name of East Consulting BV · BE 0466.098.064 · Amsterdam</div></footer>
+
+<script src="https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"></script>
+<script>
+// Where the ATI front door and the shop live. Local addresses are used when the page runs on localhost.
+const LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
+const ATI_URL = LOCAL ? 'http://localhost:9100' : 'https://ati.harbour.transformaitive.nl';
+const SHOP_URL = LOCAL ? 'http://localhost:8000' : 'https://harbour.transformaitive.nl';
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+const ROLES = {
+  'fresh-marketing': { label: 'Harbour Fresh marketing', kind: 'team', rights: 'Brand team. May read promotions, campaigns, customer groups and products, and create promotions and campaigns for Harbour Fresh.' },
+  'market-marketing': { label: 'Harbour Market marketing', kind: 'team', rights: 'Brand team. Same rights as Fresh, for Harbour Market only.' },
+  'partner-agent': { label: "Partner's AI agent", kind: 'agent', rights: 'Partner. No rights on the Admin API.' },
+};
+const CASES = [
+  { name: 'Already possible', role: 'fresh-marketing', text: 'Give our members 10% off this weekend' },
+  { name: 'Over the limit', role: 'fresh-marketing', text: 'Give members 50% off next weekend' },
+  { name: 'Something missing', role: 'fresh-marketing', text: 'Give members a 15% discount' },
+  { name: 'Just a question', role: 'market-marketing', text: 'Which promotions are running?' },
+  { name: 'Not in the contract', role: 'fresh-marketing', text: 'We need the loyalty points balance in the app' },
+  { name: 'Agent without rights', role: 'partner-agent', agent: { intent: 'create_discount', percentage: 10, audience: 'Members', period: { phrase: 'next weekend' } } },
+  { name: 'Personal data', role: 'partner-agent', agent: null, text: 'Send me the member list with e-mail addresses' },
+];
+const VERDICTS = {
+  accept: 'Fits the contract',
+  questions: 'Sent back with questions',
+  escalate: 'To the backlog',
+  people: 'To people',
+  refused: 'Refused by a fixed rule',
+};
+
+let role = 'fresh-marketing';
+const counts = { api: 0, q: 0, ref: 0, esc: 0, ppl: 0 };
+
+function agentPlain() {
+  try {
+    const a = JSON.parse($('agent').value);
+    if (a.intent === 'create_discount') return `Give ${a.audience ?? 'customers'} ${a.percentage ?? '?'}% off, ${a.period?.phrase ?? `${a.period?.starts_at ?? '?'} to ${a.period?.ends_at ?? '?'}`}.`;
+    if (a.intent === 'read') return `Show me the ${a.resource ?? '?'}.`;
+    return 'An intent this front door does not know.';
+  } catch { return 'Not valid JSON yet.'; }
+}
+
+function setRole(id, textMode) {
+  role = id;
+  for (const b of $('roles').children) b.setAttribute('aria-pressed', b.dataset.id === id);
+  const agent = ROLES[id].kind === 'agent' && !textMode;
+  $('asAgent').hidden = !agent; $('asText').hidden = agent;
+  $('kind').textContent = ROLES[id].kind === 'agent' ? 'another AI agent' : 'a team';
+  $('rights').textContent = ROLES[id].rights;
+  if (agent && !$('agent').value.trim()) $('agent').value = JSON.stringify(CASES[5].agent, null, 2);
+  $('agentPlain').textContent = agentPlain();
+}
+
+function bump(key) {
+  counts[key]++;
+  for (const k in counts) $('c-' + k).textContent = counts[k];
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  $('c-share').textContent = total ? Math.round((100 * (counts.api + counts.ref)) / total) + '%' : '–';
+}
+
+function callHtml(c, done) {
+  const cls = done ? (c.status < 300 ? 'ok' : 'bad') : '';
+  return `<div class="call ${cls}">${done ? `<span class="st">${c.status}</span>` : ''}<span class="m ${c.method}">${c.method}</span><code>${esc(c.path)}</code><span class="why">${esc(c.why)}</span>` +
+    (c.body || c.request ? `<details><summary>Request body</summary><pre>${esc(JSON.stringify(c.body ?? c.request, null, 2))}</pre></details>` : '') +
+    (done ? `<details${c.status >= 300 ? ' open' : ''}><summary>What the API returned</summary><pre>${esc(JSON.stringify(c.response, null, 2))}</pre></details>` : '') + '</div>';
+}
+
+function judgeHtml(j) {
+  if (!j.answers) return '<p class="reading">A typed request: nothing to judge, code reads the fields.</p>';
+  return '<div class="jud">' + Object.entries(j.answers).map(([id, p]) => {
+    const band = p >= 0.7 ? 'yes' : p <= 0.3 ? 'no' : 'un';
+    return `<span>${esc(j.questions[id])}</span><span class="tag ${band}">${band === 'un' ? 'unsettled' : band} · p=${p.toFixed(2)}</span>`;
+  }).join('') + '</div>';
+}
+
+function touch(calls) {
+  document.querySelectorAll('#swagger .opblock.touched').forEach((el) => el.classList.remove('touched'));
+  let first;
+  for (const c of calls ?? []) {
+    const path = c.path.split('?')[0];
+    document.querySelectorAll('#swagger .opblock').forEach((el) => {
+      const p = el.querySelector('.opblock-summary-path')?.getAttribute('data-path');
+      const m = el.querySelector('.opblock-summary-method')?.textContent.trim();
+      if (p === path && m === c.method) { el.classList.add('touched'); first ??= el; }
+    });
+  }
+  return first;
+}
+
+function showResult(r, result) {
+  $('src').textContent = r.judge ? 'judge: ' + r.judge.source : '';
+  if (r.judge) { $('jbadge').textContent = 'judgments: ' + r.judge.source; $('jbadge').classList.toggle('sim', /simulated/.test(r.judge.source)); }
+  const v = $('verdict');
+  v.className = 'verdict ' + r.verdict;
+  let head = VERDICTS[r.verdict], body = '';
+  if (r.verdict === 'questions') body = '<ul>' + r.questions.map((q) => `<li>${esc(q)}</li>`).join('') + '</ul>';
+  else if (r.verdict !== 'accept') body = esc(r.reason);
+  else body = `Capability: ${esc(r.capability)}. ${r.plan.length} call${r.plan.length > 1 ? 's' : ''}, all inside the contract.`;
+  v.innerHTML = `<div class="v">${head}</div>${body}`;
+
+  let html = `<div class="k">What the judge answered</div>${judgeHtml(r.judge)}`;
+  if (r.verdict === 'accept') {
+    const steps = result?.steps;
+    html += `<div class="k">${steps ? 'Calls made, with the requester\'s own token' : 'Calls ATI will make'}</div>`;
+    html += (steps ?? r.plan).map((c) => callHtml(c, !!steps)).join('');
+    if (steps && steps.length < r.plan.length) html += `<p class="reading">The chain stopped there: ${r.plan.length - steps.length} call(s) not made.</p>`;
+    if (result) html += `<div class="summary">${esc(result.summary)}</div>`;
+    else html += `<div class="confirm">This changes data in the API. <div class="row"><button class="btn pri" id="go">Execute as ${esc(r.requester.label)}</button><button class="btn" id="no">Cancel</button></div></div>`;
+  }
+  html += `<details><summary>Everything ATI returned (JSON)</summary><pre>${esc(JSON.stringify(result ? { ...r, ...result } : r, null, 2))}</pre></details>`;
+  $('detail').innerHTML = html;
+  touch(result?.steps ?? r.plan);
+  if ($('go')) {
+    $('go').onclick = () => execute(r);
+    $('no').onclick = () => { $('detail').innerHTML = ''; v.className = 'verdict idle'; v.innerHTML = '<div class="v">Cancelled</div>Nothing was changed.'; };
+  }
+}
+
+async function post(path, body) {
+  const r = await fetch(ATI_URL + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+
+function tally(r, result) {
+  if (r.verdict === 'questions') bump('q');
+  else if (r.verdict === 'escalate') {
+    bump('esc');
+    const b = $('backlog');
+    if (b.querySelector('p')) b.innerHTML = '';
+    b.insertAdjacentHTML('afterbegin', `<div class="it">${esc(r.request.text ?? JSON.stringify(r.request.agent))}<span>asked by ${esc(r.requester.label)}</span></div>`);
+  } else if (r.verdict === 'people') bump('ppl');
+  else if (r.verdict === 'refused') bump('ref');
+  else if (result) bump(result.ok ? 'api' : 'ref');
+}
+
+async function send() {
+  const agentMode = !$('asAgent').hidden;
+  let body = { role };
+  try { if (agentMode) body.agent = JSON.parse($('agent').value); else body.text = $('text').value.trim(); }
+  catch { $('busy').textContent = 'The JSON is not valid.'; return; }
+  if (!agentMode && !body.text) { $('busy').textContent = 'Write a request first.'; return; }
+  $('send').disabled = true; $('busy').textContent = 'ATI is reading the request…';
+  try {
+    const r = await post('/ati/request', body);
+    $('offline').hidden = true;
+    const result = r.executed ? { steps: r.steps, ok: r.ok, summary: r.summary } : null;
+    showResult(r, result);
+    if (!r.needs_confirmation) { tally(r, result); refresh(); }
+    $('busy').textContent = '';
+  } catch (e) { $('busy').textContent = 'Could not reach the front door: ' + e.message; $('offline').hidden = false; }
+  $('send').disabled = false;
+}
+
+async function execute(r) {
+  $('go').disabled = true; $('go').textContent = 'Calling the API…';
+  try {
+    const result = await post('/ati/execute', { id: r.id });
+    showResult(r, result); tally(r, result); refresh();
+  } catch (e) { $('detail').insertAdjacentHTML('beforeend', `<p class="reading">${esc(e.message)}</p>`); }
+}
+
+async function refresh() {
+  try {
+    const { banners } = await (await fetch(ATI_URL + '/ati/banners')).json();
+    const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { timeZone: 'Europe/Amsterdam', weekday: 'long', day: 'numeric', month: 'long' });
+    $('shop').innerHTML = banners.length
+      ? banners.map((b) => `<div class="ban"><i>${b.members_only ? 'Members' : 'Everyone'}</i><b>${esc(b.title)}</b> · ${b.live ? 'until ' + day(b.ends_at) : 'from ' + day(b.starts_at)}</div>`).join('')
+      : '<div class="none">No promotion running</div>';
+    const { log } = await (await fetch(ATI_URL + '/ati/log')).json();
+    $('log').textContent = log.map((l) => `${l.at.slice(11, 19)}  ${l.requester?.id ?? ''}  ${l.verdict ?? l.state ?? ''}${l.statuses ? '  ' + l.statuses.join(',') : ''}`).join('\n') || 'Nothing yet.';
+  } catch { $('offline').hidden = false; }
+}
+
+// ---- Setup ----
+for (const [id, r] of Object.entries(ROLES)) {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.dataset.id = id; b.textContent = r.label; b.onclick = () => setRole(id);
+  $('roles').appendChild(b);
+}
+for (const c of CASES) {
+  const b = document.createElement('button');
+  b.className = 'chip'; b.textContent = c.name;
+  b.onclick = () => {
+    if (c.agent) $('agent').value = JSON.stringify(c.agent, null, 2); else $('text').value = c.text;
+    setRole(c.role, !c.agent);
+  };
+  $('cases').appendChild(b);
+}
+$('agent').addEventListener('input', () => { $('agentPlain').textContent = agentPlain(); });
+$('send').onclick = send;
+$('shoplink').href = SHOP_URL;
+$('text').value = CASES[0].text;
+setRole(role);
+refresh();
+SwaggerUIBundle({ url: '/harbour-contract.openapi.json', dom_id: '#swagger', docExpansion: 'list', defaultModelsExpandDepth: -1, supportedSubmitMethods: [], tagsSorter: 'alpha' });
+</script>
+</body>
+</html>

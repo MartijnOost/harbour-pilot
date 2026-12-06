@@ -1,0 +1,11 @@
+# Harbour Group pilot — ATI on a real API (first slice)
+
+- `backend/apps/backend` — Medusa 2.23.2 (MIT). Harbour additions:
+  - `src/scripts/seed-harbour.ts` — brands, Members group, catalogue, team users
+  - `src/lib/harbour-rules.ts` + `src/api/middlewares.ts` — team rights and limits, enforced by the API
+  - `src/api/store/harbour/banners/route.ts` — active promotions for a brand
+- `backend/apps/storefront` — Medusa Next.js storefront (MIT) as Harbour Fresh, with the promotion banner
+- `ati/` — the ATI front door (`server.mjs`, `decide.mjs`, `judge.mjs`, `contract.json`)
+
+Run: Postgres + Redis, `npm run dev` in backend and storefront, `node server.mjs` in ati
+(team passwords in `ati/.env` as HARBOUR_PW_PLATFORM / FRESH / MARKET / PARTNER, not included).
