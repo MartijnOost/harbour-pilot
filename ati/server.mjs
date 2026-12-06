@@ -15,6 +15,7 @@ import { randomUUID, createHash } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide } from "./decide.mjs"
+import { currentDraft, confirmed } from "./ontology.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -213,6 +214,15 @@ createServer(async (req, res) => {
       // What the Harbour Fresh shop shows right now, straight from the store API.
       const r = await fetch(`${API}/store/harbour/banners`, { headers: { "x-publishable-api-key": process.env.HARBOUR_SHOP_KEY ?? "" } })
       return send(r.status, await r.json().catch(() => ({ banners: [] })))
+    }
+    if (req.method === "GET" && path === "/ati/ontology") {
+      // The explorer's latest draft, and what the team has confirmed so far.
+      return send(200, { draft: currentDraft(), confirmed: confirmed() })
+    }
+    if (req.method === "GET" && path === "/ati/ui.js") {
+      // Extra tabs for the demo page, served from here so they change with the code they show.
+      res.writeHead(200, { "content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache" })
+      return res.end(readFileSync(new URL("./ui.js", import.meta.url)))
     }
     if (req.method === "GET" && path === "/ati/health") {
       const file = new URL("./health.json", import.meta.url)

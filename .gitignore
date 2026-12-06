@@ -9,3 +9,4 @@ ati/audit.jsonl
 *.log
 ati/explorer.json
 ati/health.json
+ati/ontology-draft.json

@@ -407,6 +407,8 @@ $('tab-req').onclick = () => showTab(false);
 $('tab-health').onclick = () => showTab(true);
 health();
 if (location.hash === '#health') showTab(true);
+// More tabs (ontology) come from the ATI server, so they change together with what they show.
+document.body.appendChild(Object.assign(document.createElement('script'), { src: ATI_URL + '/ati/ui.js' }));
 
 // ---- Setup ----
 for (const [id, r] of Object.entries(ROLES)) {

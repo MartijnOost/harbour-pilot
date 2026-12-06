@@ -116,7 +116,9 @@ async function breaksRules(probe) {
   return p
 }
 
-export async function explore({ admin, remove, tokens, ids, iso, tried, now }) {
+export async function explore({ admin, remove, tokens, ids, iso, tried, now, rules }) {
+  // Once the team has confirmed its ontology, those rules are the reference; until then the built-in ones are.
+  if (rules?.length) RULES.splice(0, RULES.length, ...rules)
   if (!AGENT_URL && !process.env.EXPLORER_FIXTURE) return { checks: [], stats: null }
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { probes: [] }
   const stats = { proposed: 0, refused: 0, accepted: 0, findings: 0, to_people: 0, dropped: 0, error: null }

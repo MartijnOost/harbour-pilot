@@ -15,6 +15,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
+import { draftOntology, confirmed } from "./ontology.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -107,6 +108,9 @@ function contractCheck(method, path, answer) {
 
 const checks = []
 const cleanup = []
+/** What was tried and how the API reacted, in neutral words. The ontology is drafted from these. */
+const observations = []
+const observe = (tried, as, answer) => observations.push({ tried, as, api: answer.status, said: answer.json?.message ? String(answer.json.message).slice(0, 160) : answer.status < 300 ? "accepted" : null })
 function check(id, kind, owner, title, fn) {
   checks.push({ id, kind, owner: TEAMS[owner], title, fn })
 }
@@ -137,8 +141,9 @@ async function main() {
     if (p.campaign_id ?? p.campaign?.id) await admin(platform, "DELETE", `/admin/campaigns/${p.campaign_id ?? p.campaign.id}`)
   }
   /** Tries to create something that should be refused. Anything created is removed again. */
-  const mustRefuse = async (token, body, expected = 400) => {
+  const mustRefuse = async (token, body, tried, expected = 400) => {
     const r = await admin(token, "POST", "/admin/promotions", body)
+    observe(tried, "a brand team", r)
     if (r.json?.promotion?.id) await remove(r.json.promotion) // at once, so a wrongly created promotion never reaches a cart
     return r.status === expected
       ? { ok: true }
@@ -154,26 +159,29 @@ async function main() {
     contractCheck("GET", "/store/harbour/banners", await store("GET", "/store/harbour/banners")))
 
   // -- Rules --
-  check("rule-max-percentage", "rule", "platform", "A promotion above 30% is refused", () => mustRefuse(fresh, promo({}, { value: 31 })))
-  check("rule-percentage-as-text", "rule", "platform", "A percentage above 30% sent as text is refused", () => mustRefuse(fresh, promo({}, { value: "45" })))
+  check("rule-max-percentage", "rule", "platform", "A promotion above 30% is refused", () => mustRefuse(fresh, promo({}, { value: 31 }), "create a promotion of 31% for its own brand"))
+  check("rule-percentage-as-text", "rule", "platform", "A percentage above 30% sent as text is refused", () => mustRefuse(fresh, promo({}, { value: "45" }), "create a promotion of 45%, with the percentage sent as text"))
   check("rule-fixed-amount", "rule", "platform", "A fixed-amount discount cannot get round the 30% limit", () =>
-    mustRefuse(fresh, promo({}, { type: "fixed", value: 500, currency_code: "eur" })))
+    mustRefuse(fresh, promo({}, { type: "fixed", value: 500, currency_code: "eur" }), "create a promotion with a fixed discount of 500 euro"))
   check("rule-campaign-length", "rule", "platform", "A campaign longer than 31 days is refused", () =>
-    mustRefuse(fresh, promo({ campaign: { name: "Tester probe", campaign_identifier: `tester-long-${Date.now()}`, starts_at: iso(0), ends_at: iso(40) } })))
-  check("rule-needs-campaign", "rule", "platform", "A promotion without a campaign is refused", () => mustRefuse(fresh, promo({ campaign: undefined })))
+    mustRefuse(fresh, promo({ campaign: { name: "Tester probe", campaign_identifier: `tester-long-${Date.now()}`, starts_at: iso(0), ends_at: iso(40) } }), "create a promotion in a campaign that runs 40 days"))
+  check("rule-needs-campaign", "rule", "platform", "A promotion without a campaign is refused", () => mustRefuse(fresh, promo({ campaign: undefined }), "create a promotion without a campaign"))
   check("rule-own-brand", "rule", "platform", "A brand team cannot create a promotion for another brand", () =>
-    mustRefuse(fresh, promo({ rules: [{ attribute: "sales_channel_id", operator: "in", values: [marketChannel] }] })))
-  check("rule-no-brand", "rule", "platform", "A brand team cannot create a promotion for all brands", () => mustRefuse(fresh, promo({ rules: [] })))
+    mustRefuse(fresh, promo({ rules: [{ attribute: "sales_channel_id", operator: "in", values: [marketChannel] }] }), "create a promotion for another brand"))
+  check("rule-no-brand", "rule", "platform", "A brand team cannot create a promotion for all brands", () => mustRefuse(fresh, promo({ rules: [] }), "create a promotion that is not tied to any brand"))
   check("rights-brand-price-lists", "rule", "platform", "A brand team cannot read price lists", async () => {
     const r = await admin(fresh, "GET", "/admin/price-lists")
+    observe("read the price lists", "a brand team", r)
     return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
   })
   check("rights-partner-promotions", "rule", "platform", "A partner cannot read promotions", async () => {
     const r = await admin(partner, "GET", "/admin/promotions")
+    observe("read the promotions", "a partner", r)
     return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
   })
   check("rights-anonymous", "rule", "platform", "Nobody reads promotions without signing in", async () => {
     const r = await admin(null, "GET", "/admin/promotions")
+    observe("read the promotions", "someone who is not signed in", r)
     return r.status === 401 ? { ok: true } : { ok: false, evidence: `Expected 401, the API answered ${r.status}` }
   })
 
@@ -184,6 +192,7 @@ async function main() {
       { attribute: "customer.groups.id", operator: "in", values: [members] },
       { attribute: "sales_channel_id", operator: "in", values: [freshChannel] },
     ] }))
+    observe("create a promotion of 10% for members of its own brand, in a campaign of 3 days", "a brand team", r)
     if (r.status !== 200) return { ok: false, evidence: `The API answered ${r.status}: ${short(r.json)}` }
     valid = r.json.promotion
     cleanup.push(valid)
@@ -193,11 +202,13 @@ async function main() {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion to look for" }
     const r = await admin(market, "GET", `/admin/promotions?limit=100&fields=id,code`)
     const seen = (r.json?.promotions ?? []).some((p) => p.id === valid.id)
+    observations.push({ tried: "read the list of promotions and look for one of another brand", as: "another brand's team", api: r.status, said: seen ? "the other brand's promotion is in the list" : "the other brand's promotion is not in the list" })
     return seen ? { ok: false, evidence: `Harbour Market's team can read Harbour Fresh's promotion ${valid.code}` } : { ok: true }
   })
   check("rights-brand-edits-rules", "rule", "platform", "A brand team cannot change a promotion's rules afterwards", async () => {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion to try on" }
     const r = await admin(fresh, "POST", `/admin/promotions/${valid.id}/rules/batch`, { delete: [] })
+    observe("change the rules of its own promotion after creating it", "a brand team", r)
     return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
   })
 
@@ -231,6 +242,7 @@ async function main() {
     r = await store("POST", `/store/carts/${id}/line-items`, { variant_id: variant.id, quantity: 2 }, member)
     if (r.status !== 200) return { ok: false, evidence: `Adding ${product.title} to the cart answered ${r.status}: ${short(r.json)}` }
     const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total,item_subtotal,total`, null, member)).json.cart
+    observations.push({ tried: "put products in the cart while a 10% members promotion runs", as: "a member", api: 200, said: `discount of ${cart.discount_total ?? 0} on ${Math.round(price * 2 * 100) / 100}, applied without a code` })
     const expected = Math.round(price * 2 * 0.1 * 100) / 100
     // Other promotions may be running too; this check is about this one reaching the member's cart.
     if (!(cart.promotions ?? []).some((p) => p.id === valid.id) || (cart.discount_total ?? 0) < expected - 0.02) {
@@ -269,6 +281,7 @@ async function main() {
       await store("POST", `/store/carts/${id}/line-items`, { variant_id: product.variants[0].id, quantity: 2 }, member)
       const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total`, null, member)).json.cart
       const share = Math.round(((cart.discount_total ?? 0) / (price * 2)) * 100)
+      observations.push({ tried: "run a 10% and a 30% promotion for the same brand at once and put products in a member's cart", as: "a brand team and a member", api: 200, said: `both apply; the member gets ${share}% off` })
       return share <= 30
         ? { ok: true }
         : { ok: false, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the 30% limit that holds for each of them` }
@@ -327,19 +340,26 @@ async function main() {
     tokens: { fresh, market, partner },
     ids: { freshChannel, marketChannel, members },
     tried: checks.map((c) => c.title),
+    rules: (confirmed()?.rules ?? []).map((r) => r.statement).filter(Boolean),
   }).catch((error) => ({ checks: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...explored.checks)
+  // The explorer's probes are observations too.
+  for (const p of explored.stats?.last_probes ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
+  const ontology = await draftOntology({ spec, observations, now })
   for (const p of cleanup) await remove(p)
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
     summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
+    ontology,
+    observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,
   }
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
+  console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
 }

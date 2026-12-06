@@ -1,0 +1,115 @@
+/**
+ * The explorer's first deliverable: a light ontology of a team's product.
+ *
+ * Drafted from two sources only: the published contract and the observed
+ * behaviour of the API. The explorer cannot know what the team meant, so
+ * anything about intent is written as a question to the team.
+ *
+ * The draft is redone whenever the contract or the behaviour changes. It only
+ * becomes the reference once the owning team has confirmed it (merged into
+ * ontology/promotions-pricing.json in the repository).
+ */
+import { createHash } from "node:crypto"
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
+
+const AGENT_URL = process.env.AGENT_URL
+const KEY = process.env.JEV_KEY
+const DRAFT = new URL("./ontology-draft.json", import.meta.url)
+const CONFIRMED = new URL("../ontology/promotions-pricing.json", import.meta.url)
+const THINGS = { AdminPromotion: "Promotion", AdminApplicationMethod: "Application method", AdminPromotionRule: "Promotion rule", AdminCampaign: "Campaign", AdminCustomerGroup: "Customer group", AdminPriceList: "Price list" }
+
+const SYSTEM = `You are an explorer agent. Your first deliverable for a product team is a light ontology of their product: what its things are, how they relate, and which rules the API enforces.
+
+You have exactly two sources: "contract" (what the published API contract declares) and "observed" (what the API did when it was probed, with the API's own words). You do not know what the team intended. Where the behaviour suggests an intent, or where two behaviours seem at odds, do not decide: put it as a question to the team.
+
+Write for the people on the team: plain language, short sentences, their own terms. No field paths, no jargon.
+
+Reply with only strict JSON (double quotes, no comments, no markdown) in this shape:
+{
+ "summary": "two sentences on what this product is and does",
+ "things": [{ "name": "", "is": "one sentence", "key_facts": ["at most 4 short facts"], "source": "contract" }],
+ "relations": [{ "from": "", "to": "", "how": "one short phrase", "source": "contract or observed" }],
+ "rules": [{ "statement": "what the API enforces, as one plain sentence", "source": "observed", "seen": "what was tried and what the API answered" }],
+ "tensions": [{ "statement": "something the API allows that sits oddly next to a rule above", "seen": "what was tried and what the API answered" }],
+ "questions": [{ "about": "", "question": "a question only the team can answer", "why_it_matters": "one sentence" }]
+}
+At most 7 things, 8 relations, 12 rules, 6 tensions, 8 questions.`
+
+/** What the contract declares about the main things, read by code. */
+function fromContract(spec) {
+  const schemas = spec.components?.schemas ?? {}
+  const name = (ref) => THINGS[ref?.split("/").pop()] ?? null
+  return Object.entries(THINGS).filter(([id]) => schemas[id]).map(([id, label]) => ({
+    thing: label,
+    fields: Object.entries(schemas[id].properties ?? {})
+      .filter(([field]) => !["id", "created_at", "updated_at", "deleted_at", "metadata"].includes(field))
+      .slice(0, 16)
+      .map(([field, s]) => {
+        const item = s.items ?? s
+        const points = name(item.$ref) ?? name(item.allOf?.[0]?.$ref) ?? name(item.oneOf?.[0]?.$ref)
+        return { field, ...(points ? { is_a: points, many: !!s.items } : { type: s.type ?? "object" }), ...(s.enum ? { one_of: s.enum } : {}), ...((schemas[id].required ?? []).includes(field) ? { required: true } : {}) }
+      }),
+  }))
+}
+
+function parse(text) {
+  const body = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)
+  const d = JSON.parse(body)
+  const list = (v, max) => (Array.isArray(v) ? v.filter((x) => x && typeof x === "object").slice(0, max) : [])
+  return {
+    summary: String(d.summary ?? "").slice(0, 500),
+    things: list(d.things, 7),
+    relations: list(d.relations, 8),
+    rules: list(d.rules, 12),
+    tensions: list(d.tensions, 6),
+    questions: list(d.questions, 8).map((q) => ({ ...q, answer: "" })),
+  }
+}
+
+/** Reads the confirmed ontology, if the team has confirmed one. */
+export function confirmed() {
+  try { return existsSync(CONFIRMED) ? JSON.parse(readFileSync(CONFIRMED, "utf8")) : null } catch { return null }
+}
+
+/** Drafts the ontology again when the contract or the behaviour changed since the last draft. */
+export async function draftOntology({ spec, observations, now }) {
+  const things = fromContract(spec)
+  // The fingerprint ignores wording and codes that differ on every run: only what was tried and how the API reacted counts.
+  // Probes the explorer invents change every hour; they only count here once the API accepted one.
+  const behaviour = observations.filter((o) => !o.explored || o.api < 300).map((o) => [o.tried, o.as, o.api]).sort()
+  const based_on = createHash("sha1").update(JSON.stringify([things, behaviour])).digest("hex").slice(0, 12)
+  const previous = existsSync(DRAFT) ? JSON.parse(readFileSync(DRAFT, "utf8")) : null
+  if (previous?.based_on === based_on) return { redrafted: false, based_on }
+  if (!AGENT_URL && !process.env.ONTOLOGY_FIXTURE) return { redrafted: false, based_on, error: "no model to draft with" }
+  try {
+    let text
+    if (process.env.ONTOLOGY_FIXTURE) text = readFileSync(process.env.ONTOLOGY_FIXTURE, "utf8")
+    else {
+      const response = await fetch(AGENT_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
+        body: JSON.stringify({ system: SYSTEM, user: JSON.stringify({ product: "Promotions & Pricing API of Harbour Group, a food retailer with three store brands", contract: things, observed: observations }), max_tokens: 8000 }),
+        signal: AbortSignal.timeout(80000),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
+      text = json.text
+    }
+    const draft = {
+      product: "Promotions & Pricing",
+      status: "draft",
+      drafted_at: now,
+      based_on,
+      sources: { contract: "The published API contract (a cut of the Medusa Admin API)", observed: `${observations.length} probes of the running API` },
+      ...parse(text),
+    }
+    writeFileSync(DRAFT, JSON.stringify(draft, null, 1))
+    return { redrafted: true, based_on }
+  } catch (error) {
+    return { redrafted: false, based_on, error: String(error.message ?? error).slice(0, 160) }
+  }
+}
+
+export function currentDraft() {
+  try { return existsSync(DRAFT) ? JSON.parse(readFileSync(DRAFT, "utf8")) : null } catch { return null }
+}
