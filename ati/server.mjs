@@ -19,6 +19,7 @@ import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./onto
 import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
+import { specCheck } from "./spec-check.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -390,6 +391,21 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/clients") {
       // The client agents: who they are, their charters, and what they did and noticed.
       return send(200, { agents: AGENTS.map(({ id, name, kind, represents, charter_url, limits }) => ({ id, name, kind, represents, charter_url, limits })), log: clients().log ?? [] })
+    }
+    if (req.method === "POST" && path === "/ati/spec-check") {
+      // A report from someone's own OpenAPI contract. The contract is read in memory and never stored or logged.
+      if (limited(ip, "sc", 8, 60 * 60e3)) return send(429, { error: "You can check eight contracts an hour. Try again later." })
+      const chunks = []
+      let size = 0
+      for await (const chunk of req) {
+        size += chunk.length
+        if (size > 3_000_000) return send(413, { error: "This contract is larger than 3 MB. Send the part that describes one product." })
+        chunks.push(chunk)
+      }
+      let spec
+      try { spec = JSON.parse(Buffer.concat(chunks).toString("utf8"))?.spec } catch { return send(400, { error: "The contract could not be read as JSON." }) }
+      try { return send(200, await specCheck(spec)) }
+      catch (error) { return send(400, { error: String(error.message ?? error).slice(0, 200) }) }
     }
     if (req.method === "GET" && path === "/ati/dashboard/teams") {
       return send(200, { teams: Object.entries(DASHBOARD_TEAMS).map(([id, t]) => ({ id, label: t.label })) })
