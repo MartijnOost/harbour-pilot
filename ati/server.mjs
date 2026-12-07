@@ -405,7 +405,7 @@ createServer(async (req, res) => {
       try { address = JSON.parse(raw || "{}").url } catch { return send(400, { error: "Send the address as JSON." }) }
       if (typeof address !== "string" || !address.trim()) return send(400, { error: "Give an address first." })
       try { return send(200, await findContract(address)) }
-      catch (error) { return send(404, { error: String(error.message ?? error).slice(0, 240) }) }
+      catch (error) { return send(404, { error: String(error.message ?? error).slice(0, 240), looked: error.looked ?? [] }) }
     }
     if (req.method === "POST" && path === "/ati/spec-check") {
       // A report from someone's own OpenAPI contract. The contract is read in memory and never stored or logged.

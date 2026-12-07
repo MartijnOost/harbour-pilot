@@ -102,9 +102,9 @@ export async function findContract(raw) {
     if (seen.has(candidate)) continue
     seen.add(candidate)
     let answer
-    try { answer = await read(candidate) } catch (error) { tried.push({ at: candidate, result: String(error.message ?? error).slice(0, 60) }); if (!pageRead) { pageRead = true; queue.push(...WELL_KNOWN.map((p) => new URL(p, start.origin).href)) } continue }
-    tried.push({ at: candidate, result: String(answer.status) })
+    try { answer = await read(candidate) } catch (error) { tried.push({ at: candidate, result: /timeout/i.test(String(error.message)) ? "no answer in time" : /public internet|https|port/.test(String(error.message)) ? "not allowed to read" : "could not connect" }); if (!pageRead) { pageRead = true; queue.push(...WELL_KNOWN.map((p) => new URL(p, start.origin).href)) } continue }
     const kind = answer.status === 200 ? contractKind(answer.text) : null
+    tried.push({ at: candidate, result: kind ? "the contract" : answer.status === 200 ? "a page, but not a contract" : answer.status === 404 ? "nothing there" : [401, 403].includes(answer.status) ? "needs signing in" : `answered ${answer.status}` })
     if (kind) return { text: answer.text, kind, found_at: answer.url, tried: tried.length }
     // A docs page often keeps the address of its contract in a small settings script: read that next.
     if (answer.status === 200 && /html/i.test(answer.type) && !scriptRead) {
@@ -125,6 +125,6 @@ export async function findContract(raw) {
     }
   }
   const error = new Error("No public OpenAPI contract was found at this address. Many APIs do not publish theirs: paste the contract or choose the file instead.")
-  error.tried = tried.length
+  error.looked = tried
   throw error
 }

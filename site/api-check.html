@@ -51,6 +51,14 @@ textarea{width:100%;min-height:13rem;font:13px/1.5 var(--mono);color:var(--ink);
 .small{font-size:.9rem;color:var(--muted);max-width:68ch}
 .msg{margin-top:1rem;font-size:.97rem}
 .msg.bad{border-left:4px solid var(--amber);padding-left:.8rem}
+.msg.busy{display:flex;align-items:center;gap:.7rem}
+.spin{width:1.1rem;height:1.1rem;border-radius:50%;border:2.5px solid var(--line);border-top-color:var(--accent);flex:none}
+@media (prefers-reduced-motion:no-preference){.spin{animation:spin .9s linear infinite}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.looked{margin:.8rem 0 0;padding:0;list-style:none;font-size:.9rem}
+.looked li{display:flex;gap:1rem;justify-content:space-between;flex-wrap:wrap;padding:.35rem 0;border-top:1px dashed var(--line)}
+.looked code{font:12.5px var(--mono);overflow-wrap:anywhere}
+.looked span{color:var(--muted)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:1.3rem 1.4rem;margin-top:1.1rem}
 .card > p.tag{font-family:var(--mono);font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin:0 0 .5rem}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(18rem,1fr));gap:1.1rem}
@@ -93,6 +101,7 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
   </div>
   <p class="small" style="margin-top:1rem">Your contract is used once to make this report and is not stored or logged. Examples, server addresses and extension fields are removed in your browser before anything is sent. The rest goes to our server in Ireland and from there to an AI model that runs in the EU. If you give an address, our server reads only public pages there, with plain requests and without signing in. Do not paste secrets.</p>
   <div class="msg" id="msg" role="status" aria-live="polite"></div>
+  <div id="looked" hidden><p class="small" style="margin:1rem 0 0">Where we looked:</p><ul class="looked" id="looked-list"></ul></div>
 </div></section>
 
 <section id="report" hidden style="padding-top:0"><div class="wrap">
@@ -125,7 +134,21 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
   var ATI = 'https://ati.harbour.transformaitive.nl';
   var $ = function(id){ return document.getElementById(id); };
   var esc = function(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]; }); };
-  var say = function(text, bad){ $('msg').textContent = text; $('msg').className = 'msg' + (bad ? ' bad' : ''); };
+  var timer = null;
+  var say = function(text, bad){ clearInterval(timer); $('msg').textContent = text; $('msg').className = 'msg' + (bad ? ' bad' : ''); };
+  // Shows that work is going on, with the seconds so far.
+  var busy = function(text){
+    clearInterval(timer);
+    var started = Date.now(), msg = $('msg');
+    msg.className = 'msg busy';
+    msg.innerHTML = '<span class="spin" aria-hidden="true"></span><span></span>';
+    var tick = function(){ msg.lastChild.textContent = text + ' ' + Math.round((Date.now() - started) / 1000) + ' s'; };
+    tick(); timer = setInterval(tick, 1000);
+  };
+  var looked = function(list){
+    $('looked').hidden = !(list && list.length);
+    $('looked-list').innerHTML = (list || []).map(function(x){ return '<li><code>' + esc(x.at) + '</code><span>' + esc(x.result) + '</span></li>'; }).join('');
+  };
 
   // Examples, server addresses and extension fields never leave the browser.
   function strip(node){
@@ -173,8 +196,8 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
     $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function run(foundAt){
-    $('run').disabled = true; $('report').hidden = true;
-    say((typeof foundAt === 'string' ? 'Found at ' + foundAt + '. ' : '') + 'Reading your contract. This takes up to a minute.');
+    $('run').disabled = true; $('report').hidden = true; looked([]);
+    busy((typeof foundAt === 'string' ? 'Found at ' + foundAt + '. ' : '') + 'Reading your contract, this takes up to a minute.');
     parse($('spec').value).then(function(spec){
       if (!spec || typeof spec !== 'object') throw new Error('This does not look like an OpenAPI contract.');
       return fetch(ATI + '/ati/spec-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: strip(spec) }) });
@@ -188,12 +211,12 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
   $('fetch').onclick = function(){
     var address = $('url').value.trim();
     if (!address) return say('Give an address first, or paste the contract below.', true);
-    $('fetch').disabled = true; $('report').hidden = true;
-    say('Looking for a public contract at that address.');
+    $('fetch').disabled = true; $('report').hidden = true; looked([]);
+    busy('Looking for a public contract at that address, this takes up to half a minute.');
     fetch(ATI + '/ati/spec-fetch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: address }) })
-      .then(function(response){ return response.json().then(function(body){ if (!response.ok) throw new Error(body.error || 'The address could not be read.'); return body; }); })
+      .then(function(response){ return response.json().then(function(body){ if (!response.ok) { var e = new Error(body.error || 'The address could not be read.'); e.looked = body.looked; throw e; } return body; }); })
       .then(function(found){ $('spec').value = found.text; run(found.found_at); })
-      .catch(function(error){ say(error.message === 'Failed to fetch' ? 'Our server could not be reached. Try again in a moment.' : error.message, true); })
+      .catch(function(error){ say(error.message === 'Failed to fetch' ? 'Our server could not be reached. Try again in a moment.' : error.message, true); looked(error.looked); })
       .then(function(){ $('fetch').disabled = false; });
   };
   $('url').onkeydown = function(event){ if (event.key === 'Enter') $('fetch').click(); };
