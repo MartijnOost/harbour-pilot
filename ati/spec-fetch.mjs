@@ -15,7 +15,7 @@ import { isIP } from "node:net"
 
 const TEST = process.env.SPEC_FETCH_TEST === "1" // lets the tests use a server on this machine
 const MAX_BYTES = 3_000_000
-const WELL_KNOWN = ["/openapi.json", "/openapi.yaml", "/swagger.json", "/v3/api-docs", "/v2/api-docs", "/swagger/v1/swagger.json", "/api-docs", "/api/openapi.json", "/docs/openapi.json", "/.well-known/openapi.json"]
+const WELL_KNOWN = ["/openapi.json", "/swagger.json", "/v3/api-docs", "/openapi.yaml", "/api/openapi.json", "/v2/swagger.json", "/api/v3/openapi.json", "/swagger/v1/swagger.json", "/v2/api-docs", "/api-docs", "/.well-known/openapi.json"]
 const AGENT = "transformAItive-contract-check/1.0 (+https://transformaitive.nl/api-check)"
 
 function privateAddress(address) {
@@ -84,6 +84,9 @@ export function contractKind(text) {
   return /^(openapi|swagger)\s*:/m.test(text) && /^paths\s*:/m.test(text) ? "yaml" : null
 }
 
+/** Addresses in a page or script that look like a contract. */
+const namedIn = (text) => [...text.matchAll(/["'(=\s]((?:https?:\/\/|\.{0,2}\/)?[^"'()\s<>]*(?:openapi|swagger|api-docs)[^"'()\s<>]*?(?:\.json|\.ya?ml|\/v[23]\/api-docs))["')\s>]/gi)].map((m) => m[1]).slice(0, 3)
+
 /** Finds the contract. Returns { text, kind, found_at, tried } or throws a plain message. */
 export async function findContract(raw) {
   const given = String(raw ?? "").trim().slice(0, 500)
@@ -93,7 +96,7 @@ export async function findContract(raw) {
   const tried = []
   const queue = [start.href]
   const seen = new Set()
-  let pageRead = false
+  let pageRead = false, scriptRead = false
   while (queue.length && tried.length < 12 && Date.now() < deadline) {
     const candidate = queue.shift()
     if (seen.has(candidate)) continue
@@ -103,10 +106,19 @@ export async function findContract(raw) {
     tried.push({ at: candidate, result: String(answer.status) })
     const kind = answer.status === 200 ? contractKind(answer.text) : null
     if (kind) return { text: answer.text, kind, found_at: answer.url, tried: tried.length }
+    // A docs page often keeps the address of its contract in a small settings script: read that next.
+    if (answer.status === 200 && /html/i.test(answer.type) && !scriptRead) {
+      const script = answer.text.match(/<script[^>]+src=["']([^"']*(?:initializer|swagger-config)[^"']*)["']/i)?.[1]
+      if (script) { scriptRead = true; try { queue.unshift(new URL(script, answer.url).href) } catch { /* not an address */ } }
+    }
+    if (answer.status === 200 && /javascript/i.test(answer.type)) {
+      for (const link of namedIn(answer.text)) { try { queue.unshift(new URL(link, answer.url).href) } catch { /* not an address */ } }
+      continue
+    }
     if (!pageRead) {
       pageRead = true
       // A documentation page often names its contract. Those come first, then the well-known places.
-      const named = answer.status === 200 ? [...answer.text.matchAll(/["'(=\s]((?:https?:\/\/|\.{0,2}\/)?[^"'()\s<>]*(?:openapi|swagger|api-docs)[^"'()\s<>]*?(?:\.json|\.ya?ml|\/v[23]\/api-docs))["')\s>]/gi)].map((m) => m[1]).slice(0, 3) : []
+      const named = answer.status === 200 ? namedIn(answer.text) : []
       for (const link of named) { try { queue.push(new URL(link, answer.url).href) } catch { /* not an address */ } }
       const folder = new URL("./", start.href)
       queue.push(...["openapi.json", "swagger.json"].map((p) => new URL(p, folder).href), ...WELL_KNOWN.map((p) => new URL(p, start.origin).href))
