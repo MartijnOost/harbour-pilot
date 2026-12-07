@@ -31,7 +31,7 @@ h2{font-size:clamp(1.3rem,2.6vw,1.7rem);font-weight:750}
 h3{font-size:1.05rem;font-weight:700}
 p{margin:0 0 1em}
 a{color:var(--accent)}
-a:focus-visible,button:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+a:focus-visible,button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
 .label{font-family:var(--mono);font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 .9rem}
 .lede{font-size:1.15rem;max-width:60ch}
 header.top{border-bottom:1px solid var(--line);background:var(--paper);position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
@@ -45,6 +45,7 @@ section{padding-block:clamp(2rem,5vw,3.5rem)}
 .btn{display:inline-block;background:var(--accent);color:var(--accent-ink);padding:.75rem 1.3rem;border-radius:4px;text-decoration:none;font:650 1rem var(--sans);border:0;cursor:pointer}
 .btn.ghost{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--ink)}
 .btn:disabled{opacity:.45;cursor:default}
+input[type=url]{flex:1;min-width:16rem;font:15px var(--sans);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.75rem .9rem}
 textarea{width:100%;min-height:13rem;font:13px/1.5 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:.9rem;resize:vertical}
 .row{display:flex;gap:.8rem;flex-wrap:wrap;align-items:center;margin-top:.9rem}
 .small{font-size:.9rem;color:var(--muted);max-width:68ch}
@@ -80,15 +81,17 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
 <section><div class="wrap">
   <p class="label">Check your API</p>
   <h1>What does your API contract really say?</h1>
-  <p class="lede">Paste the OpenAPI contract of one of your APIs. In about a minute you get a brief ontology of the product behind it, what the contract leaves unsaid, and the questions only you can answer.</p>
+  <p class="lede">Give the address of one of your APIs, or paste its OpenAPI contract. In about a minute you get a brief ontology of the product behind it, what the contract leaves unsaid, and the questions only you can answer.</p>
 
+  <div class="row" style="margin:0 0 .6rem"><input type="url" id="url" inputmode="url" autocomplete="off" placeholder="https://api.example.com, or the address of its docs or its OpenAPI file" aria-label="Address of your API"><button class="btn ghost" id="fetch">Find the contract</button></div>
+  <p class="small" style="margin:0 0 .5rem">Or paste the contract itself:</p>
   <textarea id="spec" spellcheck="false" placeholder="Paste an OpenAPI contract here (JSON or YAML), or choose a file below." aria-label="Your OpenAPI contract"></textarea>
   <div class="row">
     <button class="btn" id="run">Check this contract</button>
     <label class="btn ghost" for="file">Choose a file</label><input type="file" id="file" accept=".json,.yaml,.yml,application/json" hidden>
     <button class="btn ghost" id="sample">Try a sample contract</button>
   </div>
-  <p class="small" style="margin-top:1rem">Your contract is used once to make this report and is not stored or logged. Examples, server addresses and extension fields are removed in your browser before anything is sent. The rest goes to our server in Ireland and from there to an AI model that runs in the EU. Do not paste secrets.</p>
+  <p class="small" style="margin-top:1rem">Your contract is used once to make this report and is not stored or logged. Examples, server addresses and extension fields are removed in your browser before anything is sent. The rest goes to our server in Ireland and from there to an AI model that runs in the EU. If you give an address, our server reads only public pages there, with plain requests and without signing in. Do not paste secrets.</p>
   <div class="msg" id="msg" role="status" aria-live="polite"></div>
 </div></section>
 
@@ -169,9 +172,9 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
     $('report').hidden = false;
     $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  function run(){
+  function run(foundAt){
     $('run').disabled = true; $('report').hidden = true;
-    say('Reading your contract. This takes up to a minute.');
+    say((typeof foundAt === 'string' ? 'Found at ' + foundAt + '. ' : '') + 'Reading your contract. This takes up to a minute.');
     parse($('spec').value).then(function(spec){
       if (!spec || typeof spec !== 'object') throw new Error('This does not look like an OpenAPI contract.');
       return fetch(ATI + '/ati/spec-check', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ spec: strip(spec) }) });
@@ -182,6 +185,18 @@ footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--mute
       .then(function(){ $('run').disabled = false; });
   }
   $('run').onclick = run;
+  $('fetch').onclick = function(){
+    var address = $('url').value.trim();
+    if (!address) return say('Give an address first, or paste the contract below.', true);
+    $('fetch').disabled = true; $('report').hidden = true;
+    say('Looking for a public contract at that address.');
+    fetch(ATI + '/ati/spec-fetch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ url: address }) })
+      .then(function(response){ return response.json().then(function(body){ if (!response.ok) throw new Error(body.error || 'The address could not be read.'); return body; }); })
+      .then(function(found){ $('spec').value = found.text; run(found.found_at); })
+      .catch(function(error){ say(error.message === 'Failed to fetch' ? 'Our server could not be reached. Try again in a moment.' : error.message, true); })
+      .then(function(){ $('fetch').disabled = false; });
+  };
+  $('url').onkeydown = function(event){ if (event.key === 'Enter') $('fetch').click(); };
   $('file').onchange = function(){
     var file = this.files[0]; if (!file) return;
     if (file.size > 3000000) return say('This file is larger than 3 MB. Use the part that describes one product.', true);

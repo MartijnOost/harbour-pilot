@@ -20,6 +20,7 @@ import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
+import { findContract } from "./spec-fetch.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -391,6 +392,20 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/clients") {
       // The client agents: who they are, their charters, and what they did and noticed.
       return send(200, { agents: AGENTS.map(({ id, name, kind, represents, charter_url, limits }) => ({ id, name, kind, represents, charter_url, limits })), log: clients().log ?? [] })
+    }
+    if (req.method === "POST" && path === "/ati/spec-fetch") {
+      // Finds the public OpenAPI contract at an address. Only public pages are read, without signing in.
+      if (limited(ip, "sf", 8, 60 * 60e3)) return send(429, { error: "You can look up eight addresses an hour. Try again later." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
+      }
+      let address
+      try { address = JSON.parse(raw || "{}").url } catch { return send(400, { error: "Send the address as JSON." }) }
+      if (typeof address !== "string" || !address.trim()) return send(400, { error: "Give an address first." })
+      try { return send(200, await findContract(address)) }
+      catch (error) { return send(404, { error: String(error.message ?? error).slice(0, 240) }) }
     }
     if (req.method === "POST" && path === "/ati/spec-check") {
       // A report from someone's own OpenAPI contract. The contract is read in memory and never stored or logged.
