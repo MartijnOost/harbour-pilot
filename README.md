@@ -7,6 +7,7 @@
   - `src/lib/confirmed-rules.ts` + `ontology/promotions-pricing.rules.json` — rules the team confirmed as data; the API enforces them as written (first one: the highest discount). `GET /store/harbour/rules` shows them and how many rule checks already run on confirmed rules
 - `backend/apps/storefront` — Medusa Next.js storefront (MIT) as Harbour Fresh, with the promotion banner
 - `ati/` — the ATI front door (`server.mjs`, `decide.mjs`, `judge.mjs`, `contract.json`)
+  - `rule-change.mjs` — a confirmed rule is changed by asking for it in plain language: AI words it, code checks the number, a workflow opens a pull request on the rules file, a person merges
 
 Run: Postgres + Redis, `npm run dev` in backend and storefront, `node server.mjs` in ati
 (team passwords in `ati/.env` as HARBOUR_PW_PLATFORM / FRESH / MARKET / PARTNER, not included).

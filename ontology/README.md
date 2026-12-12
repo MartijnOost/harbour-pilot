@@ -12,4 +12,5 @@ One light ontology per team: what the product's things are, how they relate, whi
 
 - A check on every pull request refuses a file the API could not read, and a statement that does not match its value.
 - If the API cannot read a rule anyway, it falls back to the limit built into the code, and the QA agent reports that within the hour.
+- To change a rule without touching the file yourself: on the pilot page, tab Ontology, ask for the change in your own words ("lower the highest discount to 25%"). AI words the rule; code checks that the value is a number you wrote and that the statement states it; with the team key the proposal is kept, and within the hour a workflow opens the pull request. Merging it is confirming.
 - The first rule here is the highest discount. The others (campaign length, own brand only, team rights) are still in `backend/apps/backend/src/lib/harbour-rules.ts`.
