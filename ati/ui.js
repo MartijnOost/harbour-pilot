@@ -20,6 +20,9 @@
 .onto .msg i{font-style:normal;font:11px var(--mono);color:var(--mute);margin-right:6px}
 .onto .chat input,.onto .mode input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:min(100%,34rem)}
 .onto .prop{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:8px}
+.onto .ruleset{border-left:4px solid var(--ok)}.onto .ruleset .ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.onto .ruleset .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;flex:1 1 16rem;min-width:0}
+.onto .ruleset .measure{font-size:13px;margin:8px 0 0}
 .onto .mode{background:var(--soft);border-radius:8px;padding:8px 12px;font-size:13px;margin:14px 0 4px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}`;
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css }));
   if (typeof KINDS === 'object') KINDS.meaning = 'Meaning';
@@ -40,6 +43,8 @@
   let teamOk = false;
   const chats = {};
   let data = null;
+  let rules = null; // the rules the API enforces as written, and what the team asked to change
+  const ruleAsk = { text: '', busy: '', result: null };
 
   const src = (s) => `<span class="src ${s}">${{ contract: 'from the contract', observed: 'observed', code: 'from the code', team: 'from the team', you: 'your answer, in this browser only' }[s] ?? 'observed'}</span>`;
   const where = (x) => (x.file && x.line ? `<a class="where" href="https://github.com/MartijnOost/harbour-pilot/blob/main/${encodeURI(x.file)}#L${x.line}" target="_blank" rel="noopener">${esc(x.file.split('/').pop())}:${x.line}</a>` : '');
@@ -91,11 +96,52 @@
     </div>`;
   }
 
+  /** The rules that moved out of the code: what they say, how to ask for a change, and what is waiting. */
+  function rulesHtml() {
+    if (!rules?.rules?.length) return '';
+    const c = rules.checks;
+    const total = c ? c.on_confirmed_rules + c.on_built_in_rules : 0;
+    const r = ruleAsk.result;
+    let out = '';
+    if (r?.proposal) {
+      out = `<div class="prop">${r.understood ? `<div class="reading">Understood as: ${esc(r.understood)}</div>` : ''}
+        <div>Proposed rule: <b>${esc(r.proposal.to.statement)}</b></div>
+        <div class="reading">Now: ${esc(r.proposal.from.statement)}</div>
+        <div class="reading" style="margin-top:6px">${r.mode === 'team'
+          ? 'Recorded. A pull request follows within the hour. Merging it confirms the rule, and the API follows within five minutes.'
+          : 'Sandbox: nothing is stored. Asked with the team key, this becomes a pull request for the team to merge.'}</div></div>`;
+    } else if (r) {
+      out = `<div class="prop">${r.understood ? `<div class="reading">Understood as: ${esc(r.understood)}</div>` : ''}<div>Nothing proposed. ${esc(r.why_not ?? '')}</div></div>`;
+    }
+    return `<div class="panel ruleset"><h3>Rules the API enforces as written</h3>
+      <p class="reading">These rules have moved out of the code. Each is a line of data the team confirmed, and the API enforces it exactly. To change one, ask in your own words: AI words the rule, code checks the number, and a person on the team merges it. No code changes.</p>
+      ${list(rules.rules, (x) => `<li>${esc(x.statement)}${src('team')}</li>`)}
+      ${total ? `<p class="measure">Since the API last started, <b>${c.on_confirmed_rules} of ${total}</b> rule checks ran on confirmed rules${c.share_on_confirmed_rules != null ? ` (${esc(String(c.share_on_confirmed_rules))}%)` : ''}. The rest still run on rules in the code.</p>` : ''}
+      ${(rules.problems ?? []).length ? `<p class="measure">The API could not read every rule: ${esc(rules.problems.join(' '))}</p>` : ''}
+      ${(rules.proposals ?? []).map((p) => `<p class="measure">Waiting for the team: <b>${esc(p.to.statement)}</b> <a href="https://github.com/MartijnOost/harbour-pilot/pulls?q=${encodeURIComponent('is:pr head:rule-change/' + p.rule_id)}" target="_blank" rel="noopener">the pull request</a></p>`).join('')}
+      <div class="ask"><input data-rule-ask aria-label="Ask for a change to a rule" maxlength="400" placeholder="For example: lower the highest discount to 25%" value="${esc(ruleAsk.text)}"> <button class="btn" data-act="rule-ask">Word the change</button></div>
+      <p class="reading" data-rule-busy>${esc(ruleAsk.busy)}${!teamOk && !ruleAsk.busy ? 'Sandbox. With the team key (below, under the questions) the change is recorded.' : ''}</p>${out}</div>`;
+  }
+
+  async function askRule() {
+    const input = section.querySelector('[data-rule-ask]');
+    ruleAsk.text = input.value.trim();
+    if (ruleAsk.text.length < 8) { ruleAsk.busy = 'Say which rule should change, and to what.'; ruleAsk.result = null; return paint(); }
+    ruleAsk.busy = 'The AI is wording the rule…'; ruleAsk.result = null; paint();
+    try {
+      const r = await post('/ati/rules/propose', { request: ruleAsk.text, key: teamOk ? key : undefined });
+      if (teamOk && r.mode !== 'team') { teamOk = false; key = ''; store.set('team-key', ''); ruleAsk.busy = 'That is not the team key. You are back in the sandbox.'; ruleAsk.result = r; return paint(); }
+      ruleAsk.busy = ''; ruleAsk.result = r;
+      if (r.mode === 'team' && r.proposal) { try { rules = await (await fetch(ATI_URL + '/ati/rules')).json(); } catch { /* keep what is shown */ } }
+    } catch (e) { ruleAsk.busy = e.message; }
+    paint();
+  }
+
   function paint() {
     const { draft, confirmed, team_can_answer, in_force } = data;
     const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this product's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent is put as questions for the team to answer below. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
-    if (!draft && !confirmed) { section.innerHTML = intro + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
-    let html = intro;
+    if (!draft && !confirmed) { section.innerHTML = intro + rulesHtml() + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
+    let html = intro + rulesHtml();
     if (in_force?.length) html += `<div class="panel"><h3>In force: ${in_force.length} rule${in_force.length === 1 ? '' : 's'} the team confirmed</h3><p class="reading">ATI holds every change to these, also where the API would still accept it. The QA agent probes against them and the developer agent drafts fixes towards them.</p>${list(in_force, (r) => `<li>${esc(r.statement)}${src('team')}</li>`)}</div>`;
     if (confirmed) html += `<p><span class="state ok">confirmed by the team</span></p>${view(confirmed, false)}`;
     if (draft && (!confirmed || draft.based_on !== confirmed.based_on)) {
@@ -110,7 +156,11 @@
 
   async function load() {
     section.innerHTML = '<p class="reading">Loading…</p>';
-    try { data = await (await fetch(ATI_URL + '/ati/ontology')).json(); paint(); }
+    try {
+      // The rules are extra: the tab still shows when they cannot be read.
+      [data, rules] = await Promise.all([fetch(ATI_URL + '/ati/ontology').then((r) => r.json()), fetch(ATI_URL + '/ati/rules').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
+      paint();
+    }
     catch { section.innerHTML = '<p class="reading">Could not reach the front door.</p>'; }
   }
 
@@ -145,6 +195,7 @@
       if (value.length < 8) { msg.textContent = 'That does not look like the team key.'; return; }
       key = value; teamOk = true; store.set('team-key', key); paint(); return;
     }
+    if (act === 'rule-ask') return askRule();
     const box = event.target.closest('.q');
     const q = data.draft.questions.find((x) => x.id === box.dataset.q);
     const busy = box.querySelector('[data-busy]') ?? box;
@@ -164,6 +215,7 @@
   });
   section.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && event.target.matches('[data-say]')) event.target.closest('.row').querySelector('[data-act="say"]').click();
+    if (event.key === 'Enter' && event.target.matches('[data-rule-ask]')) askRule();
   });
 
   function show() {

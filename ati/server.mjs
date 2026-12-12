@@ -21,6 +21,8 @@ import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
+import { confirmedRules } from "./rules-in-force.mjs"
+import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -288,6 +290,47 @@ async function handleTalk(input) {
   }
 }
 
+// ---- The team changes a confirmed rule by asking for it ------------------------
+
+/**
+ * A change to a rule the API enforces from the confirmed rules, asked for in plain language.
+ * A model words it; code checks what must be exact. With the team's key the proposal is kept and
+ * a workflow on GitHub turns it into a pull request; without it the visitor only sees what would
+ * be proposed (a sandbox: nothing is stored). Either way the API changes only when a person on
+ * the team merges that pull request.
+ */
+async function handleRuleChange(input) {
+  const team = isTeam(input.key)
+  try {
+    const result = await wordRuleChange(input.request)
+    if (!result.proposal) return [200, { mode: team ? "team" : "sandbox", proposal: null, understood: result.understood, why_not: result.why_not }]
+    const proposal = team ? saveRuleProposal(result, new Date().toISOString()) : { ...result.proposal, asked: result.asked, understood: result.understood }
+    return [200, { mode: team ? "team" : "sandbox", proposal, understood: result.understood }]
+  } catch (error) {
+    if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
+    if (error.unavailable) return [503, { error: "The model is not connected here." }]
+    if (error.unreadable) return [502, { error: "The model answered in a form that could not be read. Try again." }]
+    return [502, { error: "The model did not answer." }]
+  }
+}
+
+/** The confirmed rules, the proposals waiting for the team, and how many rule checks already run on confirmed rules. */
+async function rulesView() {
+  const rules = confirmedRules()
+  let checks = null
+  let problems = []
+  try {
+    const r = await fetch(`${API}/store/harbour/rules`, { headers: { "x-publishable-api-key": process.env.HARBOUR_SHOP_KEY ?? "" }, signal: AbortSignal.timeout(5000) })
+    if (r.ok) { const json = await r.json(); checks = json.checks ?? null; problems = json.problems ?? [] }
+  } catch { /* the page shows the rules without the counts */ }
+  return {
+    rules: rules.map((r) => ({ id: r.id, statement: r.statement, value: r.enforce.value })),
+    proposals: openRuleProposals(rules),
+    checks, problems,
+    team_can_change: !!TEAM_KEY_SHA256,
+  }
+}
+
 // ---- The same door for agents: Model Context Protocol ---------------------------
 
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
@@ -383,6 +426,20 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/ontology") {
       // The explorer's latest draft, and what the team has confirmed so far.
       return send(200, { draft: currentDraft(), confirmed: confirmed(), in_force: teamRules(), team_can_answer: !!TEAM_KEY_SHA256 })
+    }
+    if (req.method === "GET" && path === "/ati/rules") {
+      // The rules the API enforces as written, what the team has asked to change, and the share of checks on confirmed rules.
+      return send(200, await rulesView())
+    }
+    if (req.method === "POST" && path === "/ati/rules/propose") {
+      if (limited(ip, "rc", 10, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 4_000) return send(413, { error: "Request too large" })
+      }
+      const [status, body] = await handleRuleChange(JSON.parse(raw || "{}"))
+      return send(status, body)
     }
     if (req.method === "GET" && path === "/ati/proposals") {
       // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.

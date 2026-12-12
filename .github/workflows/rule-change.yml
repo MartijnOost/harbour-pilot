@@ -1,0 +1,28 @@
+name: Rule changes to pull requests
+# Turns a rule change the team asked for at the front door into a pull request on the rules file.
+# It never merges: a person on the team reviews and decides. Merging is confirming the rule.
+on:
+  schedule:
+    - cron: "47 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the proposals and open pull requests
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          curl -fsS https://ati.harbour.transformaitive.nl/ati/rules -o /tmp/rules.json
+          # The scripts are taken from main, so a proposal cannot change how proposals are handled or checked.
+          cp .github/scripts/rule-proposals-to-prs.mjs /tmp/rule-proposals-to-prs.mjs
+          cp .github/scripts/check-rules.mjs /tmp/check-rules.mjs
+          node /tmp/rule-proposals-to-prs.mjs /tmp/rules.json

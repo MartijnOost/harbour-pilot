@@ -5,7 +5,10 @@
     {
       "id": "max-percentage",
       "statement": "A promotion may give at most 30% discount.",
-      "enforce": { "kind": "max_percentage", "value": 30 }
+      "enforce": {
+        "kind": "max_percentage",
+        "value": 30
+      }
     }
   ]
 }
