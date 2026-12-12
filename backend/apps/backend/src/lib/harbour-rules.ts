@@ -12,7 +12,11 @@ import type {
   MedusaRequest,
   MedusaResponse,
 } from "@medusajs/framework/http"
-import { MedusaError, Modules } from "@medusajs/framework/utils"
+import {
+  ContainerRegistrationKeys,
+  MedusaError,
+  Modules,
+} from "@medusajs/framework/utils"
 import { countCheck, maxPercentage } from "./confirmed-rules"
 
 export const LIMITS = {
@@ -70,7 +74,7 @@ async function resolveCaller(req: MedusaRequest): Promise<Caller | null> {
 /** Refuses calls outside the caller's team rights. Users without a team own the platform. */
 export async function enforceTeamRights(
   req: MedusaRequest,
-  _res: MedusaResponse,
+  res: MedusaResponse,
   next: MedusaNextFunction
 ) {
   const caller = await resolveCaller(req)
@@ -92,6 +96,51 @@ export async function enforceTeamRights(
     )
   }
   ;(req as MedusaRequest & { harbour_caller?: Caller }).harbour_caller = caller
+  if (
+    caller.team === "brand" &&
+    req.method === "GET" &&
+    /^\/admin\/promotions(\/|$)/.test(path)
+  ) {
+    const query = req.scope.resolve(ContainerRegistrationKeys.QUERY)
+    const { data } = await query.graph({
+      entity: "promotion",
+      fields: ["id", "rules.attribute", "rules.values.value"],
+    })
+    const own = new Set(
+      data
+        .filter((p: any) =>
+          (p.rules ?? []).some(
+            (r: any) =>
+              r.attribute === "sales_channel_id" &&
+              (r.values ?? []).some((v: any) => v.value === caller.sales_channel_id)
+          )
+        )
+        .map((p: any) => p.id)
+    )
+    const id = path.split("/")[3]
+    if (id) {
+      if (!own.has(id)) {
+        return next(
+          new MedusaError(
+            MedusaError.Types.NOT_FOUND,
+            `Promotion with id: ${id} was not found`
+          )
+        )
+      }
+    } else {
+      const json = res.json.bind(res)
+      res.json = ((body: any) => {
+        if (body && Array.isArray(body.promotions)) {
+          body = {
+            ...body,
+            promotions: body.promotions.filter((p: any) => own.has(p.id)),
+          }
+          body.count = body.promotions.length
+        }
+        return json(body)
+      }) as typeof res.json
+    }
+  }
   next()
 }
 
