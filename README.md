@@ -4,6 +4,7 @@
   - `src/scripts/seed-harbour.ts` — brands, Members group, catalogue, team users
   - `src/lib/harbour-rules.ts` + `src/api/middlewares.ts` — team rights and limits, enforced by the API
   - `src/api/store/harbour/banners/route.ts` — active promotions for a brand
+  - `src/lib/confirmed-rules.ts` + `ontology/promotions-pricing.rules.json` — rules the team confirmed as data; the API enforces them as written (first one: the highest discount). `GET /store/harbour/rules` shows them and how many rule checks already run on confirmed rules
 - `backend/apps/storefront` — Medusa Next.js storefront (MIT) as Harbour Fresh, with the promotion banner
 - `ati/` — the ATI front door (`server.mjs`, `decide.mjs`, `judge.mjs`, `contract.json`)
 

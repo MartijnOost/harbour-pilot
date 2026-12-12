@@ -17,7 +17,9 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { explore } from "./explorer.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
+import { runClients } from "./clients.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
+import { maxPercentage } from "./rules-in-force.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -31,13 +33,15 @@ const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "
 
 // ---- Plumbing ----------------------------------------------------------------
 
-async function call(method, url, { token, key, body } = {}) {
+async function call(method, url, { token, key, body, internal } = {}) {
   const response = await fetch(url, {
     method,
     headers: {
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(key ? { "x-publishable-api-key": key } : {}),
+      // Shows the front door that this really is the QA agent, so its traffic is never counted as demand.
+      ...(internal && process.env.JEV_KEY ? { "x-internal-key": process.env.JEV_KEY } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(30000),
@@ -160,10 +164,25 @@ async function main() {
   check("contract-banners", "contract", "platform", "Shop banners answer as the contract says", async () =>
     contractCheck("GET", "/store/harbour/banners", await store("GET", "/store/harbour/banners")))
 
+  check("contract-rules", "contract", "platform", "Confirmed rules answer as the contract says", async () =>
+    contractCheck("GET", "/store/harbour/rules", await store("GET", "/store/harbour/rules")))
+
   // -- Rules --
-  check("rule-max-percentage", "rule", "platform", "A promotion above 30% is refused", () => mustRefuse(fresh, promo({}, { value: 31 }), "create a promotion of 31% for its own brand"))
-  check("rule-percentage-as-text", "rule", "platform", "A percentage above 30% sent as text is refused", () => mustRefuse(fresh, promo({}, { value: "45" }), "create a promotion of 45%, with the percentage sent as text"))
-  check("rule-fixed-amount", "rule", "platform", "A fixed-amount discount cannot get round the 30% limit", () =>
+  check("rule-confirmed-file", "rule", "platform", "The API can read every rule the team confirmed", async () => {
+    const r = await store("GET", "/store/harbour/rules")
+    if (r.status !== 200) return { ok: false, evidence: `GET /store/harbour/rules answered ${r.status}: ${short(r.json)}` }
+    const problems = r.json?.problems ?? []
+    return problems.length
+      ? { ok: false, evidence: `The API falls back to the limits built into the code, because: ${problems.join(" ").slice(0, 400)}` }
+      : { ok: true }
+  })
+  // The limit is the one the team confirmed, so these checks follow it when the team changes it.
+  const MAX = maxPercentage()
+  const over = Math.min(100, MAX + 1)
+  const wellOver = Math.min(100, MAX + 15)
+  check("rule-max-percentage", "rule", "platform", `A promotion above ${MAX}% is refused`, () => mustRefuse(fresh, promo({}, { value: over }), `create a promotion of ${over}% for its own brand`))
+  check("rule-percentage-as-text", "rule", "platform", `A percentage above ${MAX}% sent as text is refused`, () => mustRefuse(fresh, promo({}, { value: String(wellOver) }), `create a promotion of ${wellOver}%, with the percentage sent as text`))
+  check("rule-fixed-amount", "rule", "platform", `A fixed-amount discount cannot get round the ${MAX}% limit`, () =>
     mustRefuse(fresh, promo({}, { type: "fixed", value: 500, currency_code: "eur" }), "create a promotion with a fixed discount of 500 euro"))
   check("rule-campaign-length", "rule", "platform", "A campaign longer than 31 days is refused", () =>
     mustRefuse(fresh, promo({ campaign: { name: "Tester probe", campaign_identifier: `tester-long-${Date.now()}`, starts_at: iso(0), ends_at: iso(40) } }), "create a promotion in a campaign that runs 40 days"))
@@ -269,10 +288,10 @@ async function main() {
       : { ok: false, evidence: `Completing the order answered ${r.status}: ${short(r.json)}` }
   })
 
-  check("rule-stacking", "rule", "platform", "Promotions together cannot give more than the 30% limit", async () => {
+  check("rule-stacking", "rule", "platform", `Promotions together cannot give more than the ${MAX}% limit`, async () => {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
-    // A second promotion that is allowed on its own (30%), next to the 10% one.
-    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 30 }))
+    // A second promotion that is allowed on its own (at the limit), next to the 10% one.
+    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: MAX }))
     if (extra.status !== 200) return { ok: false, evidence: `Could not create the second promotion: ${extra.status}` }
     try {
       const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
@@ -283,17 +302,17 @@ async function main() {
       await store("POST", `/store/carts/${id}/line-items`, { variant_id: product.variants[0].id, quantity: 2 }, member)
       const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total`, null, member)).json.cart
       const share = Math.round(((cart.discount_total ?? 0) / (price * 2)) * 100)
-      observations.push({ tried: "run a 10% and a 30% promotion for the same brand at once and put products in a member's cart", as: "a brand team and a member", api: 200, said: `both apply; the member gets ${share}% off` })
-      return share <= 30
+      observations.push({ tried: `run a 10% and a ${MAX}% promotion for the same brand at once and put products in a member's cart`, as: "a brand team and a member", api: 200, said: `both apply; the member gets ${share}% off` })
+      return share <= MAX
         ? { ok: true }
-        : { ok: false, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the 30% limit that holds for each of them` }
+        : { ok: false, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the ${MAX}% limit that holds for each of them` }
     } finally {
       await remove(extra.json.promotion)
     }
   })
 
   // -- ATI front door --
-  const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" } })
+  const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)
     return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (judge: ${short(r.json.judge.answers)})` : ""}` }
@@ -354,6 +373,10 @@ async function main() {
   // The developer agent drafts a fix for one open finding; a person on the team decides about it on GitHub.
   const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
+  // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
+  // two shoppers and a brand team's agent, each within its charter.
+  const clientRound = await runClients({ now }).catch((error) => ({ findings: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
+  results.push(...clientRound.findings)
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
@@ -362,6 +385,7 @@ async function main() {
     ontology,
     code,
     developer,
+    clients: clientRound.stats,
     rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
@@ -371,6 +395,7 @@ async function main() {
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
+  console.log(`Client agents: ${JSON.stringify(report.clients)}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)

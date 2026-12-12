@@ -1,0 +1,11 @@
+{
+  "product": "Promotions & Pricing",
+  "about": "Rules in this file are enforced by the API exactly as written. A rule is confirmed by merging the pull request that adds or changes it. Changing a value here changes what the API allows, without a change to the code.",
+  "rules": [
+    {
+      "id": "max-percentage",
+      "statement": "A promotion may give at most 30% discount.",
+      "enforce": { "kind": "max_percentage", "value": 30 }
+    }
+  ]
+}

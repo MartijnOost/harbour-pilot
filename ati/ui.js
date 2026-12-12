@@ -26,7 +26,7 @@
 
   const button = Object.assign(document.createElement('button'), { className: 'chip', id: 'tab-onto', textContent: 'Ontology' });
   button.setAttribute('aria-pressed', 'false');
-  document.querySelector('.tabs').appendChild(button);
+  document.querySelector('.tabs').prepend(button); // the explorers' work comes first
   const section = Object.assign(document.createElement('section'), { className: 'health onto', id: 'onto', hidden: true });
   document.querySelector('footer').before(section);
 
@@ -176,5 +176,101 @@
   }
   button.onclick = show;
   for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
-  if (location.hash === '#ontology') show();
+  if (!['#health', '#requests', '#agents', '#dashboard'].includes(location.hash)) show();
+
+  // ---- Two more tabs: the client agents, and the dashboarding agent ---------------------------------
+  document.head.appendChild(Object.assign(document.createElement('style'), { textContent: `
+.extra .who{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.extra .who small{color:var(--mute);font-size:12px}
+.extra .act{border-top:1px dashed var(--line);padding:7px 0;font-size:13px}.extra .act:first-of-type{border-top:0}
+.extra .act time{font:11px var(--mono);color:var(--mute);margin-right:6px}
+.extra .act span{display:block;color:var(--mute);font-size:12px;margin-top:2px}
+.extra .act span.saw{color:var(--ink);border-left:3px solid var(--per);padding-left:8px;margin-top:4px}
+.extra .syn{display:inline-block;font:11px var(--mono);letter-spacing:.06em;padding:2px 8px;border-radius:999px;border:1px solid var(--per);color:var(--per)}
+.extra .ask{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 4px}
+.extra .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:7px 9px;flex:1;min-width:14rem}
+.extra .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:8px;margin:12px 0}
+.extra .tile{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--card)}
+.extra .tile b{display:block;font-size:1.5rem;line-height:1.2}.extra .tile span{font-size:12px;color:var(--mute)}
+.extra .bar{display:grid;grid-template-columns:minmax(6rem,11rem) 1fr 2.5rem;gap:8px;align-items:center;font-size:12px;margin:4px 0}
+.extra .bar i{display:block;height:10px;border-radius:3px;background:var(--acc);min-width:2px}
+.extra .bar em{font-style:normal;text-align:right;font-family:var(--mono)}
+.extra .attn{border-left:4px solid var(--per);background:var(--soft);border-radius:6px;padding:8px 12px;font-size:13px;margin:10px 0}
+.extra .attn li{margin:3px 0}.extra .attn ul{margin:0;padding-left:18px}
+.extra li small{display:block;color:var(--mute);font-size:12px}.extra li{margin:5px 0;font-size:13px}.extra ul{margin:0;padding-left:18px}` }));
+  const extras = [];
+  const clock = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function addTab(id, label, open) {
+    const chip = Object.assign(document.createElement('button'), { className: 'chip', id: 'tab-' + id, textContent: label });
+    chip.setAttribute('aria-pressed', 'false');
+    document.querySelector('.tabs').appendChild(chip);
+    const panel = Object.assign(document.createElement('section'), { className: 'health extra', id, hidden: true });
+    document.querySelector('footer').before(panel);
+    const tab = { chip, panel };
+    extras.push(tab);
+    chip.onclick = () => {
+      for (const other of document.querySelectorAll('.tabs .chip')) other.setAttribute('aria-pressed', other === chip ? 'true' : 'false');
+      $('cases').hidden = true; document.querySelector('main').hidden = true; document.querySelector('section.contract').hidden = true; $('health').hidden = true; section.hidden = true;
+      for (const other of extras) other.panel.hidden = other !== tab;
+      history.replaceState(null, '', '#' + id);
+      open(panel);
+    };
+    return tab;
+  }
+  // Leaving for one of the first three tabs hides these two.
+  for (const first of ['tab-req', 'tab-health', 'tab-onto']) $(first).addEventListener('click', () => { for (const tab of extras) { tab.panel.hidden = true; tab.chip.setAttribute('aria-pressed', 'false'); } });
+
+  const agentsTab = addTab('agents', 'Agents', async (panel) => {
+    const intro = `<div class="intro" style="padding:0 0 14px"><p>Three client agents keep this pilot busy, once an hour. Each represents someone, a customer or a team, and has a charter anyone can read: what it is for, and the limits that code holds for it. A model chooses what to do; code carries it out with the rights of the one represented. This follows the <a href="https://claint.be/" target="_blank" rel="noopener">Claint</a> pattern: the agent is a gatekeeper for the one it represents, not a sales bot. <span class="syn">synthetic, not real demand</span></p></div>`;
+    panel.innerHTML = intro + '<p class="reading">Loading…</p>';
+    try {
+      const { agents, log } = await (await fetch(ATI_URL + '/ati/clients')).json();
+      panel.innerHTML = intro + '<div class="hgrid">' + agents.map((a) => {
+        const mine = log.filter((e) => e.agent === a.id).slice(0, 6);
+        return `<div class="panel"><h2 class="who">${esc(a.name)}<small>${esc(a.represents)}</small></h2><p class="reading" style="margin:0 0 6px"><a href="${esc(a.charter_url)}" target="_blank" rel="noopener">Read ${esc(a.name)}'s charter</a></p>` +
+          (mine.length ? mine.map((e) => `<div class="act"><time>${esc(clock(e.at))}</time>${esc(e.did)}${e.answer ? `<span>Answer: ${esc(e.answer)}</span>` : ''}${e.why ? `<span>Why: ${esc(e.why)}</span>` : ''}${e.error ? `<span>${esc(e.error)}</span>` : ''}${(e.noticed ?? []).map((n) => `<span class="saw">Noticed: ${esc(n)}</span>`).join('')}</div>`).join('') : '<p class="reading">Has not acted yet.</p>') + '</div>';
+      }).join('') + '</div>';
+    } catch { panel.innerHTML = intro + '<p class="reading">Could not reach the front door.</p>'; }
+  });
+
+  let dashTeam = null, dashTeams = null;
+  const dashTab = addTab('dashboard', 'Dashboard', async (panel) => {
+    const intro = `<div class="intro" style="padding:0 0 14px"><p>A dashboarding agent makes this dashboard on the fly, for one team at a time. Code works out every number from what the pilot itself recorded; the agent decides what this team should look at now, and what needs attention. It cannot write a number itself. A team sees only what is its own. You can also ask it a question.</p></div>`;
+    const draw = (body) => {
+      panel.innerHTML = intro + `<div class="scen" style="padding:0">${(dashTeams ?? []).map((t) => `<button class="chip" data-team="${esc(t.id)}" aria-pressed="${t.id === dashTeam}">${esc(t.label)}</button>`).join('')}</div>
+        <div class="ask"><input data-q maxlength="200" placeholder="Ask the dashboarding agent, for example: what is waiting for us?" aria-label="Question for the dashboarding agent"><button class="chip" data-ask>Ask</button></div>` + body;
+    };
+    const load = async (question) => {
+      draw('<p class="reading">The dashboarding agent is looking at the numbers…</p>');
+      try {
+        const r = await fetch(ATI_URL + '/ati/dashboard', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ team: dashTeam, question }) });
+        const v = await r.json();
+        if (!r.ok) return draw(`<p class="reading">${esc(v.error ?? 'The dashboard could not be made.')}</p>`);
+        const max = (points) => Math.max(1, ...points.map((p) => p.value));
+        draw(`<div class="panel"><h2>${esc(v.title)}<small>made by ${esc(v.by)} · ${esc(clock(v.made_at))}${v.fresh ? '' : ' · unchanged since'}</small></h2>
+          ${v.question ? `<p class="reading" style="margin:0 0 6px">Asked: ${esc(v.question)}</p>` : ''}${v.note ? `<p class="reading">${esc(v.note)}</p>` : ''}${v.cannot_answer ? `<p class="reading">${esc(v.cannot_answer)}</p>` : ''}
+          ${v.reading ? `<p style="font-size:14px;max-width:70ch;margin:6px 0">${esc(v.reading)}</p>` : ''}
+          ${v.attention.length ? `<div class="attn"><b>Needs attention</b><ul>${v.attention.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+          <div class="tiles">${v.tiles.map((t) => `<div class="tile" title="${esc(t.about)}"><b>${esc(t.value)}${t.unit === '%' ? '%' : ''}</b><span>${esc(t.label)}${t.unit && t.unit !== '%' ? ' (' + esc(t.unit) + ')' : ''}</span></div>`).join('')}</div></div>
+          <div class="hgrid">${v.charts.map((c) => `<div class="panel"><h3 style="font:700 .95rem/1.3 var(--sans);margin:0 0 8px">${esc(c.label)}</h3>${c.points.map((p) => `<div class="bar"><span>${esc(p.label)}</span><i style="width:${Math.round((p.value / max(c.points)) * 100)}%"></i><em>${esc(p.value)}</em></div>`).join('')}<p class="reading" style="margin:6px 0 0">${esc(c.about)}</p></div>`).join('')}
+          ${v.lists.map((l) => `<div class="panel"><h3 style="font:700 .95rem/1.3 var(--sans);margin:0 0 8px">${esc(l.label)}</h3><ul>${l.items.map((i) => `<li>${esc(i.text)}${i.note ? `<small>${esc(i.note)}</small>` : ''}</li>`).join('')}</ul></div>`).join('')}</div>
+          <p class="reading">Every number comes from ${esc(v.made_from)}. ${esc(v.numbers_in_catalogue)} numbers were available to choose from. Requests by the QA agent are never counted; requests by client agents are counted and labelled as synthetic.</p>`);
+      } catch { draw('<p class="reading">Could not reach the front door.</p>'); }
+    };
+    if (!panel.dataset.wired) {
+      panel.dataset.wired = '1';
+      panel.addEventListener('click', (event) => {
+        const team = event.target.closest('[data-team]');
+        if (team) { dashTeam = team.dataset.team; return load(''); }
+        if (event.target.closest('[data-ask]')) { const q = panel.querySelector('[data-q]').value.trim(); if (q) load(q); }
+      });
+      panel.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.target.matches('[data-q]')) panel.querySelector('[data-ask]').click(); });
+    }
+    if (!dashTeams) {
+      try { dashTeams = (await (await fetch(ATI_URL + '/ati/dashboard/teams')).json()).teams; dashTeam = dashTeams[0]?.id ?? null; }
+      catch { panel.innerHTML = intro + '<p class="reading">Could not reach the front door.</p>'; return; }
+    }
+    load('');
+  });
+  if (location.hash === '#agents') agentsTab.chip.click();
+  if (location.hash === '#dashboard') dashTab.chip.click();
 })();

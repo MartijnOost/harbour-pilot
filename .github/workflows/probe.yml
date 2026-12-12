@@ -1,0 +1,31 @@
+name: Probe the pilot
+# Reads one public address of the pilot's front door and prints the answer. Used to check a deploy from outside.
+on:
+  workflow_dispatch:
+    inputs:
+      path:
+        description: "Path under /ati/, for example health or clients"
+        required: true
+        default: health
+      body:
+        description: "Optional JSON to POST (for example for dashboard)"
+        required: false
+        default: ""
+permissions: {}
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ask the front door
+        env:
+          P: ${{ inputs.path }}
+          B: ${{ inputs.body }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$P" | grep -Eq '^[a-z][a-z/-]{0,40}$'; then echo "Not a path this probe reads."; exit 1; fi
+          url="https://ati.harbour.transformaitive.nl/ati/$P"
+          if [ -n "$B" ]; then curl -sS -m 120 -X POST "$url" -H 'content-type: application/json' --data "$B" | head -c 12000
+          else curl -sS -m 60 "$url" | head -c 12000; fi
+          echo
+          echo "--- deploy status"
+          curl -sS -m 30 https://harbour.transformaitive.nl/_status.txt | tail -n 8
