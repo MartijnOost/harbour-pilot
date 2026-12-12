@@ -11,6 +11,7 @@
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { confirmedRules } from "./rules-in-force.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
 const KEY = process.env.JEV_KEY
@@ -143,6 +144,7 @@ export function saveAnswer(id, answer) {
 export function teamRules() {
   const out = []
   const add = (statement, from) => { if (statement && !out.some((r) => r.statement === statement)) out.push({ statement, from }) }
+  for (const r of confirmedRules()) add(r.statement, "confirmed rule, enforced by the API as written")
   for (const r of confirmed()?.rules ?? []) add(r.statement, "confirmed ontology")
   for (const a of Object.values(answers())) add(a?.intent ? `${a.statement} (meant: ${a.intent})` : a?.statement, "team answer")
   return out.slice(0, 12)
