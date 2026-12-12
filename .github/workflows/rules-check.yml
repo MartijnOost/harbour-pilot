@@ -1,0 +1,26 @@
+name: Check confirmed rules
+# A rule the team confirms is enforced by the API exactly as written. This checks, before a merge,
+# that the API will be able to read every rule and that each statement and its value say the same.
+on:
+  pull_request:
+    paths:
+      - "ontology/*.rules.json"
+      - ".github/scripts/check-rules.mjs"
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the rules file
+        env:
+          TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          git fetch -q origin "refs/pull/${{ github.event.pull_request.number }}/head"
+          git checkout -q "${HEAD_SHA}"
+          node .github/scripts/check-rules.mjs ontology/promotions-pricing.rules.json

@@ -13,9 +13,14 @@ import type {
   MedusaResponse,
 } from "@medusajs/framework/http"
 import { MedusaError, Modules } from "@medusajs/framework/utils"
+import { countCheck, maxPercentage } from "./confirmed-rules"
 
 export const LIMITS = {
-  /** Highest percentage discount a promotion may give. */
+  /**
+   * Highest percentage discount a promotion may give. This is the value built
+   * into the code: it only counts when the team has confirmed no rule for it
+   * in ontology/promotions-pricing.rules.json (see confirmed-rules.ts).
+   */
   max_percentage: Number(process.env.HARBOUR_MAX_PERCENTAGE ?? 30),
   /** Longest a campaign may run, in days. */
   max_campaign_days: Number(process.env.HARBOUR_MAX_CAMPAIGN_DAYS ?? 31),
@@ -73,6 +78,7 @@ export async function enforceTeamRights(
     return next()
   }
   const path = req.baseUrl + (req.path === "/" ? "" : req.path)
+  countCheck("team-rights", "built_in")
   const allowed = (TEAM_RIGHTS[caller.team] ?? []).some(
     ([method, pattern]) =>
       (method === "*" || method === req.method) && pattern.test(path)
@@ -94,6 +100,7 @@ function refuse(message: string) {
 }
 
 function campaignWindowError(starts?: string | null, ends?: string | null) {
+  countCheck("campaign-window", "built_in")
   if (!starts || !ends) {
     return "A campaign needs a start and an end date."
   }
@@ -129,13 +136,19 @@ export function enforcePromotionLimits(
     .harbour_caller
   const method = body.application_method ?? {}
 
-  if (method.type === "percentage" && Number(method.value) > LIMITS.max_percentage) {
-    return next(
-      refuse(
-        `A promotion may give at most ${LIMITS.max_percentage}% (asked: ${method.value}%).`
+  if (method.type === "percentage") {
+    // The value comes from the rule the team confirmed, when there is one.
+    const max = maxPercentage(LIMITS.max_percentage)
+    countCheck("max-percentage", max.source)
+    if (Number(method.value) > max.value) {
+      return next(
+        refuse(
+          `A promotion may give at most ${max.value}% (asked: ${method.value}%).`
+        )
       )
-    )
+    }
   }
+  countCheck("needs-campaign", "built_in")
   if (!body.campaign_id && !body.campaign) {
     return next(refuse("A promotion must belong to a campaign with an end date."))
   }
@@ -146,6 +159,7 @@ export function enforcePromotionLimits(
     }
   }
   if (caller?.team === "brand") {
+    countCheck("own-brand", "built_in")
     const rule = (body.rules ?? []).find(
       (r: any) => r.attribute === "sales_channel_id"
     )
