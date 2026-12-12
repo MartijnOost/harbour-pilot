@@ -1,0 +1,310 @@
+{
+ "product": "Promotions & Pricing",
+ "status": "draft",
+ "drafted_at": "2026-12-08T18:01:02.999Z",
+ "based_on": "b13812c03fac",
+ "sources": {
+  "contract": "The published API contract (a cut of the Medusa Admin API)",
+  "observed": "20 probes of the running API",
+  "code": "5 files of the code behind the API"
+ },
+ "summary": "This is the promotions and pricing back office for Harbour Group's three food store brands. Teams use it to set up discounts inside campaigns and price lists, and the storefront banner shows the public facts of live promotions.",
+ "things": [
+  {
+   "name": "Promotion",
+   "is": "A discount offer that belongs to a campaign and can apply to items, shipping or the whole order.",
+   "key_facts": [
+    "Has a type of standard or buy-X-get-Y",
+    "Can be automatic or need a code",
+    "Has a status of draft, active or inactive",
+    "Carries a usage limit and a used count"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Application method",
+   "is": "The part of a promotion that says how much is taken off and what it applies to.",
+   "key_facts": [
+    "Discount is fixed or percentage",
+    "Targets items, shipping methods or the order",
+    "Can select the most or least expensive items first",
+    "Has a max quantity and an allocation of each or across"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Promotion rule",
+   "is": "A condition that decides which items or customers a promotion or application method covers.",
+   "key_facts": [
+    "Has an attribute, an operator and a list of values",
+    "Operators include equal, not equal, in and greater or less than",
+    "Values are required"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Campaign",
+   "is": "A named time period with a budget that groups promotions.",
+   "key_facts": [
+    "Needs a name, description, currency and identifier",
+    "Needs a start date and an end date",
+    "Has a budget"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Customer group",
+   "is": "A named list of customers, such as members.",
+   "key_facts": [
+    "Needs a name",
+    "Holds a list of customers"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Price list",
+   "is": "A set of prices with a start and end date, either a sale or an override.",
+   "key_facts": [
+    "Status is draft or active",
+    "Type is sale or override",
+    "Holds a list of prices and rules",
+    "Needs a title, description and dates"
+   ],
+   "source": "contract"
+  }
+ ],
+ "relations": [
+  {
+   "from": "Promotion",
+   "to": "Campaign",
+   "how": "belongs to one campaign",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Application method",
+   "how": "has one discount definition",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Promotion rule",
+   "how": "is limited by many conditions",
+   "source": "contract"
+  },
+  {
+   "from": "Application method",
+   "to": "Promotion rule",
+   "how": "has target and buy conditions",
+   "source": "contract"
+  },
+  {
+   "from": "Campaign",
+   "to": "Promotion",
+   "how": "must have an end date for its promotions",
+   "source": "observed"
+  }
+ ],
+ "rules": [
+  {
+   "statement": "A percentage promotion may give at most 30% off.",
+   "source": "observed",
+   "seen": "A brand team asked for 31% and was refused: 'A promotion may give at most 30% (asked: 31%).'"
+  },
+  {
+   "statement": "A campaign may run at most 31 days.",
+   "source": "observed",
+   "seen": "A brand team asked for a 40-day campaign and was refused: 'A campaign may run at most 31 days (asked: 40).'"
+  },
+  {
+   "statement": "A campaign must have a start date and an end date.",
+   "source": "code",
+   "seen": "The code requires both dates when a campaign is created or a promotion includes campaign details.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 97
+  },
+  {
+   "statement": "A campaign's end date must be after its start date.",
+   "source": "code",
+   "seen": "The code checks that the end date comes after the start date.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 101
+  },
+  {
+   "statement": "A promotion must belong to a campaign that has an end date.",
+   "source": "observed",
+   "seen": "A promotion with no campaign was refused: 'A promotion must belong to a campaign with an end date.'"
+  },
+  {
+   "statement": "A brand team may only create promotions for its own brand.",
+   "source": "observed",
+   "seen": "A promotion for another brand and a promotion with no brand were both refused with the same message. A rule covering every sales channel except the sender's own was refused too."
+  },
+  {
+   "statement": "A brand team may not change the rules of a promotion after creating it.",
+   "source": "observed",
+   "seen": "An attempt to change the rules of its own promotion was refused with 403: 'Not allowed for team \"brand\".'"
+  },
+  {
+   "statement": "A partner may not read or create promotions.",
+   "source": "observed",
+   "seen": "A partner's read was refused with 403, and a partner's create was refused with 403."
+  },
+  {
+   "statement": "A caller who is not signed in may not read promotions.",
+   "source": "observed",
+   "seen": "A read with no sign-in was refused with 401: 'Unauthorized'."
+  },
+  {
+   "statement": "A brand team may not read price lists.",
+   "source": "observed",
+   "seen": "A brand team's read of the price lists was refused with 403."
+  },
+  {
+   "statement": "Team rights apply to every call on the Admin API.",
+   "source": "code",
+   "seen": "The code checks the team rights on every request that is on the Admin API path.",
+   "file": "backend/apps/backend/src/api/middlewares.ts",
+   "line": 25
+  },
+  {
+   "statement": "The promotions-pricing team may fully manage promotions, campaigns, price lists and price preferences.",
+   "source": "code",
+   "seen": "The code gives this team full rights over those four things, and only read rights over customer groups, products and its own user details.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 28
+  }
+ ],
+ "tensions": [
+  {
+   "statement": "Two promotions on the same brand can stack, so one member can get more than 30% off in total.",
+   "seen": "A 10% and a 30% promotion for the same brand both applied to a member's cart, giving 43% off.",
+   "in_the_code": ""
+  },
+  {
+   "statement": "A fixed 500 euro promotion is accepted, although the 30% limit is stated for promotions in general.",
+   "seen": "A promotion with a fixed discount of 500 euro was accepted.",
+   "in_the_code": "The code applies the 30% limit only when the discount type is percentage.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 132
+  },
+  {
+   "statement": "A promotion that names its campaign by id, without campaign details, skips the campaign date checks.",
+   "seen": "Not tried in the probe. The code states this path exists.",
+   "in_the_code": "The code says a promotion that names a campaign by id skips the campaign date checks.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 142
+  },
+  {
+   "statement": "The sales channel check only applies to brand team callers, so other callers can create promotions in any channel.",
+   "seen": "Not tried in the probe. The code states this.",
+   "in_the_code": "The code applies the sales channel check only when the caller is a brand team.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 148
+  },
+  {
+   "statement": "A brand team can see another brand's promotions in the list.",
+   "seen": "A team from another brand read the promotion list and found the first brand's promotion in it, with status 200.",
+   "in_the_code": "The code gives the brand team the right to read promotions and does not say that the read is limited to the brand's own.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 37
+  },
+  {
+   "statement": "The banner shows a promotion up to 7 days before its campaign starts.",
+   "seen": "Not tried in the probe. The code states this.",
+   "in_the_code": "The code shows a promotion in the banner when its campaign starts within 7 days, before it is live.",
+   "file": "backend/apps/backend/src/api/store/harbour/banners/route.ts",
+   "line": 52
+  }
+ ],
+ "questions": [
+  {
+   "id": "9a47e7b1",
+   "about": "Stacking promotions",
+   "question": "Should the 30% limit apply to the total discount a customer gets from all promotions on one brand?",
+   "why_it_matters": "A member currently gets 43% off with two promotions running at once.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "A customer's total discount from all promotions on one brand is capped at 30%.",
+   "if_no": "Each promotion is capped at 30% on its own, so several promotions can stack beyond 30%.",
+   "answer": ""
+  },
+  {
+   "id": "3a1e68c0",
+   "about": "Fixed-amount promotions",
+   "question": "Should fixed-amount promotions also have a cap?",
+   "why_it_matters": "A 500 euro fixed promotion was accepted, which the 30% rule does not stop.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "Fixed-amount promotions are capped too, at a limit the team sets.",
+   "if_no": "Only percentage promotions are capped.",
+   "answer": ""
+  },
+  {
+   "id": "622e1216",
+   "about": "Buy-X-get-Y promotions",
+   "question": "Should the 30% limit also apply to buy-X-get-Y promotions that give the free item 100% off?",
+   "why_it_matters": "The current refusal was for missing fields, not for the 30% limit, so the answer is not yet visible.",
+   "yes_no": true,
+   "today": "unknown",
+   "if_yes": "Buy-X-get-Y promotions are capped at 30% off the free item.",
+   "if_no": "Buy-X-get-Y promotions may give the free item 100% off.",
+   "answer": ""
+  },
+  {
+   "id": "f6a879df",
+   "about": "Promotions list visibility",
+   "question": "Should a brand team see only its own brand's promotions in the list?",
+   "why_it_matters": "A team from another brand saw the first brand's promotion in the list.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "A brand team sees only promotions for its own brand.",
+   "if_no": "A brand team can see promotions for all brands.",
+   "answer": ""
+  },
+  {
+   "id": "329cb83f",
+   "about": "Campaign by id",
+   "question": "Should a promotion that names a campaign by id still face the campaign date checks?",
+   "why_it_matters": "The code skips the checks on this path, so a promotion could run past the 31-day limit.",
+   "yes_no": true,
+   "today": "unknown",
+   "if_yes": "A promotion that names a campaign by id must pass the same date checks as one with campaign details.",
+   "if_no": "A promotion that names a campaign by id skips the campaign date checks.",
+   "answer": ""
+  },
+  {
+   "id": "6de1474d",
+   "about": "Sales channel check",
+   "question": "Should the sales channel check on promotions apply to every caller, not only brand teams?",
+   "why_it_matters": "Other callers can currently create promotions in any channel.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "Every caller must create promotions only in its own sales channel.",
+   "if_no": "Only brand team callers are checked by sales channel.",
+   "answer": ""
+  },
+  {
+   "id": "dca5bd67",
+   "about": "Banner timing",
+   "question": "Should the storefront banner show promotions before their campaign starts?",
+   "why_it_matters": "Customers may see offers they cannot yet use.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "The banner shows a promotion up to 7 days before it is live.",
+   "if_no": "The banner shows a promotion only once it is live.",
+   "answer": ""
+  },
+  {
+   "id": "0d447290",
+   "about": "Callers with no team",
+   "question": "Should callers with no team be left entirely unchecked?",
+   "why_it_matters": "The code states that users without a team own the platform, which would make them unrestricted.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Callers with no team are not checked against team rights.",
+   "if_no": "Callers with no team are checked against team rights like everyone else.",
+   "answer": ""
+  }
+ ]
+}
