@@ -384,7 +384,7 @@
         if (!el('gate').dataset.drawn) {
           el('gate').dataset.drawn = '1';
           el('gate').innerHTML = `<p><b>First, your e-mail address.</b> You get a mail with a link that opens your agent. That keeps the agent for people, not for bots.</p>
-<p>One link a day per address. It works for 24 hours and ${esc(String(offer.messages ?? 30))} messages. <a href="/privacy">What happens with your address</a></p>
+<p>One link a day per address. It works for 24 hours and ${esc(String(offer.messages ?? 30))} messages. I may mail you once afterwards to ask how it went. <a href="/privacy">What happens with your address</a></p>
 <div class="ask"><label class="hp">Website <input data-website tabindex="-1" autocomplete="off"></label><input data-email type="email" maxlength="254" autocomplete="email" placeholder="you@company.com" aria-label="Your e-mail address"><button class="btn pri" data-getlink>Mail me the link</button></div><p class="reading" data-gatenote role="status"></p>`;
           el('email').addEventListener('keydown', (event) => { if (event.key === 'Enter') ask(); });
         }
