@@ -105,3 +105,7 @@ def handler(e, ctx):
         print("jira said:", status, json.dumps(j)[:400])
         return out(502, {"error": "board"})
     return out(200, {"key": str(j["key"])[:20]})
+
+# This last line only pads the file. The function is uploaded as plain text, and a zip file
+# survives that only when its length and checksum happen to be plain characters too.
+# upload: aa
