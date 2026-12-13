@@ -44,6 +44,8 @@ step "API is up"
 
 grep -q "^JEV_KEY=" /etc/harbour/secrets.env || echo "JEV_KEY=$(openssl rand -hex 32)" >> /etc/harbour/secrets.env
 . /etc/harbour/secrets.env
+# VISITOR_AGENT switches the visitor's own agent on. ACCESS_URL is the mail service that hands out its keys
+# (the skill funnel); without it the agent stays closed to visitors. TICKET_URL is the relay to the Jira board.
 cat > /etc/harbour/ati.env <<ENV
 JEV_KEY=$JEV_KEY
 HARBOUR_API=http://127.0.0.1:9000
@@ -53,6 +55,9 @@ HARBOUR_SHOP_KEY=$SHOP_KEY
 ATI_JUDGE=jev
 JEV_URL=https://lk6pqbzy6uq5viwdeje4m4thm40eaotp.lambda-url.eu-west-1.on.aws/
 AGENT_URL=https://jdsemdgt2tm7lcmnmanu5tw2pi0ajutl.lambda-url.eu-west-1.on.aws/
+VISITOR_AGENT=on
+ACCESS_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/pg
+TICKET_URL=https://v2jjdzv47leju4pommp52lxdtu0xenzc.lambda-url.eu-west-1.on.aws/
 HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
 HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET

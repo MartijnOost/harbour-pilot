@@ -23,6 +23,8 @@ import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
+import { makeAccess } from "./visitor-access.mjs"
+import { turn as visitorTurn } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -290,6 +292,38 @@ async function handleTalk(input) {
   }
 }
 
+// ---- A visitor's own agent -----------------------------------------------------
+
+/** Who may use the visitor's agent: a key from a mail, unless the settings say otherwise. Closed by default. */
+const visitorAccess = makeAccess()
+
+/**
+ * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
+ * request to the front door in that requester's name: the same handleRequest as for anyone, so
+ * nothing here goes around the judge, the contract or the team's rules.
+ * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
+ */
+async function handleVisitorAgent(input, ip, source = "visitor") {
+  if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
+  if (!PUBLIC_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
+  const role = { id: input.role, label: ROLES[input.role].label }
+  try {
+    const out = await visitorTurn({ role, messages: input.messages }, {
+      // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip))[1],
+      tickets: source !== "tester",
+      operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
+      reference: randomUUID().slice(0, 8),
+    })
+    return [200, { represents: role, ...out }]
+  } catch (error) {
+    if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
+    if (error.unavailable) return [503, { error: "The agent's model is not connected here." }]
+    if (error.unreadable) return [502, { error: "The agent answered in a form that could not be read. Try again." }]
+    return [502, { error: "The agent did not answer." }]
+  }
+}
+
 // ---- The team changes a confirmed rule by asking for it ------------------------
 
 /**
@@ -535,6 +569,47 @@ createServer(async (req, res) => {
       const input = JSON.parse(raw || "{}")
       const [status, body] = talk ? await handleTalk(input) : await handleAnswer(input, ip)
       return send(status, body)
+    }
+    if (req.method === "GET" && path === "/ati/agent") {
+      // Whom a visitor's agent can represent, and how a visitor gets in. Not there while the agent is
+      // switched off, so the page shows no tab for it.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })), access: visitorAccess.mode, messages: visitorAccess.perKey })
+    }
+    if (req.method === "POST" && path === "/ati/agent/access") {
+      // A visitor leaves an address; the mail service sends the link. The address is passed on and not kept here.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      if (limited(ip, "vx", 5, 60 * 60e3)) return send(429, { error: "You can ask for a link five times an hour. Try again later." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
+      return send(status, body)
+    }
+    if (req.method === "POST" && path === "/ati/agent/talk") {
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      // Only this server's own QA agent can label its conversations: it shows the server's own key.
+      // Without a key set (a developer's own machine) that falls to callers on the machine itself.
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own && limited(ip, "va", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 20_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      // Everyone else needs the key from their mail. It is checked before any model is called.
+      let left = null
+      if (!own) {
+        const pass = await visitorAccess.use(input.key)
+        if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
+        left = pass.left
+      }
+      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor")
+      return send(status, left === null ? body : { ...body, messages_left: left })
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"
