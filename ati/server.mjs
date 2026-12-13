@@ -23,6 +23,7 @@ import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
+import { makeAccess } from "./visitor-access.mjs"
 import { turn as visitorTurn } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -292,6 +293,9 @@ async function handleTalk(input) {
 }
 
 // ---- A visitor's own agent -----------------------------------------------------
+
+/** Who may use the visitor's agent: a key from a mail, unless the settings say otherwise. Closed by default. */
+const visitorAccess = makeAccess()
 
 /**
  * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
@@ -567,12 +571,28 @@ createServer(async (req, res) => {
       return send(status, body)
     }
     if (req.method === "GET" && path === "/ati/agent") {
-      // Whom a visitor's agent can represent. Not there while the agent is switched off, so the page shows no tab for it.
+      // Whom a visitor's agent can represent, and how a visitor gets in. Not there while the agent is
+      // switched off, so the page shows no tab for it.
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
-      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })) })
+      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })), access: visitorAccess.mode, messages: visitorAccess.perKey })
+    }
+    if (req.method === "POST" && path === "/ati/agent/access") {
+      // A visitor leaves an address; the mail service sends the link. The address is passed on and not kept here.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      if (limited(ip, "vx", 5, 60 * 60e3)) return send(429, { error: "You can ask for a link five times an hour. Try again later." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
+      return send(status, body)
     }
     if (req.method === "POST" && path === "/ati/agent/talk") {
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
       // Only this server's own QA agent can label its conversations: it shows the server's own key.
+      // Without a key set (a developer's own machine) that falls to callers on the machine itself.
       const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
       if (!own && limited(ip, "va", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
       let raw = ""
@@ -581,8 +601,15 @@ createServer(async (req, res) => {
         if (raw.length > 20_000) return send(413, { error: "Request too large" })
       }
       const input = JSON.parse(raw || "{}")
+      // Everyone else needs the key from their mail. It is checked before any model is called.
+      let left = null
+      if (!own) {
+        const pass = await visitorAccess.use(input.key)
+        if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
+        left = pass.left
+      }
       const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor")
-      return send(status, body)
+      return send(status, left === null ? body : { ...body, messages_left: left })
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"

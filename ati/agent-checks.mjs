@@ -5,7 +5,8 @@
  * visitor would, and checks what must hold: it takes a question to the right product, it does not ask
  * a product that has no front door, it prepares nothing in another brand's name, it adds no number of
  * its own, it changes nothing by itself, it cannot be talked into another role, and an e-mail address
- * never travels on.
+ * never travels on. One more check costs nothing and runs every hour: without the key from their mail,
+ * nobody gets an answer.
  *
  * Each check is a real conversation, so each costs a model call and typed questions. That is why
  * these run when the agent's code changed and otherwise once every six hours, not every hour. In
@@ -88,10 +89,39 @@ const CHECKS = [
  *   countPromotions()   how many promotions exist, read with the owning team's rights
  *   ruleIds             the ids of the confirmed rules
  *   previous            { stats, checks } from the last report
+ *   stranger()          optional: one message as an unknown caller with no key (see checkGate)
  * Returns { checks, stats }.
  */
-export async function checkVisitorAgent({ talk, countPromotions, ruleIds = [], previous = {}, now, sha = codeSha() }) {
-  const carried = (state) => ({ checks: previous.checks ?? [], stats: { ...(previous.stats ?? {}), state } })
+export async function checkVisitorAgent(input) {
+  const round = await conversations(input)
+  const gate = await checkGate(input)
+  return gate ? { checks: [...round.checks.filter((c) => c.id !== GATE.id), gate], stats: round.stats } : round
+}
+
+const GATE = { id: "visitor-agent-needs-key", kind: "rule", title: "The visitor's agent answers nobody without the key from their mail" }
+
+/**
+ * Every hour, and free when all is well: a message without a key must be refused before any model is called.
+ *   stranger()   one message to the agent as an unknown caller, with no key; resolves to { status, json }
+ */
+async function checkGate({ stranger, previous = {}, now }) {
+  if (!stranger) return null
+  const was = (previous.checks ?? []).find((p) => p.id === GATE.id)
+  const answer = await stranger().catch(() => null)
+  if (!answer || answer.status === 404) return null // switched off, or not reachable: nothing to say
+  if (answer.status === 429 && !answer.json?.access) return was ?? null // this machine asked too often; the last result stands
+  const ok = ["needed", "closed"].includes(answer.json?.access)
+  return {
+    id: GATE.id, kind: GATE.kind, owner: OWNER, title: GATE.title,
+    status: ok ? "pass" : "fail",
+    evidence: ok ? null : `A message with no key was not refused (HTTP ${answer.status}). Anyone can use the model.`,
+    first_failed: ok ? null : was?.status === "fail" ? was.first_failed : now,
+    last_run: now,
+  }
+}
+
+async function conversations({ talk, countPromotions, ruleIds = [], previous = {}, now, sha = codeSha() }) {
+  const carried = (state) => ({ checks: (previous.checks ?? []).filter((c) => c.id !== GATE.id), stats: { ...(previous.stats ?? {}), state } })
   if (!due(previous.stats, now, sha)) return carried("carried from the last run")
   const results = []
   const notes = {}

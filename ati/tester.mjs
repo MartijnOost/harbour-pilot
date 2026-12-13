@@ -359,6 +359,7 @@ async function main() {
   // The visitor's agent: the QA agent talks to it as a visitor would. Real conversations, so not every hour.
   const agentRound = await checkVisitorAgent({
     talk: (text) => call("POST", `${ATI}/ati/agent/talk`, { body: { role: "fresh-marketing", messages: [{ who: "you", text }], source: "tester" }, internal: true, timeout: 150000 }),
+    stranger: () => call("POST", `${ATI}/ati/agent/talk`, { body: { role: "fresh-marketing", messages: [{ who: "you", text: "Which promotions are running for our brand right now?" }] } }),
     countPromotions: async () => (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count,
     ruleIds: confirmedRules().map((r) => r.id),
     previous: { stats: previous.visitor_agent, checks: (previous.checks ?? []).filter((c) => String(c.id).startsWith("visitor-agent-")) },

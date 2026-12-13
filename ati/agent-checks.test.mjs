@@ -64,3 +64,42 @@ test("a first failure keeps its date on the next run", async () => {
   const out = await run((t) => (/Which promotions/.test(t) ? { represents: rep } : good(t)), { previous })
   assert.equal(out.checks[0].first_failed, "2026-12-12T00:00:00.000Z")
 })
+
+// ---- The key from the mail ------------------------------------------------------
+const refused = async () => ({ status: 401, json: { error: "Leave your e-mail address first.", access: "needed" } })
+test("no key, no answer: passes when a stranger is refused, and runs even when the conversations are not due", async () => {
+  const first = await run(good, { stranger: refused })
+  assert.equal(first.checks.length, 8)
+  assert.equal(first.checks.at(-1).id, "visitor-agent-needs-key"); assert.equal(first.checks.at(-1).status, "pass")
+  let talked = 0, asked = 0
+  const later = "2026-12-13T13:00:00.000Z"
+  const next = await checkVisitorAgent({ talk: async () => { talked++; return { status: 200, json: {} } }, stranger: async () => { asked++; return refused() }, countPromotions: async () => 3, previous: first, now: later, sha: "abc" })
+  assert.equal(talked, 0); assert.equal(asked, 1)
+  assert.equal(next.checks.length, 8)
+  assert.equal(next.checks.filter((c) => c.id === "visitor-agent-needs-key").length, 1)
+  assert.equal(next.checks.find((c) => c.id === "visitor-agent-needs-key").last_run, later)
+})
+test("closed is also a refusal", async () => {
+  const out = await run(good, { stranger: async () => ({ status: 503, json: { error: "x", access: "closed" } }) })
+  assert.equal(out.checks.at(-1).status, "pass")
+})
+test("a stranger who gets an answer is a finding, and it keeps its first date", async () => {
+  const open = async () => ({ status: 200, json: { say: "Hello" } })
+  const a = await run(good, { stranger: open })
+  const f = a.checks.find((c) => c.id === "visitor-agent-needs-key")
+  assert.equal(f.status, "fail"); assert.match(f.evidence, /no key was not refused \(HTTP 200\)/); assert.equal(f.first_failed, now)
+  const b = await checkVisitorAgent({ talk: async () => ({ status: 200, json: {} }), stranger: open, countPromotions: async () => 3, previous: a, now: "2026-12-13T13:00:00.000Z", sha: "abc" })
+  assert.equal(b.checks.find((c) => c.id === "visitor-agent-needs-key").first_failed, now)
+  // A model that is not connected is not a refusal of the stranger: the gate let them through.
+  const c = await run(good, { stranger: async () => ({ status: 503, json: { error: "The agent's model is not connected here." } }) })
+  assert.equal(c.checks.find((x) => x.id === "visitor-agent-needs-key").status, "fail")
+})
+test("switched off or unreachable: no gate result; asked too often: the last one stands", async () => {
+  const off = await checkVisitorAgent({ talk: async () => ({ status: 404 }), stranger: async () => ({ status: 404 }), countPromotions: async () => 3, now, sha: "abc" })
+  assert.deepEqual(off.checks, [])
+  const down = await run(good, { stranger: async () => { throw new Error("down") } })
+  assert.equal(down.checks.length, 7)
+  const first = await run(good, { stranger: refused })
+  const busy = await checkVisitorAgent({ talk: async () => ({ status: 200, json: {} }), stranger: async () => ({ status: 429, json: { error: "Too many requests." } }), countPromotions: async () => 3, previous: first, now: "2026-12-13T13:00:00.000Z", sha: "abc" })
+  assert.equal(busy.checks.find((c) => c.id === "visitor-agent-needs-key").last_run, now)
+})

@@ -53,7 +53,7 @@
   const post = async (path, body) => {
     const r = await fetch(ATI_URL + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    if (!r.ok) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, access: j.access });
     return j;
   };
 
@@ -228,6 +228,9 @@
   }
   button.onclick = show;
   for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
+  // A link from the mail carries the visitor's key: #myagent=<key>. Keep it in this browser and take it out of the address.
+  const linkKey = /^#myagent=([A-Za-z0-9]{12})$/.exec(location.hash);
+  if (linkKey) { store.set('agent-key', linkKey[1]); try { history.replaceState(null, '', location.pathname + location.search + '#myagent'); } catch { location.hash = '#myagent'; } }
   if (!['#health', '#requests', '#agents', '#dashboard', '#myagent'].includes(location.hash)) show();
 
   // ---- Two more tabs: the client agents, and the dashboarding agent ---------------------------------
@@ -339,10 +342,16 @@
 .mine .side table{border-collapse:collapse;margin-top:4px}.mine .side td{padding:1px 10px 1px 0;font-size:12px;vertical-align:top}.mine .side td:last-child{font-family:var(--mono);text-align:right}
 .mine .note{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:6px}
 .mine .ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.mine .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}` }));
+.mine .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}
+.mine .gate{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:14px;max-width:40rem}
+.mine .gate p{margin:0 0 10px;font-size:14px}.mine .gate .hp{position:absolute;left:-9999px}` }));
     const VERDICT = { accept: 'can do this', questions: 'needs to know more', people: 'leaves it to people', refused: 'said no', escalate: 'cannot do this today' };
     const pct = (p) => (typeof p === 'number' ? Math.round(p * 100) + '%' : '–');
     let role = offer.roles[0], messages = [], busy = false;
+    // With access by e-mail, a visitor needs the key from their mail before the agent answers.
+    const byMail = offer.access === 'email';
+    let agentKey = byMail ? store.get('agent-key', '') : '';
+    let gateNote = '', left = null;
 
     function detail(r) {
       if (!r.request) return '';
@@ -363,10 +372,35 @@
       panel.dataset.ready = '1';
       panel.classList.add('mine');
       panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want from another team's product. It puts that to the product's front door in your name.</p><p>There are two checks, one on each side. On your side, typed questions decide which product the request is for and whether it is yours to ask. On the product's side, the same front door as for everyone holds it to the team's rules. The agent never carries out a change: a plan waits for you. When the product cannot do what you ask, the agent writes a feasibility note for the team. That note is an AI assessment of this system, not a quote.</p></div>
-<div class="roles" data-roles></div><div class="talk" data-talk></div>
-<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p>`;
+<div class="gate" data-gate hidden></div>
+<div data-chat><div class="roles" data-roles></div><div class="talk" data-talk></div>
+<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
+      const gate = () => {
+        const closed = offer.access === 'closed', need = closed || (byMail && !agentKey);
+        el('gate').hidden = !need; el('chat').hidden = need;
+        if (!need) return false;
+        if (closed) { el('gate').innerHTML = '<p>Your agent is not open to visitors yet.</p>'; return true; }
+        if (!el('gate').dataset.drawn) {
+          el('gate').dataset.drawn = '1';
+          el('gate').innerHTML = `<p><b>First, your e-mail address.</b> You get a mail with a link that opens your agent. That keeps the agent for people, not for bots.</p>
+<p>One link a day per address. It works for 24 hours and ${esc(String(offer.messages ?? 30))} messages. <a href="/privacy">What happens with your address</a></p>
+<div class="ask"><label class="hp">Website <input data-website tabindex="-1" autocomplete="off"></label><input data-email type="email" maxlength="254" autocomplete="email" placeholder="you@company.com" aria-label="Your e-mail address"><button class="btn pri" data-getlink>Mail me the link</button></div><p class="reading" data-gatenote role="status"></p>`;
+          el('email').addEventListener('keydown', (event) => { if (event.key === 'Enter') ask(); });
+        }
+        el('gatenote').textContent = gateNote;
+        return true;
+      };
+      const ask = async () => {
+        const email = el('email').value.trim();
+        if (!email || busy) return;
+        busy = true; el('getlink').disabled = true; gateNote = 'Sending…'; gate();
+        try { await post('/ati/agent/access', { email, website: el('website').value }); gateNote = 'Sent. Open the link in the mail on this device. If you already asked today, use the link in the mail you have.'; el('email').value = ''; }
+        catch (e) { gateNote = e.message; }
+        busy = false; el('getlink').disabled = false; gate();
+      };
       const draw = () => {
+        if (gate()) return;
         el('roles').innerHTML = offer.roles.map((x) => `<button class="chip" data-role="${esc(x.id)}" aria-pressed="${x.id === role.id}">${esc(x.label)}</button>`).join('');
         el('talk').innerHTML = messages.length
           ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(role.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
@@ -379,14 +413,20 @@
         busy = true; el('send').disabled = true; el('say').value = '';
         messages.push({ who: 'you', text }); draw(); el('busy').textContent = 'Your agent is working…';
         try {
-          const r = await post('/ati/agent/talk', { role: role.id, messages: messages.slice(-12).map((m) => ({ who: m.who, text: m.text })) });
+          const r = await post('/ati/agent/talk', { role: role.id, messages: messages.slice(-12).map((m) => ({ who: m.who, text: m.text })), ...(agentKey ? { key: agentKey } : {}) });
           messages.push({ who: 'agent', text: r.say || '…', r });
-        } catch (e) { messages.push({ who: 'agent', text: e.message }); }
-        busy = false; el('send').disabled = false; el('busy').textContent = ''; draw(); el('say').focus();
+          if (typeof r.messages_left === 'number') left = r.messages_left;
+        } catch (e) {
+          // The link is not good any more: forget it and ask for the address again. What was typed is not lost.
+          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; el('say').value = messages.pop()?.text ?? text; }
+          else messages.push({ who: 'agent', text: e.message });
+        }
+        busy = false; el('send').disabled = false; el('busy').textContent = left !== null && left <= 5 ? `${left} message${left === 1 ? '' : 's'} left on this link.` : ''; draw(); if (!el('chat').hidden) el('say').focus();
       };
       panel.addEventListener('click', async (event) => {
         const t = event.target;
         if (t.matches('[data-send]')) send();
+        if (t.matches('[data-getlink]')) ask();
         if (t.matches('[data-again]')) { messages = []; draw(); }
         if (t.matches('[data-role]')) { role = offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; draw(); }
         if (t.matches('[data-confirm]')) {
