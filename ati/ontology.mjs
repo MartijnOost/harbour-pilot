@@ -18,6 +18,7 @@ const KEY = process.env.JEV_KEY
 const DRAFT = new URL("./ontology-draft.json", import.meta.url)
 const CONFIRMED = new URL("../ontology/promotions-pricing.json", import.meta.url)
 const ANSWERS = new URL("./ontology-answers.json", import.meta.url)
+const STANDING = new URL("../ontology/promotions-pricing.questions.json", import.meta.url)
 const VERSION = 3 // of the instructions below; a new version means a new draft
 const THINGS = { AdminPromotion: "Promotion", AdminApplicationMethod: "Application method", AdminPromotionRule: "Promotion rule", AdminCampaign: "Campaign", AdminCustomerGroup: "Customer group", AdminPriceList: "Price list" }
 
@@ -150,12 +151,28 @@ export function teamRules() {
   return out.slice(0, 12)
 }
 
+/** Questions kept in the repository (ontology/promotions-pricing.questions.json), in the same shape as the explorer's. */
+export function standingQuestions(file = STANDING) {
+  try {
+    if (!existsSync(file)) return []
+    return (JSON.parse(readFileSync(file, "utf8")).questions ?? []).filter((q) => q?.question && q.if_yes && q.if_no).map((q) => ({
+      id: createHash("sha1").update(String(q.question)).digest("hex").slice(0, 8),
+      about: String(q.about ?? ""), question: String(q.question), why_it_matters: String(q.why_it_matters ?? ""),
+      yes_no: true, today: ["yes", "no"].includes(q.today) ? q.today : "unknown",
+      if_yes: String(q.if_yes), if_no: String(q.if_no), answer: "", from: "a QA finding",
+    }))
+  } catch { return [] }
+}
+
 /** The latest draft, with the team's answers filled in. */
 export function currentDraft() {
   try {
     if (!existsSync(DRAFT)) return null
     const draft = JSON.parse(readFileSync(DRAFT, "utf8"))
     const given = answers()
+    // Questions the QA agent's findings put to the team come first, and stay when the draft is written again.
+    const standing = standingQuestions()
+    draft.questions = [...standing, ...(draft.questions ?? []).filter((q) => !standing.some((x) => x.id === q.id))]
     draft.questions = (draft.questions ?? []).map((q) => (given[q.id] ? { ...q, answer: given[q.id].text, answered: given[q.id] } : q))
     return draft
   } catch { return null }
