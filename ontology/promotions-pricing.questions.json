@@ -1,0 +1,21 @@
+{
+  "_about": "Questions the QA agent's findings put to the team. They are always shown under Ontology, next to the ones the explorer drafts, until the team answers them.",
+  "questions": [
+    {
+      "about": "Promotions that run together",
+      "question": "May promotions that run at the same time together give a customer more than the highest discount for one promotion?",
+      "why_it_matters": "The QA agent saw a 10% and a 30% promotion give one member 37% off. Each is allowed on its own; the limit of 30% holds per promotion.",
+      "today": "yes",
+      "if_yes": "Promotions that run together may give a customer more than the highest discount for one promotion.",
+      "if_no": "Whatever promotions run together, a customer never gets more than the highest discount for one promotion."
+    },
+    {
+      "about": "How a percentage is written",
+      "question": "Is a discount value the percentage itself, so that 0.6 means 0.6% off and not 60%?",
+      "why_it_matters": "The exploring QA agent read a value of 0.6 as 60% off and reported the API for accepting it. If 0.6 means 0.6%, that finding is a false alarm.",
+      "today": "yes",
+      "if_yes": "A discount value is the percentage itself: 0.6 means 0.6% off.",
+      "if_no": "A discount value below 1 is a fraction: 0.6 means 60% off, and is held to the highest discount."
+    }
+  ]
+}
