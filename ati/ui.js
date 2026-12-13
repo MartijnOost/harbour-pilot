@@ -343,6 +343,9 @@
 .mine .note{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:6px}
 .mine .ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .mine .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}
+.mine .who{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 12px;font-size:14px;max-width:68ch}
+.mine .who p{margin:0 0 6px}.mine .who .can{color:var(--mute)}
+.mine .who .ask{margin:8px 0}
 .mine .gate{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:14px;max-width:40rem}
 .mine .gate p{margin:0 0 10px;font-size:14px}.mine .gate .hp{position:absolute;left:-9999px}` }));
     const VERDICT = { accept: 'can do this', questions: 'needs to know more', people: 'leaves it to people', refused: 'said no', escalate: 'cannot do this today' };
@@ -352,6 +355,9 @@
     const byMail = offer.access === 'email';
     let agentKey = byMail ? store.get('agent-key', '') : '';
     let gateNote = '', left = null;
+    // "Your own role": the visitor types who they want to be; the server reads it and says how.
+    const OWN = { id: 'typed', label: 'Your own role' };
+    let own = null, ownNote = '', asked = null;
 
     function detail(r) {
       if (!r.request) return '';
@@ -360,11 +366,12 @@
       if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no AI front door yet)' : ''}.` : ''}</div>`);
       const f = r.front_door;
       if (f) {
-        parts.push(`<div class="side"><b>Check on the product's side</b><br>The front door ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>Plan: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
+        parts.push(`<div class="side"><b>Check on the product's side</b><br>The front door ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
       }
       const n = r.feasibility;
       if (n) parts.push(`<div class="note"><b>Feasibility note for the team</b><br>${esc(n.summary)}<br>Way: ${esc(n.way_means)}.${n.size ? ' Size: ' + esc(n.size) + '.' : ''}<br>${esc(n.why)}${n.touches?.length ? '<br>Confirmed rules it touches: ' + n.touches.map(esc).join(', ') : ''}${n.needs?.length ? '<br>Needs first: ' + n.needs.map(esc).join('; ') : ''}<br><span class="reading">${esc(n.note)}</span>${r.ticket ? `<br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}` : ''}</div>`);
-      return `<details${f?.needs_confirmation || n ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
+      if (f?.proposal && r.ticket) parts.push(`<div class="note"><b>Proposal for the team</b><br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}</div>`);
+      return `<details${f?.needs_confirmation || n || f?.proposal ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
     }
 
     const mine = addTab('myagent', 'Your agent', (panel) => {
@@ -373,8 +380,8 @@
       panel.classList.add('mine');
       panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want from another team's product. It puts that to the product's front door in your name.</p><p>There are two checks, one on each side. On your side, typed questions decide which product the request is for and whether it is yours to ask. On the product's side, the same front door as for everyone holds it to the team's rules. The agent never carries out a change: a plan waits for you. When the product cannot do what you ask, the agent writes a feasibility note for the team. That note is an AI assessment of this system, not a quote.</p></div>
 <div class="gate" data-gate hidden></div>
-<div data-chat><div class="roles" data-roles></div><div class="talk" data-talk></div>
-<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div>`;
+<div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div data-room><div class="talk" data-talk></div>
+<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div data-asked></div></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
       const gate = () => {
         const closed = offer.access === 'closed', need = closed || (byMail && !agentKey);
@@ -401,11 +408,44 @@
       };
       const draw = () => {
         if (gate()) return;
-        el('roles').innerHTML = offer.roles.map((x) => `<button class="chip" data-role="${esc(x.id)}" aria-pressed="${x.id === role.id}">${esc(x.label)}</button>`).join('');
+        const picking = role.id === 'typed';
+        const chips = [...offer.roles, ...(offer.own_role ? [OWN] : [])];
+        el('roles').innerHTML = chips.map((x) => `<button class="chip" data-role="${esc(x.id)}" aria-pressed="${x.id === role.id}">${esc(x.label)}</button>`).join('');
+        // Who this is: a description for a preset, or the typed role and how the system reads it.
+        if (!picking) el('who').innerHTML = `<p>${esc(role.about ?? '')}</p><p class="can">${esc(role.can ?? '')}</p>`;
+        else if (!own) {
+          if (!el('who').querySelector('[data-ownrole]')) {
+            el('who').innerHTML = `<p>Type who you want to be: a job, a team or a kind of party. Any role can be played. Typed questions read it, and you see how before you start.</p>
+<div class="ask"><input data-ownrole maxlength="60" placeholder="For example: store manager" aria-label="The role you want to play"><button class="btn pri" data-play>Play this role</button></div><p class="reading" data-ownnote role="status"></p>`;
+            el('ownrole').addEventListener('keydown', (event) => { if (event.key === 'Enter') play(); });
+          }
+          el('ownnote').textContent = ownNote;
+        } else el('who').innerHTML = `<p><b>${esc(own.text)}</b> · closest to ${esc(own.nearest)} · looks with the rights of ${esc(own.borrows)}</p><p>${esc(own.feedback)}</p>${own.assessment ? `<details><summary>How the role was read</summary><div class="side"><span class="reading">(${esc(own.assessment.source)})</span><table>${Object.entries(own.assessment.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(own.assessment.answers[id])}</td></tr>`).join('')}</table></div></details>` : ''}<div class="row" style="margin-top:6px"><button class="btn" data-otherrole>Play another role</button></div>`;
+        const speaker = picking ? own : role;
+        el('room').hidden = !speaker;
+        if (!speaker) return;
+        el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
         el('talk').innerHTML = messages.length
-          ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(role.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
-          : `<p class="reading" style="margin:0">Your agent represents: ${esc(role.label)}. Nothing has been said yet.</p>`;
+          ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
+          : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
+      };
+      const play = async () => {
+        const text = el('ownrole').value.trim();
+        if (!text || busy) return;
+        busy = true; el('play').disabled = true; ownNote = 'Reading the role…'; draw();
+        try { const r = await post('/ati/agent/role', { role: text, ...(agentKey ? { key: agentKey } : {}) }); own = { ...r.role, assessment: r.assessment }; ownNote = ''; messages = []; }
+        catch (e) {
+          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; }
+          else ownNote = e.message;
+        }
+        busy = false; draw(); const again = el('play'); if (again) again.disabled = false;
+      };
+      // For the team only (with the team's key in this browser): which roles visitors typed.
+      const showAsked = async () => {
+        if (!key || asked) return;
+        try { asked = await post('/ati/agent/asked', { key }); } catch { return; }
+        el('asked').innerHTML = `<details style="margin-top:14px"><summary>Roles visitors typed (team only): ${asked.total}</summary>${asked.roles.length ? `<table>${asked.roles.map((x) => `<tr><td>${esc(x.role)}</td><td>${x.times}×</td><td>${esc(x.reading)}</td><td>${esc(when(x.last))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>`;
       };
       const send = async () => {
         const text = el('say').value.trim();
@@ -419,6 +459,8 @@
         } catch (e) {
           // The link is not good any more: forget it and ask for the address again. What was typed is not lost.
           if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; el('say').value = messages.pop()?.text ?? text; }
+          // The server restarted and forgot the typed role: ask for it again, keep what was typed.
+          else if (e.status === 409) { own = null; ownNote = e.message; el('say').value = messages.pop()?.text ?? text; }
           else messages.push({ who: 'agent', text: e.message });
         }
         busy = false; el('send').disabled = false; el('busy').textContent = left !== null && left <= 5 ? `${left} message${left === 1 ? '' : 's'} left on this link.` : ''; draw(); if (!el('chat').hidden) el('say').focus();
@@ -428,7 +470,9 @@
         if (t.matches('[data-send]')) send();
         if (t.matches('[data-getlink]')) ask();
         if (t.matches('[data-again]')) { messages = []; draw(); }
-        if (t.matches('[data-role]')) { role = offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; draw(); }
+        if (t.matches('[data-role]')) { role = t.dataset.role === 'typed' ? OWN : offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; el('who').innerHTML = ''; draw(); }
+        if (t.matches('[data-play]')) play();
+        if (t.matches('[data-otherrole]')) { own = null; ownNote = ''; messages = []; el('who').innerHTML = ''; draw(); }
         if (t.matches('[data-confirm]')) {
           const m = messages.find((x) => x.r?.front_door?.id === t.dataset.confirm);
           t.disabled = true; t.textContent = 'Calling the API…';
@@ -439,6 +483,7 @@
       });
       el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
       draw();
+      showAsked();
     });
     if (location.hash === '#myagent') mine.chip.click();
   });

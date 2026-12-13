@@ -53,6 +53,15 @@ export const TEAM_RIGHTS: Record<string, Rule[]> = {
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
   ],
   partner: [["GET", /^\/admin\/users\/me$/]],
+  // Buys the stock and watches the margin: it may look, not change. What it wants changed, it proposes.
+  purchasing: [
+    ["GET", /^\/admin\/users\/me$/],
+    ["GET", /^\/admin\/promotions(\/[^/]+)?$/],
+    ["GET", /^\/admin\/campaigns(\/[^/]+)?$/],
+    ["GET", /^\/admin\/price-lists(\/[^/]+)?$/],
+    ["GET", /^\/admin\/customer-groups(\/[^/]+)?$/],
+    ["GET", /^\/admin\/products(\/[^/]+)?$/],
+  ],
 }
 
 type Caller = { team?: string; brand?: string; sales_channel_id?: string }

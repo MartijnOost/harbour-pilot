@@ -21,6 +21,9 @@ ENVB="set -a && . /etc/harbour/backend.env && set +a"
 # The tester's member account needs a password the seed can use.
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env || echo "HARBOUR_PW_MEMBER=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/backend.env || grep "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+# The Purchasing team's account, added after the server was first set up: same way.
+grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/secrets.env || echo "HARBOUR_PW_PURCHASING=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
+grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/backend.env || grep "^HARBOUR_PW_PURCHASING=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
 
 step "installing dependencies"
 as "cd $ROOT/backend && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
@@ -62,11 +65,13 @@ HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
 HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
+HARBOUR_PW_PURCHASING=$HARBOUR_PW_PURCHASING
 HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
 TEAM_KEY_SHA256=$(cat "$ROOT/ontology/team-key.sha256" 2>/dev/null | tr -d '[:space:]')
 ENV
 chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
 touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
+touch "$ROOT/ati/visitor-roles.jsonl" && chown harbour:harbour "$ROOT/ati/visitor-roles.jsonl"
 systemctl restart harbour-ati
 step "ATI is up"
 

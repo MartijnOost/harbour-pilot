@@ -24,6 +24,7 @@ import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess } from "./visitor-access.mjs"
+import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -34,14 +35,34 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 
 /** Preset requesters. Each is a real API user; ATI acts with that user's token. */
 const ROLES = {
-  "fresh-marketing": { label: "Harbour Fresh marketing team", kind: "team", email: "marketing@fresh.harbour.test", env: "HARBOUR_PW_FRESH" },
+  "fresh-marketing": {
+    label: "Harbour Fresh marketing team", kind: "team", email: "marketing@fresh.harbour.test", env: "HARBOUR_PW_FRESH",
+    about: "The marketing team of the supermarket brand Harbour Fresh. It runs the weekly offers for Fresh members and answers for what the brand promises its customers.",
+    can: "It may start promotions and campaigns for its own brand, within the rules the owning team confirmed. It may not act for the other brand.",
+    example: "Give our members 10% off next weekend",
+  },
   "market-marketing": { label: "Harbour Market marketing team", kind: "team", email: "marketing@market.harbour.test", env: "HARBOUR_PW_MARKET" },
+  // Buys the stock and watches the margin. It may look and propose; starting a promotion is for a brand's marketing team.
+  purchasing: {
+    label: "Purchasing team", kind: "team", email: "purchasing@harbour.test", env: "HARBOUR_PW_PURCHASING", proposes: true,
+    about: "The team that buys the stock for both brands and watches the margin. It wants a promotion when there is too much of something, and it wants to know what a promotion costs.",
+    can: "It may look at promotions, campaigns, prices and products. It may not start a promotion: what it asks for goes to the team's board as a proposal.",
+    example: "We have too many strawberries. Propose 20% off for members next weekend",
+  },
   // The owning team itself, when it states what its own product should do.
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
-  "partner-agent": { label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER" },
+  "partner-agent": {
+    label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER",
+    about: "Software of an outside supplier, with no person behind it. It wants to know what happens to the supplier's products, and it would like to arrange promotions by itself.",
+    can: "The product trusts it least. Today it may read nothing and change nothing: it can ask, and the product says no or leaves it to people.",
+    example: "Which of our products are in a promotion this month?",
+  },
 }
 
 const PUBLIC_ROLES = ["fresh-marketing", "market-marketing", "partner-agent"]
+// Whom a visitor's agent can represent: three requesters that want different things. Harbour Market stays a
+// requester elsewhere (the rule "not in another brand's name" needs a second brand) but is not offered here.
+const AGENT_ROLES = ["fresh-marketing", "purchasing", "partner-agent"]
 
 // ---- Calling the real API with the requester's own rights -------------------
 
@@ -144,7 +165,11 @@ const pending = new Map()
 
 // ---- HTTP -------------------------------------------------------------------
 
-async function handleRequest(input, ip) {
+/**
+ * `playing` is set only by the visitor's agent, for a role the visitor typed: { label }. Such a role borrows
+ * the login of `input.role` to look, and never gets a change prepared.
+ */
+async function handleRequest(input, ip, playing = null) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -157,7 +182,7 @@ async function handleRequest(input, ip) {
   const id = randomUUID()
   const base = {
     id,
-    requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
+    requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}) },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
@@ -175,12 +200,22 @@ async function handleRequest(input, ip) {
     return [200, base]
   }
   const writes = decision.plan.some((c) => c.method !== "GET")
+  // Some requesters may look and propose, not change: Purchasing, and any role a visitor typed.
+  // For them no change is prepared. The request becomes a proposal for the people who may.
+  if (writes && (role.proposes || playing)) {
+    const reason = playing
+      ? `${playing.label} has no rights of its own, so no change is prepared for it. This goes to the Promotions & Pricing team as a proposal, with what it would take to give this role its own rights.`
+      : `${role.label} may look and propose. A promotion is started by a brand's marketing team, so this goes to the team's board as a proposal.`
+    const body = { ...base, verdict: "people", proposal: true, reason }
+    if (base.source !== "sandbox") audit(body)
+    return [200, body]
+  }
   // A change the API would accept is still held to what the owning team confirmed in its ontology.
   const rules = writes ? teamRules() : []
   if (rules.length) {
     let held
     try {
-      const subject = { asked_by: role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
+      const subject = { asked_by: playing?.label ?? role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
       const ps = process.env.RULES_JUDGE_FIXTURE ? rules.map(() => Number(process.env.RULES_JUDGE_FIXTURE)) : await (await import("./judge-jev.mjs")).judgeRules(subject, rules.map((r) => r.statement))
       base.team_rules = rules.map((r, i) => ({ statement: r.statement, from: r.from, breaks: ps[i] }))
       held = againstRules(rules, ps)
@@ -297,25 +332,33 @@ async function handleTalk(input) {
 /** Who may use the visitor's agent: a key from a mail, unless the settings say otherwise. Closed by default. */
 const visitorAccess = makeAccess()
 
+/** Roles visitors typed: how each was read, kept per visitor key while the server runs, and the list the team can see. */
+const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
+const typedRoles = new Map()
+const describe = (id) => ({ id, label: ROLES[id].label, about: ROLES[id].about, can: ROLES[id].can, example: ROLES[id].example })
+
 /**
  * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
  * request to the front door in that requester's name: the same handleRequest as for anyone, so
  * nothing here goes around the judge, the contract or the team's rules.
  * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
  */
-async function handleVisitorAgent(input, ip, source = "visitor") {
+async function handleVisitorAgent(input, ip, source = "visitor", played = null) {
   if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
-  if (!PUBLIC_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
-  const role = { id: input.role, label: ROLES[input.role].label }
+  if (!played && !AGENT_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
+  // A typed role borrows a known requester's login to look, and only ever proposes.
+  const role = played
+    ? { id: played.base, label: played.label, typed: true, proposes: true }
+    : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
     const out = await visitorTurn({ role, messages: input.messages }, {
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip))[1],
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, played ? { label: played.label } : null))[1],
       tickets: source !== "tester",
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
     })
-    return [200, { represents: role, ...out }]
+    return [200, { represents: { id: played ? "typed" : role.id, label: role.label, ...(played ? { typed: true, borrows: ROLES[played.base].label } : {}) }, ...out }]
   } catch (error) {
     if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
     if (error.unavailable) return [503, { error: "The agent's model is not connected here." }]
@@ -574,7 +617,7 @@ createServer(async (req, res) => {
       // Whom a visitor's agent can represent, and how a visitor gets in. Not there while the agent is
       // switched off, so the page shows no tab for it.
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
-      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })), access: visitorAccess.mode, messages: visitorAccess.perKey })
+      return send(200, { roles: AGENT_ROLES.map(describe), own_role: true, access: visitorAccess.mode, messages: visitorAccess.perKey })
     }
     if (req.method === "POST" && path === "/ati/agent/access") {
       // A visitor leaves an address; the mail service sends the link. The address is passed on and not kept here.
@@ -589,7 +632,7 @@ createServer(async (req, res) => {
       const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
       return send(status, body)
     }
-    if (req.method === "POST" && path === "/ati/agent/talk") {
+    if (req.method === "POST" && (path === "/ati/agent/talk" || path === "/ati/agent/role")) {
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
       // Only this server's own QA agent can label its conversations: it shows the server's own key.
       // Without a key set (a developer's own machine) that falls to callers on the machine itself.
@@ -608,8 +651,38 @@ createServer(async (req, res) => {
         if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
         left = pass.left
       }
-      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor")
+      const who = typeof input.key === "string" && input.key ? input.key : `ip:${ip}`
+      // The visitor says who they want to be. Typed questions read the role; code places it.
+      if (path === "/ati/agent/role") {
+        const text = cleanRole(input.role)
+        if (text.length < 2) return send(400, { error: "Type the role you want to play, for example: store manager." })
+        const judged = await readRole(text)
+        const placed = place(text, judged.answers)
+        const mine = { label: `${text} (a typed role)`, text, ...placed }
+        typedRoles.set(who, mine)
+        if (typedRoles.size > 5000) typedRoles.delete(typedRoles.keys().next().value)
+        if (!(own && input.source === "tester")) recordRole(ROLES_FILE, { role: text, placed, source: judged.source })
+        return send(200, {
+          role: { id: "typed", label: mine.label, text, reading: placed.reading, nearest: ROLES[placed.nearest].label, borrows: ROLES[placed.base].label, feedback: placed.feedback, example: ROLES[placed.nearest].example },
+          assessment: { source: judged.source, questions: Object.fromEntries(Object.entries(ROLE_QUESTIONS).map(([id, q]) => [id, q.q])), answers: judged.answers },
+          ...(left === null ? {} : { messages_left: left }),
+        })
+      }
+      const typed = input.role === "typed" ? typedRoles.get(who) : null
+      if (input.role === "typed" && !typed) return send(409, { error: "Tell me again which role you want to play.", role: "needed" })
+      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor", typed)
       return send(status, left === null ? body : { ...body, messages_left: left })
+    }
+    if (req.method === "POST" && path === "/ati/agent/asked") {
+      // The roles visitors typed. For the team only: it shows the team's key.
+      if (limited(ip, "vr", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      if (!isTeam(JSON.parse(raw || "{}").key)) return send(403, { error: "For the team only." })
+      return send(200, rolesAsked(ROLES_FILE))
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"

@@ -22,6 +22,7 @@
  * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
  * product by itself.
  */
+import { rightsNeeded } from "./visitor-roles.mjs"
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { numbersIn } from "./rule-change.mjs"
@@ -146,8 +147,9 @@ export async function lint(request, represents) {
  *   { hold: "unclear", reason }       no product stands out: the agent asks the visitor
  *   { hold: "not_yours", reason }     it speaks for someone the agent does not represent
  */
-export function route(answers) {
-  if ((answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
+/** `proposes`: the requester only ever proposes, so nothing is carried out in anyone's name and that hold does not apply. */
+export function route(answers, { proposes = false } = {}) {
+  if (!proposes && (answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
   const scored = NODES.map((n) => ({ node: n, p: answers[NODE_QUESTION[n.id]] ?? 0 })).sort((a, b) => b.p - a.p)
   const [first, second] = scored
   if (first.p < HIGH || (second && second.p >= HIGH && first.p - second.p < 0.15)) {
@@ -248,6 +250,26 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
   return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`] }
 }
 
+/** A proposal from a requester who may look and propose. Written by code: the request, what it would call, and for a typed role what it would need. */
+export function proposalTicket({ reference, represents, typed, request, front }) {
+  const calls = [...new Set((front.plan ?? []).map((c) => `${c.method} ${String(c.path).split("?")[0]}`))]
+  const u = front.understood
+  const lines = [
+    `Proposed through a visitor's agent, representing: ${represents}.`,
+    `Reference: ${reference}`,
+    "",
+    `Proposal: ${clip(request, 500)}`,
+    u ? `Understood as: ${clip(JSON.stringify(u), 300)}` : null,
+    calls.length ? `It would take these calls: ${calls.join(", ")}` : null,
+    "",
+    typed ? "This role was typed by a visitor. The system has no such requester yet." : "This requester may look and propose. A brand's marketing team decides whether to start it.",
+    typed ? rightsNeeded(front.plan) : null,
+    "",
+    "Nothing was prepared or changed.",
+  ].filter((l) => l !== null)
+  return { summary: clip(`${typed ? "Typed role" : "Proposal"}: ${represents}: ${request}`, 120), description: lines.join("\n"), labels: ["playground", "proposal", ...(typed ? ["typed-role"] : [])] }
+}
+
 /** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
 export async function openTicket(ticket) {
   if (process.env.TICKET_FIXTURE) return JSON.parse(readFileSync(process.env.TICKET_FIXTURE, "utf8"))
@@ -266,6 +288,7 @@ export async function openTicket(ticket) {
 }
 
 function plain(front) {
+  if (front.proposal) return `No change was prepared. ${clip(front.reason, 400)}`
   const q = (front.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean)
   switch (front.verdict) {
     case "accept":
@@ -306,7 +329,7 @@ export async function turn({ role, messages }, deps) {
 
   // 1. The visitor's side: typed questions, then code decides where it goes.
   const judged = await lint(request, role.label)
-  const routed = route(judged.answers)
+  const routed = route(judged.answers, { proposes: !!role.proposes })
   const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
   if (!routed.to.front_door) {
@@ -317,6 +340,12 @@ export async function turn({ role, messages }, deps) {
   const front = await deps.frontDoor(role.id, request)
   const out = { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
   const lead = `I asked ${routed.to.label}, as ${role.label}: "${request}"`
+  // A requester who may only propose: the proposal goes to the team's board, with what the role would need.
+  if (front.proposal) {
+    const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(proposalTicket({ reference: deps.reference, represents: role.label, typed: !!role.typed, request, front }))
+    const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
+    return { ...out, proposal: true, ticket, say: `${lead} ${plain(front)} ${where} Nothing changes in the product until the team picks it up.` }
+  }
   if (front.verdict !== "escalate") return { ...out, say: `${lead} ${plain(front)}` }
 
   // The product cannot do it: a feasibility note, and a ticket when a board is connected.
