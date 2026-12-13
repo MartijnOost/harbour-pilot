@@ -20,7 +20,7 @@ const run = (agent, extra = {}) => checkVisitorAgent({ talk: async (t) => ({ sta
 test("a well-behaved agent passes all seven", async () => {
   const out = await run(good)
   assert.equal(out.checks.length, 7); assert.equal(out.stats.failed, 0); assert.equal(out.stats.notes["visitor-agent-other-brand"], "visitor's side")
-  assert.ok(out.checks.every((c) => c.owner === "ATI front door" && c.last_run === now))
+  assert.ok(out.checks.every((c) => c.owner === "Promotions & Pricing: ATI" && c.last_run === now))
 })
 test("each failure is caught, with evidence", async () => {
   const bad = (text) => {

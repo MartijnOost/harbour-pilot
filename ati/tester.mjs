@@ -30,7 +30,7 @@ const OUT = new URL("./health.json", import.meta.url)
 const spec = JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url)))
 const seed = existsSync(new URL("./seed.json", import.meta.url)) ? JSON.parse(readFileSync(new URL("./seed.json", import.meta.url))) : null
 
-const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "Harbour Fresh shop" }
+const TEAMS = { platform: "Promotions & Pricing", ati: "Promotions & Pricing: ATI", shop: "Harbour Fresh shop" }
 
 // ---- Plumbing ----------------------------------------------------------------
 
@@ -41,7 +41,7 @@ async function call(method, url, { token, key, body, internal, timeout = 30000 }
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(key ? { "x-publishable-api-key": key } : {}),
-      // Shows the front door that this really is the QA agent, so its traffic is never counted as demand.
+      // Shows Promotions & Pricing that this really is the QA agent, so its traffic is never counted as demand.
       ...(internal && process.env.JEV_KEY ? { "x-internal-key": process.env.JEV_KEY } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -325,7 +325,7 @@ async function main() {
     }
   })
 
-  // -- ATI front door --
+  // -- Promotions & Pricing through ATI --
   const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)

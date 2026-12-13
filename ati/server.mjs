@@ -1,5 +1,5 @@
 /**
- * ATI front door for the Harbour Group Promotions & Pricing API.
+ * ATI for the Harbour Group Promotions & Pricing API.
  *
  * Sits next to the real API. A request comes in as plain language (a team) or
  * typed JSON (another agent). The judge answers typed questions, code decides,
@@ -166,10 +166,13 @@ const pending = new Map()
 // ---- HTTP -------------------------------------------------------------------
 
 /**
- * `playing` is set only by the visitor's agent, for a role the visitor typed: { label }. Such a role borrows
- * the login of `input.role` to look, and never gets a change prepared.
+ * The options are set only by the visitor's agent, never by a caller from outside.
+ *   playing     a role the visitor typed: { label }. It borrows the login of `input.role` to look, and never
+ *               gets a change prepared.
+ *   handedBy    the request was handed over by another team's agent: that team's name. It is then handled
+ *               as `input.role` would handle its own request, and waits longer for that team's person.
  */
-async function handleRequest(input, ip, playing = null) {
+async function handleRequest(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -182,7 +185,7 @@ async function handleRequest(input, ip, playing = null) {
   const id = randomUUID()
   const base = {
     id,
-    requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}) },
+    requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}), ...(handedBy ? { handed_by: handedBy } : {}) },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
@@ -205,8 +208,9 @@ async function handleRequest(input, ip, playing = null) {
   if (writes && (role.proposes || playing)) {
     const reason = playing
       ? `${playing.label} has no rights of its own, so no change is prepared for it. This goes to the Promotions & Pricing team as a proposal, with what it would take to give this role its own rights.`
-      : `${role.label} may look and propose. A promotion is started by a brand's marketing team, so this goes to the team's board as a proposal.`
-    const body = { ...base, verdict: "people", proposal: true, reason }
+      : `Offers to customers are ${ROLES[OFFERS_BELONG_TO].label}'s call. ${role.label} may look and propose, so I pass this to their agent.`
+    // A known team's proposal goes to the team whose call it is. A typed role has no team to speak for yet: that goes to the board.
+    const body = { ...base, verdict: "people", proposal: true, reason, ...(playing ? {} : { hand_to: OFFERS_BELONG_TO }) }
     if (base.source !== "sandbox") audit(body)
     return [200, body]
   }
@@ -230,7 +234,7 @@ async function handleRequest(input, ip, playing = null) {
     }
   }
   if (writes) {
-    pending.set(id, { decision, role: input.role, expires: Date.now() + 10 * 60e3 })
+    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3 })
     audit({ ...base, state: "awaiting confirmation" })
     return [200, { ...base, needs_confirmation: true }]
   }
@@ -260,7 +264,7 @@ const isTeam = (key) => !!TEAM_KEY_SHA256 && typeof key === "string" && createHa
 /**
  * An answer to one question. With the team's key it is recorded and confirmed at once; without it,
  * the visitor only sees what the answer would do (a sandbox: nothing is stored).
- * An answer that says the API should behave differently from today goes through the front door
+ * An answer that says the API should behave differently from today goes through Promotions & Pricing
  * as a request to change the product.
  */
 async function handleAnswer(input, ip) {
@@ -335,15 +339,28 @@ const visitorAccess = makeAccess()
 /** Roles visitors typed: how each was read, kept per visitor key while the server runs, and the list the team can see. */
 const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
 const typedRoles = new Map()
+
+/**
+ * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
+ * or declines. A visitor sees their own handovers, from both sides, by switching role.
+ */
+const OFFERS_BELONG_TO = "fresh-marketing"
+const HANDOVER_MINUTES = 120
+const handovers = new Map()
+function inbox(who) {
+  const mine = [...handovers.values()].filter((h) => h.who === who)
+  for (const h of mine) if (h.state === "waiting" && Date.now() - new Date(h.at).getTime() > HANDOVER_MINUTES * 60e3) h.state = "expired"
+  return mine.reverse().slice(0, 20).map(({ who: _, plan_id, ...shown }) => shown)
+}
 const describe = (id) => ({ id, label: ROLES[id].label, about: ROLES[id].about, can: ROLES[id].can, example: ROLES[id].example })
 
 /**
  * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
- * request to the front door in that requester's name: the same handleRequest as for anyone, so
+ * request to Promotions & Pricing in that requester's name: the same handleRequest as for anyone, so
  * nothing here goes around the judge, the contract or the team's rules.
  * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
  */
-async function handleVisitorAgent(input, ip, source = "visitor", played = null) {
+async function handleVisitorAgent(input, ip, source = "visitor", played = null, who = `ip:${ip}`) {
   if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
   if (!played && !AGENT_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
   // A typed role borrows a known requester's login to look, and only ever proposes.
@@ -353,7 +370,20 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null) 
   try {
     const out = await visitorTurn({ role, messages: input.messages }, {
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, played ? { label: played.label } : null))[1],
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { playing: played ? { label: played.label } : null }))[1],
+      // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
+      // inside its own rights and rules, and it waits in that team's inbox for a person there.
+      handOver: async ({ to, from, request }) => {
+        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, holdMinutes: HANDOVER_MINUTES })
+        const item = {
+          id: randomUUID().slice(0, 8), who, to, to_label: ROLES[to].label, from, request, at: new Date().toISOString(),
+          state: front.needs_confirmation ? "waiting" : "answered", verdict: front.verdict, plan_id: front.needs_confirmation ? front.id : null,
+          understood: front.understood ?? null, reason: front.reason ?? null, questions: front.questions ?? null,
+        }
+        if (source !== "tester") { handovers.set(item.id, item); if (handovers.size > 2000) handovers.delete(handovers.keys().next().value) }
+        const { who: _, plan_id, ...shown } = item
+        return shown
+      },
       tickets: source !== "tester",
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
@@ -415,7 +445,7 @@ const MCP_TOOLS = [
   {
     name: "list_requesters",
     title: "Who can ask",
-    description: "Lists the requesters this front door knows. Every request is carried out with that requester's own rights in the API, never more.",
+    description: "Lists the requesters Promotions & Pricing knows. Every request is carried out with that requester's own rights in the API, never more.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -445,8 +475,8 @@ async function handleMcp(message, ip) {
     return result({
       protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_VERSIONS[1],
       capabilities: { tools: {} },
-      serverInfo: { name: "harbour-ati", title: "Harbour ATI front door", version: "0.1.0" },
-      instructions: "The front door of the Promotions & Pricing team of Harbour Group, a pilot food retailer. Ask in plain language with `ask`. Changes wait for `confirm`. Everything asked here is logged.",
+      serverInfo: { name: "harbour-ati", title: "Harbour: Promotions & Pricing", version: "0.1.0" },
+      instructions: "Promotions & Pricing of Harbour Group, a pilot food retailer. Ask in plain language with `ask`. Changes wait for `confirm`. Everything asked here is logged.",
     })
   }
   if (method === "ping") return result({})
@@ -573,7 +603,7 @@ createServer(async (req, res) => {
       return view ? send(200, view) : send(400, { error: "Unknown team" })
     }
     if (path === "/ati/mcp") {
-      // The same front door for agents, over the Model Context Protocol (one JSON reply per call, no session).
+      // The same product for agents, over the Model Context Protocol (one JSON reply per call, no session).
       if (req.method !== "POST") { res.writeHead(405, { allow: "POST" }); return res.end() }
       if (origin && !ORIGINS.includes(origin)) return send(403, { error: "Origin not allowed" })
       let raw = ""
@@ -670,8 +700,42 @@ createServer(async (req, res) => {
       }
       const typed = input.role === "typed" ? typedRoles.get(who) : null
       if (input.role === "typed" && !typed) return send(409, { error: "Tell me again which role you want to play.", role: "needed" })
-      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor", typed)
+      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor", typed, who)
       return send(status, left === null ? body : { ...body, messages_left: left })
+    }
+    if (req.method === "POST" && (path === "/ati/agent/inbox" || path === "/ati/agent/inbox/decide")) {
+      // What this visitor's agents handed over, and what waits for them as the receiving team.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      if (limited(ip, "vi", 60, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      const deciding = path.endsWith("/decide")
+      if (!own) {
+        const pass = deciding ? await visitorAccess.use(input.key) : await visitorAccess.peek(input.key)
+        if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
+      }
+      const who = typeof input.key === "string" && input.key ? input.key : `ip:${ip}`
+      if (deciding) {
+        const item = handovers.get(String(input.id ?? ""))
+        if (!item || item.who !== who) return send(404, { error: "Nothing waits under this id." })
+        if (item.state !== "waiting") return send(409, { error: `This was already ${item.state}.` })
+        if (input.yes === true) {
+          // The receiving team's person says yes: the plan is carried out with that team's own rights.
+          const [status, done] = await handleExecute({ id: item.plan_id })
+          item.state = status === 200 && done.ok ? "confirmed" : status === 404 ? "expired" : "refused by the API"
+          item.outcome = done.summary ?? done.error ?? null
+        } else {
+          pending.delete(item.plan_id)
+          item.state = "declined"
+        }
+        item.decided_at = new Date().toISOString()
+      }
+      return send(200, { handovers: inbox(who) })
     }
     if (req.method === "POST" && path === "/ati/agent/asked") {
       // The roles visitors typed. For the team only: it shows the team's key.
@@ -709,4 +773,4 @@ createServer(async (req, res) => {
     console.error(error)
     send(500, { error: "ATI could not handle this request." })
   }
-}).listen(PORT, () => console.log(`ATI front door on :${PORT} → ${API}`))
+}).listen(PORT, () => console.log(`Promotions & Pricing (ATI) on :${PORT} → ${API}`))

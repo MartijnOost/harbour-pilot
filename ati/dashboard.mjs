@@ -7,7 +7,7 @@
  * in which the model wrote a figure itself is dropped.
  *
  * A team sees only what is its own: a brand team its own requests and its own shop, the owning team the
- * demand at its front door and the state of its product.
+ * demand for its product and the state of its product.
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -25,9 +25,9 @@ const CACHE = new URL("./dashboards.json", import.meta.url)
 const DAY = 864e5
 
 export const TEAMS = {
-  "promotions-pricing": { label: "Promotions & Pricing team", about: "Owns the promotions and pricing product and its API. Other teams and agents ask it for things through the front door (ATI). It wants to know what is asked of it, what its product does wrong, and what is waiting for its decision." },
-  "fresh-marketing": { label: "Harbour Fresh marketing team", brand: "fresh", about: "Runs the offers of the brand Harbour Fresh. It asks the Promotions & Pricing team for promotions through the front door. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
-  "market-marketing": { label: "Harbour Market marketing team", brand: "market", about: "Runs the offers of the brand Harbour Market. It asks the Promotions & Pricing team for promotions through the front door. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
+  "promotions-pricing": { label: "Promotions & Pricing team", about: "Owns the promotions and pricing product and its API. Other teams and agents ask it for things in plain language (ATI). It wants to know what is asked of it, what its product does wrong, and what is waiting for its decision." },
+  "fresh-marketing": { label: "Harbour Fresh marketing team", brand: "fresh", about: "Runs the offers of the brand Harbour Fresh. It asks Promotions & Pricing for promotions. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
+  "market-marketing": { label: "Harbour Market marketing team", brand: "market", about: "Runs the offers of the brand Harbour Market. It asks Promotions & Pricing for promotions. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
 }
 
 const VERDICTS = { accept: "Granted", questions: "Sent back with questions", people: "Sent to people", escalate: "Sent to the backlog", refused: "Refused" }
@@ -37,7 +37,7 @@ const days = (iso, now) => Math.max(0, Math.floor((now - new Date(iso)) / DAY))
 const count = (list, key) => list.reduce((all, x) => ({ ...all, [key(x)]: (all[key(x)] ?? 0) + 1 }), {})
 const asked = (r) => r.request?.text ?? (r.request?.agent ? `${r.request.agent.intent ?? "typed request"}${r.request.agent.statement ? `: ${r.request.agent.statement}` : ""}` : "")
 
-/** Requests at the front door in the last 7 days. The QA agent's own traffic and try-outs are never demand. */
+/** Requests to Promotions & Pricing in the last 7 days. The QA agent's own traffic and try-outs are never demand. */
 function requests(now) {
   if (!existsSync(AUDIT)) return []
   return readFileSync(AUDIT, "utf8").split("\n").filter(Boolean).map((line) => { try { return JSON.parse(line) } catch { return null } })
@@ -66,8 +66,8 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     const role = teamId
     const mine = all.filter((r) => r.requester?.id === role)
     const by = count(mine, (r) => r.verdict)
-    metric("my_requests", "Requests we sent, last 7 days", mine.length, "Everything this team asked at the front door, by people and by its own agent")
-    metric("my_granted", "Granted", by.accept ?? 0, "Requests the front door could carry out")
+    metric("my_requests", "Requests we sent, last 7 days", mine.length, "Everything this team asked of Promotions & Pricing, by people and by its own agent")
+    metric("my_granted", "Granted", by.accept ?? 0, "Requests Promotions & Pricing could carry out")
     metric("my_questions", "Came back with questions", by.questions ?? 0, "Requests that were incomplete or unclear")
     metric("my_waiting", "Waiting on the other team", (by.escalate ?? 0) + (by.people ?? 0), "Requests sent to the backlog of Promotions & Pricing or to people")
     metric("my_refused", "Refused", by.refused ?? 0, "Requests a fixed rule or a confirmed rule said no to")
@@ -90,7 +90,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     if (agent) lists.push({ id: "our_agent", label: `What our agent ${agent.name} did`, about: "The latest rounds of this team's client agent", items: clients().log.filter((e) => e.agent === agent.id).slice(0, 5).map((e) => ({ text: e.did, note: `${e.answer ?? e.why ?? ""}`.slice(0, 160) })) })
   } else {
     const by = count(all, (r) => r.verdict), from = count(all, (r) => r.source ?? "visitor"), who = count(all, (r) => r.requester?.label ?? "unknown")
-    metric("requests", "Requests at our front door, last 7 days", all.length, "Everything asked of this team through ATI, without the QA agent's own traffic")
+    metric("requests", "Requests to our product, last 7 days", all.length, "Everything asked of this team through ATI, without the QA agent's own traffic")
     metric("granted", "Granted at once", by.accept ?? 0, "Requests the API could carry out, with the requester's own rights")
     metric("granted_share", "Share granted at once", all.length ? Math.round(((by.accept ?? 0) / all.length) * 100) : 0, "How much of the demand needs nobody on the team", "%")
     metric("to_backlog", "Sent to our backlog", by.escalate ?? 0, "Requests the contract cannot express: questions for the team")
@@ -98,10 +98,10 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     metric("refused", "Refused", by.refused ?? 0, "Requests a fixed rule or a confirmed rule said no to")
     metric("synthetic", "Asked by client agents", from.agent ?? 0, "Synthetic demand from the pilot's own client agents, not from people")
     metric("from_people", "Asked by visitors", from.visitor ?? 0, "Requests typed by visitors of the pilot page")
-    bars("outcomes", "What happened to the requests", by, VERDICTS, "Requests at the front door by outcome, last 7 days")
+    bars("outcomes", "What happened to the requests", by, VERDICTS, "Requests to Promotions & Pricing by outcome, last 7 days")
     bars("sources", "Who asked", from, SOURCES, "Requests by where they came from. Client agents are synthetic demand")
     series.push({ id: "requesters", label: "Requests per requester", about: "Which team or agent asked how often", points: Object.entries(who).map(([label, value]) => ({ label, value })) })
-    perDay("per_day", "Requests per day", all, "Requests at the front door per day, last 7 days")
+    perDay("per_day", "Requests per day", all, "Requests to Promotions & Pricing per day, last 7 days")
     lists.push({ id: "backlog_questions", label: "Latest questions for our backlog", about: "Requests the contract could not express, newest first", items: all.filter((r) => r.verdict === "escalate").slice(-6).reverse().map((r) => ({ text: asked(r).slice(0, 140), note: `${r.requester?.label ?? ""} · ${r.at.slice(0, 10)}` })) })
 
     const health = json(HEALTH, null)
@@ -122,15 +122,15 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
       metric("contradictions", "Potential contradictions", (draft.tensions ?? []).length, "Places where contract, behaviour and code do not agree")
       lists.push({ id: "questions_list", label: "Questions waiting for our answer", about: "Open questions from the explorers", items: questions.filter((q) => !q.answered).slice(0, 8).map((q) => ({ text: q.question, note: q.why_it_matters ?? "" })) })
     }
-    metric("rules_in_force", "Rules we confirmed", teamRules().length, "Rules the front door, the QA agent and the developer agent hold to")
+    metric("rules_in_force", "Rules we confirmed", teamRules().length, "Rules Promotions & Pricing, the QA agent and the developer agent hold to")
     const dev = proposals()
     metric("fixes_waiting", "Proposed fixes waiting for review", (dev.proposals ?? []).length, "Pull requests drafted by the developer agent")
     metric("fixes_declined", "Findings the developer agent could not fix", Object.keys(dev.declined ?? {}).length, "Findings where a decision by the team is missing or the code cannot do it")
     const noticed = clients().log.filter((e) => now - new Date(e.at) < DAY && (e.noticed ?? []).length)
-    metric("noticed_by_clients", "Things client agents noticed, last 24 hours", noticed.reduce((n, e) => n + e.noticed.length, 0), "Where a shopper or a brand agent saw the shop or the front door do something unexpected")
+    metric("noticed_by_clients", "Things client agents noticed, last 24 hours", noticed.reduce((n, e) => n + e.noticed.length, 0), "Where a shopper or a brand agent saw the shop or Promotions & Pricing do something unexpected")
     lists.push({ id: "noticed_list", label: "What the client agents noticed", about: "Latest observations by the shopper and brand agents", items: noticed.slice(0, 6).flatMap((e) => e.noticed.map((text) => ({ text, note: `${AGENTS.find((a) => a.id === e.agent)?.name ?? e.agent} · ${e.at.slice(0, 16).replace("T", " ")}` }))).slice(0, 6) })
   }
-  return { team: teamId, label: team.label, made_from: "the front door's log, the QA agent's last run, the ontology, the developer agent's proposals, the client agents' log and the shop", metrics, series, lists }
+  return { team: teamId, label: team.label, made_from: "the log of requests, the QA agent's last run, the ontology, the developer agent's proposals, the client agents' log and the shop", metrics, series, lists }
 }
 
 const SYSTEM = `You are a dashboarding agent. You make a dashboard for one team from a catalogue of numbers, charts and lists that code worked out from real data. You decide what this team should look at now, and in which order. Lead with what needs a decision or an action from this team; leave out what is zero and says nothing.

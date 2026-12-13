@@ -63,7 +63,7 @@
       (a.statement && a.value !== 'wording' ? `<div>So the rule is: ${esc(a.statement)}</div>` : '') +
       (a.intent ? `<div>What it is for: ${esc(a.intent)}</div>` : '') +
       (a.matches_today === true ? '<div class="reading">The API already behaves this way. Confirmed as it is.</div>' : '') +
-      (gap ? `<div style="margin-top:6px"><b style="color:var(--bad)">The API does not do this today.</b> ${a.ati ? `Sent through the front door as a request to the Promotions &amp; Pricing team: <b>${esc(a.ati.verdict === 'escalate' ? 'to the backlog' : a.ati.verdict)}</b>. ${esc(a.ati.reason ?? '')}` : ''}${who === 'team' ? ' The tester now checks it every run and keeps a GitHub issue open until the API enforces it.' : ' In this sandbox nothing is filed.'}</div>` : '') +
+      (gap ? `<div style="margin-top:6px"><b style="color:var(--bad)">The API does not do this today.</b> ${a.ati ? `Sent to Promotions &amp; Pricing as a request: <b>${esc(a.ati.verdict === 'escalate' ? 'to the backlog' : a.ati.verdict)}</b>. ${esc(a.ati.reason ?? '')}` : ''}${who === 'team' ? ' The tester now checks it every run and keeps a GitHub issue open until the API enforces it.' : ' In this sandbox nothing is filed.'}</div>` : '') +
       '</div>';
   }
 
@@ -161,7 +161,7 @@
       [data, rules] = await Promise.all([fetch(ATI_URL + '/ati/ontology').then((r) => r.json()), fetch(ATI_URL + '/ati/rules').then((r) => (r.ok ? r.json() : null)).catch(() => null)]);
       paint();
     }
-    catch { section.innerHTML = '<p class="reading">Could not reach the front door.</p>'; }
+    catch { section.innerHTML = '<p class="reading">Could not reach Promotions &amp; Pricing.</p>'; }
   }
 
   async function answer(q, body, busy) {
@@ -284,7 +284,7 @@
         return `<div class="panel"><h2 class="who">${esc(a.name)}<small>${esc(a.represents)}</small></h2><p class="reading" style="margin:0 0 6px"><a href="${esc(a.charter_url)}" target="_blank" rel="noopener">Read ${esc(a.name)}'s charter</a></p>` +
           (mine.length ? mine.map((e) => `<div class="act"><time>${esc(clock(e.at))}</time>${esc(e.did)}${e.answer ? `<span>Answer: ${esc(e.answer)}</span>` : ''}${e.why ? `<span>Why: ${esc(e.why)}</span>` : ''}${e.error ? `<span>${esc(e.error)}</span>` : ''}${(e.noticed ?? []).map((n) => `<span class="saw">Noticed: ${esc(n)}</span>`).join('')}</div>`).join('') : '<p class="reading">Has not acted yet.</p>') + '</div>';
       }).join('') + '</div>';
-    } catch { panel.innerHTML = intro + '<p class="reading">Could not reach the front door.</p>'; }
+    } catch { panel.innerHTML = intro + '<p class="reading">Could not reach Promotions &amp; Pricing.</p>'; }
   });
 
   let dashTeam = null, dashTeams = null;
@@ -309,7 +309,7 @@
           <div class="hgrid">${v.charts.map((c) => `<div class="panel"><h3 style="font:700 .95rem/1.3 var(--sans);margin:0 0 8px">${esc(c.label)}</h3>${c.points.map((p) => `<div class="bar"><span>${esc(p.label)}</span><i style="width:${Math.round((p.value / max(c.points)) * 100)}%"></i><em>${esc(p.value)}</em></div>`).join('')}<p class="reading" style="margin:6px 0 0">${esc(c.about)}</p></div>`).join('')}
           ${v.lists.map((l) => `<div class="panel"><h3 style="font:700 .95rem/1.3 var(--sans);margin:0 0 8px">${esc(l.label)}</h3><ul>${l.items.map((i) => `<li>${esc(i.text)}${i.note ? `<small>${esc(i.note)}</small>` : ''}</li>`).join('')}</ul></div>`).join('')}</div>
           <p class="reading">Every number comes from ${esc(v.made_from)}. ${esc(v.numbers_in_catalogue)} numbers were available to choose from. Requests by the QA agent are never counted; requests by client agents are counted and labelled as synthetic.</p>`);
-      } catch { draw('<p class="reading">Could not reach the front door.</p>'); }
+      } catch { draw('<p class="reading">Could not reach Promotions &amp; Pricing.</p>'); }
     };
     if (!panel.dataset.wired) {
       panel.dataset.wired = '1';
@@ -322,7 +322,7 @@
     }
     if (!dashTeams) {
       try { dashTeams = (await (await fetch(ATI_URL + '/ati/dashboard/teams')).json()).teams; dashTeam = dashTeams[0]?.id ?? null; }
-      catch { panel.innerHTML = intro + '<p class="reading">Could not reach the front door.</p>'; return; }
+      catch { panel.innerHTML = intro + '<p class="reading">Could not reach Promotions &amp; Pricing.</p>'; return; }
     }
     load('');
   });
@@ -346,6 +346,9 @@
 .mine .who{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 12px;font-size:14px;max-width:68ch}
 .mine .who p{margin:0 0 6px}.mine .who .can{color:var(--mute)}
 .mine .who .ask{margin:8px 0}
+.mine .inbox{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px 12px;margin:0 0 12px;font-size:14px;max-width:68ch}
+.mine .inbox .h{border-top:1px solid var(--line);padding:8px 0 4px;margin-top:8px}.mine .inbox .h:first-of-type{border-top:0;margin-top:4px;padding-top:0}
+.mine .inbox .st{font:11px var(--mono);color:var(--mute)}
 .mine .gate{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:14px;max-width:40rem}
 .mine .gate p{margin:0 0 10px;font-size:14px}.mine .gate .hp{position:absolute;left:-9999px}` }));
     const VERDICT = { accept: 'can do this', questions: 'needs to know more', people: 'leaves it to people', refused: 'said no', escalate: 'cannot do this today' };
@@ -358,18 +361,22 @@
     // "Your own role": the visitor types who they want to be; the server reads it and says how.
     const OWN = { id: 'typed', label: 'Your own role' };
     let own = null, ownNote = '', asked = null;
+    // What this visitor's agents handed to another team, and what waits for the team they now play.
+    let handovers = [];
+    const offer_ = (u) => (u?.percentage != null ? `${u.percentage}% off for ${u.audience === 'Members' ? 'members' : 'everyone'}${u.period?.starts_at ? `, ${String(u.period.starts_at).slice(0, 10)} to ${String(u.period.ends_at).slice(0, 10)}` : ''}` : '');
 
     function detail(r) {
       if (!r.request) return '';
       const parts = [`<div class="side"><b>What I asked in your name</b><br>${esc(r.request)}</div>`];
       if (r.added) parts.push(`<div class="side"><b>Held by code</b><br>The request had ${esc([...(r.added.numbers ?? []), ...(r.added.brands ?? [])].join(', '))} in it, which you did not say. Nothing was sent.</div>`);
-      if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no AI front door yet)' : ''}.` : ''}</div>`);
+      if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no agent yet)' : ''}.` : ''}</div>`);
       const f = r.front_door;
       if (f) {
-        parts.push(`<div class="side"><b>Check on the product's side</b><br>The front door ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
+        parts.push(`<div class="side"><b>Promotions &amp; Pricing's own check</b><br>Promotions &amp; Pricing ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
       }
       const n = r.feasibility;
       if (n) parts.push(`<div class="note"><b>Feasibility note for the team</b><br>${esc(n.summary)}<br>Way: ${esc(n.way_means)}.${n.size ? ' Size: ' + esc(n.size) + '.' : ''}<br>${esc(n.why)}${n.touches?.length ? '<br>Confirmed rules it touches: ' + n.touches.map(esc).join(', ') : ''}${n.needs?.length ? '<br>Needs first: ' + n.needs.map(esc).join('; ') : ''}<br><span class="reading">${esc(n.note)}</span>${r.ticket ? `<br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}` : ''}</div>`);
+      if (r.handover) parts.push(`<div class="note"><b>Handed to ${esc(r.handover.to_label)}'s agent</b><br>${r.handover.state === 'waiting' ? `It prepared ${esc(offer_(r.handover.understood) || 'a plan')} and it waits in that team's inbox. Switch to ${esc(r.handover.to_label)} to confirm or decline it.` : `Its answer: ${esc(VERDICT[r.handover.verdict] ?? r.handover.verdict)}.${r.handover.reason ? ' ' + esc(r.handover.reason) : ''}`}</div>`);
       if (f?.proposal && r.ticket) parts.push(`<div class="note"><b>Proposal for the team</b><br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}</div>`);
       return `<details${f?.needs_confirmation || n || f?.proposal ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
     }
@@ -378,9 +385,9 @@
       if (panel.dataset.ready) return;
       panel.dataset.ready = '1';
       panel.classList.add('mine');
-      panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want from another team's product. It puts that to the product's front door in your name.</p><p>There are two checks, one on each side. On your side, typed questions decide which product the request is for and whether it is yours to ask. On the product's side, the same front door as for everyone holds it to the team's rules. The agent never carries out a change: a plan waits for you. When the product cannot do what you ask, the agent writes a feasibility note for the team. That note is an AI assessment of this system, not a quote.</p></div>
+      panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want. Your agent takes it to the product it is about, by name: today that is Promotions &amp; Pricing. Catalogue, Orders and Accounts have no agent yet.</p><p>There are two checks. On your side, typed questions decide which product the request is for and whether it is yours to ask. Then Promotions &amp; Pricing holds it to its team's rules, the same as for everyone. When something is another team's call, it goes to that team's agent and waits in that team's inbox for a person: switch role to see it from their side. No agent ever carries out a change by itself. When no product can do what you ask, your agent writes a feasibility note for the team: an AI assessment of this system, not a quote.</p></div>
 <div class="gate" data-gate hidden></div>
-<div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div data-room><div class="talk" data-talk></div>
+<div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div class="inbox" data-inbox hidden></div><div data-room><div class="talk" data-talk></div>
 <div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div data-asked></div></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
       const gate = () => {
@@ -422,6 +429,11 @@
           el('ownnote').textContent = ownNote;
         } else el('who').innerHTML = `<p><b>${esc(own.text)}</b> · closest to ${esc(own.nearest)} · looks with the rights of ${esc(own.borrows)}</p><p>${esc(own.feedback)}</p>${own.assessment ? `<details><summary>How the role was read</summary><div class="side"><span class="reading">(${esc(own.assessment.source)})</span><table>${Object.entries(own.assessment.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(own.assessment.answers[id])}</td></tr>`).join('')}</table></div></details>` : ''}<div class="row" style="margin-top:6px"><button class="btn" data-otherrole>Play another role</button></div>`;
         const speaker = picking ? own : role;
+        // The inbox of the team now played, and what this team handed to others.
+        const mine = handovers.filter((h) => h.to === role.id), sent = handovers.filter((h) => h.from === role.label);
+        el('inbox').hidden = !(mine.length || sent.length);
+        el('inbox').innerHTML = (mine.length ? `<b>Inbox of ${esc(role.label)}</b>` + mine.map((h) => `<div class="h"><span class="st">from ${esc(h.from)}'s agent · ${esc(h.state)}</span><br>"${esc(h.request)}"${offer_(h.understood) ? `<br>Your agent prepared: ${esc(offer_(h.understood))}.` : ''}${h.state === 'waiting' ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-yes="${esc(h.id)}">Confirm, and carry it out</button><button class="btn" data-no="${esc(h.id)}">Decline</button></div>` : h.outcome ? `<br>${esc(h.outcome)}` : ''}</div>`).join('') : '')
+          + (sent.length ? `<b>Handed to another team</b>` + sent.map((h) => `<div class="h"><span class="st">to ${esc(h.to_label)}'s agent · ${esc(h.state === 'answered' ? 'answered, nothing waits' : h.state)}</span><br>"${esc(h.request)}"${h.outcome ? `<br>${esc(h.outcome)}` : ''}</div>`).join('') : '');
         el('room').hidden = !speaker;
         if (!speaker) return;
         el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
@@ -429,6 +441,16 @@
           ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
           : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
+      };
+      const loadInbox = async () => {
+        if (byMail && !agentKey) return;
+        try { handovers = (await post('/ati/agent/inbox', agentKey ? { key: agentKey } : {})).handovers ?? []; draw(); } catch { /* the inbox is an extra; the conversation goes on without it */ }
+      };
+      const decide = async (id, yes, button) => {
+        button.disabled = true; button.textContent = yes ? 'Calling the API…' : 'Declining…';
+        try { handovers = (await post('/ati/agent/inbox/decide', { id, yes, ...(agentKey ? { key: agentKey } : {}) })).handovers ?? []; }
+        catch (e) { const h = handovers.find((x) => x.id === id); if (h) h.outcome = e.message; }
+        draw();
       };
       const play = async () => {
         const text = el('ownrole').value.trim();
@@ -456,6 +478,7 @@
           const r = await post('/ati/agent/talk', { role: role.id, messages: messages.slice(-12).map((m) => ({ who: m.who, text: m.text })), ...(agentKey ? { key: agentKey } : {}) });
           messages.push({ who: 'agent', text: r.say || '…', r });
           if (typeof r.messages_left === 'number') left = r.messages_left;
+          if (r.handover) { handovers = [r.handover, ...handovers.filter((h) => h.id !== r.handover.id)]; }
         } catch (e) {
           // The link is not good any more: forget it and ask for the address again. What was typed is not lost.
           if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; el('say').value = messages.pop()?.text ?? text; }
@@ -472,6 +495,8 @@
         if (t.matches('[data-again]')) { messages = []; draw(); }
         if (t.matches('[data-role]')) { role = t.dataset.role === 'typed' ? OWN : offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; el('who').innerHTML = ''; draw(); }
         if (t.matches('[data-play]')) play();
+        if (t.matches('[data-yes]')) decide(t.dataset.yes, true, t);
+        if (t.matches('[data-no]')) decide(t.dataset.no, false, t);
         if (t.matches('[data-otherrole]')) { own = null; ownNote = ''; messages = []; el('who').innerHTML = ''; draw(); }
         if (t.matches('[data-confirm]')) {
           const m = messages.find((x) => x.r?.front_door?.id === t.dataset.confirm);
@@ -483,6 +508,7 @@
       });
       el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
       draw();
+      loadInbox();
       showAsked();
     });
     if (location.hash === '#myagent') mine.chip.click();

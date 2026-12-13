@@ -112,3 +112,38 @@ test("the ticket for a typed role says what it would take; the one for Purchasin
   assert.ok(!/own rights/.test(team.description))
   assert.deepEqual(team.labels, ["playground", "proposal"])
 })
+
+// ---- One team's agent hands over to another team's agent ---------------------------
+import { handed } from "./visitor-agent.mjs"
+const handFront = { verdict: "people", proposal: true, hand_to: "fresh-marketing", reason: "Offers to customers are Harbour Fresh marketing team's call. Purchasing team may look and propose, so I pass this to their agent." }
+
+test("what is another team's call goes to that team's agent, not to the board", async () => {
+  await fixtures({ say: "I will ask.", request: "Give members 20% off next weekend." }, PROMO)
+  const got = []
+  const out = await turn({ role: { id: "purchasing", label: "Purchasing team", proposes: true }, messages: [{ who: "you", text: "Give members 20% off next weekend" }] }, {
+    frontDoor: async () => handFront, operations: [], reference: "ab12cd34",
+    handOver: async (h) => { got.push(h); return { id: "h1", to: h.to, to_label: "Harbour Fresh marketing team", from: h.from, request: h.request, state: "waiting", verdict: "accept", understood: { percentage: 20, audience: "Members" } } },
+  })
+  assert.deepEqual(got, [{ to: "fresh-marketing", from: "Purchasing team", request: "Give members 20% off next weekend." }])
+  assert.equal(out.handover.id, "h1"); assert.equal(out.ticket, undefined)
+  assert.match(out.say, /Promotions & Pricing answered: Offers to customers are Harbour Fresh marketing team's call\./)
+  assert.match(out.say, /Harbour Fresh marketing team's agent prepared it \(20% off for members\), inside its team's own rules\. It now waits in the inbox of Harbour Fresh marketing team/)
+  assert.ok(!/front door/i.test(out.say))
+})
+
+test("a typed role has no team to hand over for: its proposal still goes to the board", async () => {
+  await fixtures({ say: "I will ask.", request: "Give members 20% off next weekend." }, PROMO)
+  let handedOver = 0
+  const out = await turn({ role: { id: "purchasing", label: "store manager (a typed role)", typed: true, proposes: true }, messages: [{ who: "you", text: "Give members 20% off next weekend" }] }, {
+    frontDoor: async () => ({ ...proposalFront }), handOver: async () => { handedOver++ }, operations: [], reference: "ab12cd34", tickets: false,
+  })
+  assert.equal(handedOver, 0); assert.equal(out.handover, undefined); assert.ok(out.ticket)
+})
+
+test("what the receiving agent did, in plain words", () => {
+  const base = { to_label: "Harbour Fresh marketing team" }
+  assert.match(handed({ ...base, verdict: "questions", questions: ["How much discount, as a percentage?"] }), /agent needs to know more before it can prepare anything: How much discount/)
+  assert.match(handed({ ...base, verdict: "refused", reason: "Above 30%." }), /agent said no: Above 30%\./)
+  assert.match(handed({ ...base, verdict: "people", reason: "Not sure." }), /did not decide this by itself: Not sure\./)
+  assert.match(handed({ ...base, verdict: "escalate", reason: "No such call." }), /cannot do this with the product as it is today/)
+})

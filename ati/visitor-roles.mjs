@@ -89,7 +89,7 @@ export async function readRole(role) {
         method: "POST",
         headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
         body: JSON.stringify({
-          state: { role, setting: "A food retailer with two brands. Its Promotions & Pricing product has an AI front door that other teams and outside parties can ask things." },
+          state: { role, setting: "A food retailer with two brands. Other teams and outside parties can ask its Promotions & Pricing product things in plain language." },
           questions: Object.fromEntries(Object.entries(ROLE_QUESTIONS).map(([id, l]) => [id, { type: "noul", instructions: `About \`role\`, which a visitor typed as who they want to be: ${l.q}`, criteria: { true: l.true, false: l.false } }])),
         }),
         signal: AbortSignal.timeout(15000),

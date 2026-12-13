@@ -43,7 +43,10 @@ export function makeAccess({
   const mode = base ? "email" : open ? "open" : "closed"
 
   /** Is this key good for one more message? Resolves to { ok: true, left } or { ok: false, status, error, access }. */
-  async function use(key) {
+  const use = (key) => find(key, true)
+  /** Is this key good at all? The same check, without using up a message. */
+  const peek = (key) => find(key, false)
+  async function find(key, count) {
     if (mode === "open") return { ok: true, left: null }
     if (mode === "closed") return { ok: false, status: 503, error: MESSAGES.closed, access: "closed" }
     if (typeof key !== "string" || !KEY.test(key)) return { ok: false, status: 401, error: MESSAGES.needed, access: "needed" }
@@ -65,6 +68,7 @@ export function makeAccess({
       known.set(key, entry)
       if (known.size > 2000) for (const [k, v] of known) if (v.until <= now()) known.delete(k)
     }
+    if (!count) return { ok: true, left: Math.max(0, perKey - entry.used) }
     if (entry.used >= perKey) return { ok: false, status: 429, error: MESSAGES.used(perKey) }
     entry.used += 1
     return { ok: true, left: perKey - entry.used }
@@ -89,5 +93,5 @@ export function makeAccess({
     return [502, { error: MESSAGES.mail }]
   }
 
-  return { mode, perKey, use, request }
+  return { mode, perKey, use, peek, request }
 }

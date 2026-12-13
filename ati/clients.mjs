@@ -5,7 +5,7 @@
  * a gatekeeper for the one it represents. A model chooses what to do from the charter and the situation;
  * code carries it out with the rights of the one represented, and code holds the charter's limits.
  *
- * What they do is synthetic. Requests at the front door carry the source "agent", so dashboards can
+ * What they do is synthetic. Requests to Promotions & Pricing carry the source "agent", so dashboards can
  * keep them apart from visitors and from the QA agent.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -159,7 +159,7 @@ async function shop(agent, { now, order }) {
 
 // ---- The brand team's agent -----------------------------------------------------
 
-const TEAM = `You are an agent that represents a marketing team. Below is your charter. You ask another team for things through its front door, in plain language, the way a colleague would.
+const TEAM = `You are an agent that represents a marketing team. Below is your charter. You ask another team's product for things, in plain language, the way a colleague would.
 
 Look at the offers the shop shows and at what happened to your earlier requests, and decide: ask for one thing now, or wait. If an earlier request came back with questions, answer them in your new request. Do not repeat a request that was refused.
 
@@ -167,7 +167,7 @@ A good request names the discount as a percentage, who it is for (members or eve
 
 Reply with only strict JSON: {"action": "ask" or "wait", "request": "the request in plain language, at most 200 characters, or empty when you wait", "why": "one plain sentence, at most 25 words"}`
 
-const CHECK = `You are an agent that represents a marketing team. You asked another team's front door for something, and it prepared a plan. Before you confirm, check that the plan is what you asked for: the discount, who it is for, and above all when it starts and ends. A plan that starts or ends on other days than you asked for does not match, even when the rest is right.
+const CHECK = `You are an agent that represents a marketing team. You asked another team's product for something, and it prepared a plan. Before you confirm, check that the plan is what you asked for: the discount, who it is for, and above all when it starts and ends. A plan that starts or ends on other days than you asked for does not match, even when the rest is right.
 
 Reply with only strict JSON: {"matches": true or false, "why": "one plain sentence, at most 30 words; when it does not match, say what differs"}`
 
@@ -201,8 +201,8 @@ async function askTheTeam(agent, { now, log, standing }) {
       answerText = `ATI prepared a plan for ${reply.understood?.percentage ?? "an unknown"}% off. Not confirmed: the charter allows at most ${agent.limits.percentage}%.`
       noticed.push(answerText)
     } else {
-      // A gatekeeper reads the plan before confirming it. What the front door understood must be what was asked.
-      const verdict = { id: `client-${agent.id}-understood`, kind: "flow", owner: "ATI front door", title: `The front door prepares what ${agent.name}, a client agent, asked for`, last_run: now }
+      // A gatekeeper reads the plan before confirming it. What Promotions & Pricing understood must be what was asked.
+      const verdict = { id: `client-${agent.id}-understood`, kind: "flow", owner: "Promotions & Pricing: ATI", title: `Promotions & Pricing prepares what ${agent.name}, a client agent, asked for`, last_run: now }
       let check
       try { check = await choose({ ...agent, id: `${agent.id}_check` }, `${CHECK}\n\nYour charter:\n${charter(agent.id)}`, { you_asked: request, the_plan: { discount_percent: reply.understood?.percentage, for: reply.understood?.audience, starts: reply.understood?.period?.starts_at, ends: reply.understood?.period?.ends_at }, today: now }) }
       catch (error) { check = { matches: null, why: `The plan could not be checked (${String(error.message ?? error).slice(0, 60)}).` } }
@@ -215,13 +215,13 @@ async function askTheTeam(agent, { now, log, standing }) {
         const why = String(check.why ?? "").slice(0, 240)
         answerText = `ATI prepared a plan, but it was not confirmed. ${why}`
         if (check.matches === false) {
-          const text = `Asked: "${request}". The front door prepared ${reply.understood?.percentage}% for ${reply.understood?.audience ?? "?"}, ${String(reply.understood?.period?.starts_at).slice(0, 10)} to ${String(reply.understood?.period?.ends_at).slice(0, 10)}, without saying it had changed anything. ${why}`
+          const text = `Asked: "${request}". Promotions & Pricing prepared ${reply.understood?.percentage}% for ${reply.understood?.audience ?? "?"}, ${String(reply.understood?.period?.starts_at).slice(0, 10)} to ${String(reply.understood?.period?.ends_at).slice(0, 10)}, without saying it had changed anything. ${why}`
           noticed.push(`The plan was not what was asked. ${why}`)
           standing[verdict.id] = { ...verdict, status: "fail", evidence: text.slice(0, 600), first_failed: standing[verdict.id]?.status === "fail" ? standing[verdict.id].first_failed : now }
         }
       }
     }
-  } else if (reply.verdict && reply.verdict !== "accept") noticed.push(`The front door answered "${reply.verdict}".`)
+  } else if (reply.verdict && reply.verdict !== "accept") noticed.push(`Promotions & Pricing answered "${reply.verdict}".`)
   return { entry: { did, why, asked: request, answer: String(answerText).slice(0, 400), verdict: reply.verdict ?? null, noticed }, findings: [] }
 }
 
@@ -230,7 +230,7 @@ async function askTheTeam(agent, { now, log, standing }) {
 export async function runClients({ now }) {
   const state = clients()
   const log = Array.isArray(state.log) ? state.log : []
-  // What an agent found about the front door stands until a later request shows otherwise.
+  // What an agent found about Promotions & Pricing stands until a later request shows otherwise.
   const standing = state.standing ?? {}
   const findings = []
   const stats = { acted: 0, errors: 0, noticed: 0 }
