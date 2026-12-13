@@ -762,7 +762,8 @@ createServer(async (req, res) => {
       // (Where no key is set, as on a developer's machine, a call from the machine itself counts.)
       const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
       if (!write) {
-        if (!PUBLIC_ROLES.includes(input.role)) return send(400, { error: "Unknown requester" })
+        // Every preset requester can ask here, Purchasing included: it gets a proposal, never a plan.
+        if (!PUBLIC_ROLES.includes(input.role) && !AGENT_ROLES.includes(input.role)) return send(400, { error: "Unknown requester" })
         if (!(own && ["tester", "agent"].includes(input.source))) input.source = "visitor"
       }
       const [status, body] = write ? await handleExecute(input) : await handleRequest(input, ip)
