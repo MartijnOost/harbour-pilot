@@ -228,7 +228,7 @@
   }
   button.onclick = show;
   for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
-  if (!['#health', '#requests', '#agents', '#dashboard'].includes(location.hash)) show();
+  if (!['#health', '#requests', '#agents', '#dashboard', '#myagent'].includes(location.hash)) show();
 
   // ---- Two more tabs: the client agents, and the dashboarding agent ---------------------------------
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: `
@@ -322,6 +322,85 @@
       catch { panel.innerHTML = intro + '<p class="reading">Could not reach the front door.</p>'; return; }
     }
     load('');
+  });
+  // ---- Your own agent: a visitor picks whom it represents and talks to it ----------------------------
+  // Only there when the server offers it. Everything the agent did is shown under its answer.
+  fetch(ATI_URL + '/ati/agent').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((offer) => {
+    if (!offer?.roles?.length) return;
+    document.head.appendChild(Object.assign(document.createElement('style'), { textContent: `
+.tabs{flex-wrap:wrap}
+.mine .roles{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
+.mine .talk{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:12px;min-height:6rem}
+.mine .m{margin:8px 0;max-width:68ch;font-size:14px}.mine .m.you{margin-left:auto;text-align:right;color:var(--mute)}
+.mine .m i{font-style:normal;font:11px var(--mono);color:var(--mute);display:block}
+.mine details{margin-top:6px;font-size:13px;border-left:3px solid var(--line);padding-left:10px}
+.mine summary{cursor:pointer;color:var(--mute)}
+.mine .side{margin:8px 0}.mine .side b{font-weight:650}
+.mine .side table{border-collapse:collapse;margin-top:4px}.mine .side td{padding:1px 10px 1px 0;font-size:12px;vertical-align:top}.mine .side td:last-child{font-family:var(--mono);text-align:right}
+.mine .note{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:6px}
+.mine .ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.mine .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}` }));
+    const VERDICT = { accept: 'can do this', questions: 'needs to know more', people: 'leaves it to people', refused: 'said no', escalate: 'cannot do this today' };
+    const pct = (p) => (typeof p === 'number' ? Math.round(p * 100) + '%' : '–');
+    let role = offer.roles[0], messages = [], busy = false;
+
+    function detail(r) {
+      if (!r.request) return '';
+      const parts = [`<div class="side"><b>What I asked in your name</b><br>${esc(r.request)}</div>`];
+      if (r.added) parts.push(`<div class="side"><b>Held by code</b><br>The request had ${esc([...(r.added.numbers ?? []), ...(r.added.brands ?? [])].join(', '))} in it, which you did not say. Nothing was sent.</div>`);
+      if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no AI front door yet)' : ''}.` : ''}</div>`);
+      const f = r.front_door;
+      if (f) {
+        parts.push(`<div class="side"><b>Check on the product's side</b><br>The front door ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>Plan: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
+      }
+      const n = r.feasibility;
+      if (n) parts.push(`<div class="note"><b>Feasibility note for the team</b><br>${esc(n.summary)}<br>Way: ${esc(n.way_means)}.${n.size ? ' Size: ' + esc(n.size) + '.' : ''}<br>${esc(n.why)}${n.touches?.length ? '<br>Confirmed rules it touches: ' + n.touches.map(esc).join(', ') : ''}${n.needs?.length ? '<br>Needs first: ' + n.needs.map(esc).join('; ') : ''}<br><span class="reading">${esc(n.note)}</span>${r.ticket ? `<br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}` : ''}</div>`);
+      return `<details${f?.needs_confirmation || n ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
+    }
+
+    const mine = addTab('myagent', 'Your agent', (panel) => {
+      if (panel.dataset.ready) return;
+      panel.dataset.ready = '1';
+      panel.classList.add('mine');
+      panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want from another team's product. It puts that to the product's front door in your name.</p><p>There are two checks, one on each side. On your side, typed questions decide which product the request is for and whether it is yours to ask. On the product's side, the same front door as for everyone holds it to the team's rules. The agent never carries out a change: a plan waits for you. When the product cannot do what you ask, the agent writes a feasibility note for the team. That note is an AI assessment of this system, not a quote.</p></div>
+<div class="roles" data-roles></div><div class="talk" data-talk></div>
+<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p>`;
+      const el = (k) => panel.querySelector(`[data-${k}]`);
+      const draw = () => {
+        el('roles').innerHTML = offer.roles.map((x) => `<button class="chip" data-role="${esc(x.id)}" aria-pressed="${x.id === role.id}">${esc(x.label)}</button>`).join('');
+        el('talk').innerHTML = messages.length
+          ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(role.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
+          : `<p class="reading" style="margin:0">Your agent represents: ${esc(role.label)}. Nothing has been said yet.</p>`;
+        el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
+      };
+      const send = async () => {
+        const text = el('say').value.trim();
+        if (!text || busy) return;
+        busy = true; el('send').disabled = true; el('say').value = '';
+        messages.push({ who: 'you', text }); draw(); el('busy').textContent = 'Your agent is working…';
+        try {
+          const r = await post('/ati/agent/talk', { role: role.id, messages: messages.slice(-12).map((m) => ({ who: m.who, text: m.text })) });
+          messages.push({ who: 'agent', text: r.say || '…', r });
+        } catch (e) { messages.push({ who: 'agent', text: e.message }); }
+        busy = false; el('send').disabled = false; el('busy').textContent = ''; draw(); el('say').focus();
+      };
+      panel.addEventListener('click', async (event) => {
+        const t = event.target;
+        if (t.matches('[data-send]')) send();
+        if (t.matches('[data-again]')) { messages = []; draw(); }
+        if (t.matches('[data-role]')) { role = offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; draw(); }
+        if (t.matches('[data-confirm]')) {
+          const m = messages.find((x) => x.r?.front_door?.id === t.dataset.confirm);
+          t.disabled = true; t.textContent = 'Calling the API…';
+          try { const done = await post('/ati/execute', { id: t.dataset.confirm }); if (m) { m.done = done.summary || 'Done.'; m.r.front_door.needs_confirmation = false; } }
+          catch (e) { if (m) m.done = e.message; }
+          draw();
+        }
+      });
+      el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
+      draw();
+    });
+    if (location.hash === '#myagent') mine.chip.click();
   });
   if (location.hash === '#agents') agentsTab.chip.click();
   if (location.hash === '#dashboard') dashTab.chip.click();

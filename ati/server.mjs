@@ -566,6 +566,11 @@ createServer(async (req, res) => {
       const [status, body] = talk ? await handleTalk(input) : await handleAnswer(input, ip)
       return send(status, body)
     }
+    if (req.method === "GET" && path === "/ati/agent") {
+      // Whom a visitor's agent can represent. Not there while the agent is switched off, so the page shows no tab for it.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })) })
+    }
     if (req.method === "POST" && path === "/ati/agent/talk") {
       // Only this server's own QA agent can label its conversations: it shows the server's own key.
       const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
