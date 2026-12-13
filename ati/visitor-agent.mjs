@@ -250,7 +250,7 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
     "",
     note.note,
   ].filter((l) => l !== null)
-  return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`] }
+  return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`], product: "promotions-pricing" }
 }
 
 /** A proposal from a requester who may look and propose. Written by code: the request, what it would call, and for a typed role what it would need. */
@@ -270,7 +270,25 @@ export function proposalTicket({ reference, represents, typed, request, front })
     "",
     "Nothing was prepared or changed.",
   ].filter((l) => l !== null)
-  return { summary: clip(`${typed ? "Typed role" : "Proposal"}: ${represents}: ${request}`, 120), description: lines.join("\n"), labels: ["playground", "proposal", ...(typed ? ["typed-role"] : [])] }
+  return { summary: clip(`${typed ? "Typed role" : "Proposal"}: ${represents}: ${request}`, 120), description: lines.join("\n"), labels: ["playground", "proposal", ...(typed ? ["typed-role"] : [])], product: "promotions-pricing" }
+}
+
+/**
+ * A request that found no agent. One ticket per theme: the first request opens it in the product's own
+ * project, each later one is added to it and counted. What no product covers goes to the project for that.
+ */
+export function themeTicket({ kind, node = null, represents, request, reference }) {
+  const lines = [`Request: ${clip(request, 500)}`, `Asked through a visitor's agent, representing: ${represents}.`, `Reference: ${reference}`]
+  return kind === "no-agent"
+    ? { summary: `Asked for, but ${node.label} has no agent yet`, description: lines.join("\n"), labels: ["playground", "no-agent"], product: node.id, theme: "no-agent" }
+    : { summary: "Asked for, but no product covers it", description: lines.join("\n"), labels: ["playground", "no-product"], product: "none", theme: "no-product" }
+}
+
+/** Where a request that found no agent ended up, in plain words. */
+function noted(ticket, board) {
+  if (!ticket) return "I noted it, so the team sees it was asked for."
+  if (!ticket.created) return `I noted it for the team. It is not on a board (${ticket.why.replace(/\.$/, "")}).`
+  return ticket.times > 1 ? `It is added to ${ticket.key} on ${board}: asked ${ticket.times} times now.` : `It is on ${board} as ${ticket.key}.`
 }
 
 /** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
@@ -286,7 +304,7 @@ export async function openTicket(ticket) {
     })
     const json = await response.json().catch(() => ({}))
     if (!response.ok || !json.key) return { created: false, why: json.error === "limit" ? "Today's limit for tickets is reached." : json.error === "not connected" ? "No ticket board is connected here." : "The ticket board did not answer." }
-    return { created: true, key: clip(json.key, 20) }
+    return { created: true, key: clip(json.key, 20), times: Number.isInteger(json.times) ? json.times : 1 }
   } catch { return { created: false, why: "The ticket board did not answer." } }
 }
 
@@ -353,9 +371,12 @@ export async function turn({ role, messages, product = null }, deps) {
   const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
   // What finds no product is kept for the team: it is what people ask for that nothing answers yet.
   const keep = (kind, node = null) => deps.unplaced?.({ kind, request, as: role.label, product: node?.id ?? null, product_label: node?.label ?? null, scores: judged.answers })
+  // And it goes to the board: the product's own project, or the one for what no product covers.
+  const themed = async (kind, node = null) => deps.tickets === false ? null : openTicket(themeTicket({ kind, node, represents: role.label, request, reference: deps.reference }))
   if (product === "none") {
     keep("none")
-    return { ...base, routed: { hold: "none" }, say: "Then no product covers this today. I put it on the list of things people ask for that nothing answers yet. The team sees that list." }
+    const ticket = await themed("none")
+    return { ...base, routed: { hold: "none" }, ...(ticket ? { ticket } : {}), say: `Then no product covers this today. ${noted(ticket, "the board for requests no product covers")}` }
   }
   const routed = route(judged.answers, { proposes: !!role.proposes, chosen: product })
   if (routed.hold === "unclear") {
@@ -365,7 +386,8 @@ export async function turn({ role, messages, product = null }, deps) {
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
   if (!routed.to.front_door) {
     keep("no-agent", routed.to)
-    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team. I noted it, so the team sees it was asked for.` }
+    const ticket = await themed("no-agent", routed.to)
+    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, ...(ticket ? { ticket } : {}), say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. ${noted(ticket, `that team's board`)}` }
   }
 
   // 2. The product's side: the product itself, as for anyone.
