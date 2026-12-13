@@ -194,6 +194,16 @@ export function enforcePromotionLimits(
     .harbour_caller
   const method = body.application_method ?? {}
 
+  // A discount is a percentage. A fixed amount cannot be held to the percentage limit: five euro off
+  // is 50% of a basket of ten. So a promotion of any other kind is refused, whoever asks.
+  if (method.type && method.type !== "percentage") {
+    countCheck("percentage-only", "built_in")
+    return next(
+      refuse(
+        `A promotion gives a percentage. A ${method.type} discount could go past the limit of ${maxPercentage(LIMITS.max_percentage).value}%, so it is not allowed.`
+      )
+    )
+  }
   if (method.type === "percentage") {
     // The value comes from the rule the team confirmed, when there is one.
     const max = maxPercentage(LIMITS.max_percentage)
