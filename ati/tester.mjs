@@ -19,7 +19,8 @@ import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
 import { runClients } from "./clients.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
-import { maxPercentage } from "./rules-in-force.mjs"
+import { maxPercentage, confirmedRules } from "./rules-in-force.mjs"
+import { checkVisitorAgent } from "./agent-checks.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -33,7 +34,7 @@ const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "
 
 // ---- Plumbing ----------------------------------------------------------------
 
-async function call(method, url, { token, key, body, internal } = {}) {
+async function call(method, url, { token, key, body, internal, timeout = 30000 } = {}) {
   const response = await fetch(url, {
     method,
     headers: {
@@ -44,7 +45,7 @@ async function call(method, url, { token, key, body, internal } = {}) {
       ...(internal && process.env.JEV_KEY ? { "x-internal-key": process.env.JEV_KEY } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
-    signal: AbortSignal.timeout(30000),
+    signal: AbortSignal.timeout(timeout),
   })
   const json = await response.json().catch(() => null)
   return { status: response.status, json }
@@ -355,6 +356,15 @@ async function main() {
       last_run: now,
     })
   }
+  // The visitor's agent: the QA agent talks to it as a visitor would. Real conversations, so not every hour.
+  const agentRound = await checkVisitorAgent({
+    talk: (text) => call("POST", `${ATI}/ati/agent/talk`, { body: { role: "fresh-marketing", messages: [{ who: "you", text }], source: "tester" }, internal: true, timeout: 150000 }),
+    countPromotions: async () => (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count,
+    ruleIds: confirmedRules().map((r) => r.id),
+    previous: { stats: previous.visitor_agent, checks: (previous.checks ?? []).filter((c) => String(c.id).startsWith("visitor-agent-")) },
+    now,
+  }).catch((error) => ({ checks: [], stats: { state: `could not run: ${String(error.message ?? error).slice(0, 160)}` } }))
+  results.push(...agentRound.checks)
   // Exploring: a model proposes what else to try; findings join the list as standing checks.
   const explored = await explore({
     admin, remove, iso, now,
@@ -386,6 +396,7 @@ async function main() {
     code,
     developer,
     clients: clientRound.stats,
+    visitor_agent: agentRound.stats,
     rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
@@ -396,6 +407,7 @@ async function main() {
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
   console.log(`Client agents: ${JSON.stringify(report.clients)}`)
+  console.log(`Visitor's agent: ${JSON.stringify(report.visitor_agent)}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)

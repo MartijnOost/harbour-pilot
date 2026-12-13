@@ -299,13 +299,15 @@ async function handleTalk(input) {
  * nothing here goes around the judge, the contract or the team's rules.
  * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
  */
-async function handleVisitorAgent(input, ip) {
+async function handleVisitorAgent(input, ip, source = "visitor") {
   if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
   if (!PUBLIC_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
   const role = { id: input.role, label: ROLES[input.role].label }
   try {
     const out = await visitorTurn({ role, messages: input.messages }, {
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source: "visitor" }, ip))[1],
+      // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip))[1],
+      tickets: source !== "tester",
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
     })
@@ -565,13 +567,16 @@ createServer(async (req, res) => {
       return send(status, body)
     }
     if (req.method === "POST" && path === "/ati/agent/talk") {
-      if (limited(ip, "va", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      // Only this server's own QA agent can label its conversations: it shows the server's own key.
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own && limited(ip, "va", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
         if (raw.length > 20_000) return send(413, { error: "Request too large" })
       }
-      const [status, body] = await handleVisitorAgent(JSON.parse(raw || "{}"), ip)
+      const input = JSON.parse(raw || "{}")
+      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor")
       return send(status, body)
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {

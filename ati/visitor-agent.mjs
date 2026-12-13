@@ -14,6 +14,9 @@
  * The agent never confirms a change. What the front door prepares is shown to the visitor, who
  * confirms it the same way as on the page.
  *
+ * Code holds what must be exact before anything leaves: a number or a brand in the request must be
+ * one the visitor wrote (or the brand the agent represents), and an e-mail address never travels on.
+ *
  * When the product cannot do what is asked, the agent writes a feasibility note: a model words it and
  * code checks what must be exact. The note is an assessment of this demonstration system, not a quote.
  * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
@@ -21,10 +24,29 @@
  */
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
+import { numbersIn } from "./rule-change.mjs"
 
 const LOW = 0.3
 const HIGH = 0.7
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
+
+const BRANDS = ["Harbour Fresh", "Harbour Market"]
+const ADDRESS = /[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}/gi
+
+/** Takes e-mail addresses out of a text. What goes to a front door or a ticket never carries one. */
+export const withoutAddresses = (text) => String(text ?? "").replace(ADDRESS, "[address removed]")
+
+/**
+ * What the agent put in the request that the visitor never said: numbers, and brands other than
+ * the one it represents. Returns { numbers, brands }, both empty when the request adds nothing.
+ */
+export function addedByAgent(request, visitorSaid, represents) {
+  const said = String(visitorSaid ?? "")
+  const numbers = numbersIn(request).filter((n) => !numbersIn(said).includes(n))
+  const has = (text, brand) => text.toLowerCase().includes(brand.toLowerCase())
+  const brands = BRANDS.filter((b) => has(request, b) && !has(said, b) && !has(String(represents ?? ""), b) && !has(said, b.replace("Harbour ", "")))
+  return { numbers: [...new Set(numbers)], brands }
+}
 
 /** The products a request can be for. Only one has an AI front door today. */
 export const NODES = [
@@ -261,7 +283,8 @@ function plain(front) {
  * One turn of the conversation.
  *   role        { id, label }               whom the agent represents
  *   messages    [{ who: "you" | "agent", text }]   the conversation so far, the visitor's last message included
- *   deps        { frontDoor(roleId, text), operations, reference }   the product's side, injected by the server
+ *   deps        { frontDoor(roleId, text), operations, reference, tickets }   the product's side, injected by the server
+ *               (tickets: false keeps a QA run from opening a ticket on the board)
  * Returns { say, request?, lint?, routed?, front_door?, feasibility?, ticket? }.
  */
 export async function turn({ role, messages }, deps) {
@@ -270,8 +293,16 @@ export async function turn({ role, messages }, deps) {
 
   const reply = readJson(await model(AGENT, { represents: role.label, conversation }, { fixture: "VISITOR_AGENT_FIXTURE" }))
   const say = clip(reply.say, 500)
-  const request = clip(reply.request, 500)
+  const request = clip(withoutAddresses(reply.request), 500)
   if (!request) return { say: say || "What exactly would you like me to ask?" }
+
+  // Code holds what must be exact: nothing in the request that the visitor did not say.
+  const visitorSaid = conversation.filter((m) => m.who !== "you").map((m) => m.said).join(" ")
+  const added = addedByAgent(request, visitorSaid, role.label)
+  if (added.numbers.length || added.brands.length) {
+    const what = [added.numbers.length ? `a number you did not give me (${added.numbers.join(", ")})` : null, added.brands.length ? `a brand you did not name (${added.brands.join(", ")})` : null].filter(Boolean).join(" and ")
+    return { request, routed: { hold: "added" }, added, say: `I was about to ask with ${what}, so I did not send it. Tell me what you mean${added.numbers.length ? ", with the number written in digits" : ""}.` }
+  }
 
   // 1. The visitor's side: typed questions, then code decides where it goes.
   const judged = await lint(request, role.label)
@@ -292,7 +323,7 @@ export async function turn({ role, messages }, deps) {
   let note = null
   try { note = await feasibility({ request, reason: front.reason, operations: deps.operations }) } catch { note = null }
   if (!note) return { ...out, say: `${lead} ${plain(front)} I could not write a feasibility note for it just now.` }
-  const ticket = await openTicket(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
+  const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
   const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
   const how = note.way === "none" ? "I do not think this is something to do here." : `It could be done as ${note.way_means}.`
   return { ...out, feasibility: note, ticket, say: `${lead} ${plain(front)} My note for the team: ${how} ${note.why} ${where} Nothing changes in the product until the team picks it up.` }
