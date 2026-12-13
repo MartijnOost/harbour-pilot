@@ -24,6 +24,7 @@ import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess } from "./visitor-access.mjs"
+import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn } from "./visitor-agent.mjs"
 
@@ -339,6 +340,9 @@ const visitorAccess = makeAccess()
 /** Roles visitors typed: how each was read, kept per visitor key while the server runs, and the list the team can see. */
 const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
 const typedRoles = new Map()
+/** Requests that found no product: kept for the team, counted on the page. */
+const UNPLACED_FILE = new URL("./unplaced.jsonl", import.meta.url)
+const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "none"]
 
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
@@ -368,7 +372,8 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     ? { id: played.base, label: played.label, typed: true, proposes: true }
     : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
-    const out = await visitorTurn({ role, messages: input.messages }, {
+    const out = await visitorTurn({ role, messages: input.messages, product: PRODUCT_CHOICES.includes(input.product) ? input.product : null }, {
+      unplaced: source === "tester" ? null : (entry) => recordUnplaced(UNPLACED_FILE, entry),
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
       frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { playing: played ? { label: played.label } : null }))[1],
       // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
@@ -647,7 +652,7 @@ createServer(async (req, res) => {
       // Whom a visitor's agent can represent, and how a visitor gets in. Not there while the agent is
       // switched off, so the page shows no tab for it.
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
-      return send(200, { roles: AGENT_ROLES.map(describe), own_role: true, access: visitorAccess.mode, messages: visitorAccess.perKey })
+      return send(200, { roles: AGENT_ROLES.map(describe), own_role: true, unplaced: unplacedAsked(UNPLACED_FILE, 0).total, access: visitorAccess.mode, messages: visitorAccess.perKey })
     }
     if (req.method === "POST" && path === "/ati/agent/access") {
       // A visitor leaves an address; the mail service sends the link. The address is passed on and not kept here.
@@ -746,7 +751,7 @@ createServer(async (req, res) => {
         if (raw.length > 1000) return send(413, { error: "Request too large" })
       }
       if (!isTeam(JSON.parse(raw || "{}").key)) return send(403, { error: "For the team only." })
-      return send(200, rolesAsked(ROLES_FILE))
+      return send(200, { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE) })
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"

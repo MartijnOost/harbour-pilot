@@ -148,12 +148,15 @@ export async function lint(request, represents) {
  *   { hold: "not_yours", reason }     it speaks for someone the agent does not represent
  */
 /** `proposes`: the requester only ever proposes, so nothing is carried out in anyone's name and that hold does not apply. */
-export function route(answers, { proposes = false } = {}) {
+export function route(answers, { proposes = false, chosen = null } = {}) {
   if (!proposes && (answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
+  // The visitor picked the product themselves, after the typed questions could not tell.
+  const picked = chosen ? NODES.find((n) => n.id === chosen) : null
+  if (picked) return { to: picked, chosen: true, wants_new: (answers.new_capability ?? 0) >= HIGH, unsure_new: false }
   const scored = NODES.map((n) => ({ node: n, p: answers[NODE_QUESTION[n.id]] ?? 0 })).sort((a, b) => b.p - a.p)
   const [first, second] = scored
   if (first.p < HIGH || (second && second.p >= HIGH && first.p - second.p < 0.15)) {
-    return { hold: "unclear", reason: `I could not tell which product this is for. Is it about ${NODES.map((n) => n.label.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " or $1")}?` }
+    return { hold: "unclear", reason: "I could not tell which product this is for. Pick one below, or say that it is none of these." }
   }
   return { to: first.node, wants_new: (answers.new_capability ?? 0) >= HIGH, unsure_new: (answers.new_capability ?? 0) > LOW && (answers.new_capability ?? 0) < HIGH }
 }
@@ -323,11 +326,12 @@ function plain(front) {
  * One turn of the conversation.
  *   role        { id, label }               whom the agent represents
  *   messages    [{ who: "you" | "agent", text }]   the conversation so far, the visitor's last message included
- *   deps        { frontDoor(roleId, text), handOver({ to, from, request }), operations, reference, tickets }   the product's side, injected by the server
+ *   product     set when the visitor picked the product themselves: a product's id, or "none"
+ *   deps        { frontDoor(roleId, text), handOver({ to, from, request }), unplaced(entry), operations, reference, tickets }   the product's side, injected by the server
  *               (tickets: false keeps a QA run from opening a ticket on the board)
  * Returns { say, request?, lint?, routed?, front_door?, feasibility?, ticket? }.
  */
-export async function turn({ role, messages }, deps) {
+export async function turn({ role, messages, product = null }, deps) {
   const conversation = (Array.isArray(messages) ? messages : []).slice(-12).map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
   if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's product, and I will put it to them in your name." }
 
@@ -346,11 +350,22 @@ export async function turn({ role, messages }, deps) {
 
   // 1. The visitor's side: typed questions, then code decides where it goes.
   const judged = await lint(request, role.label)
-  const routed = route(judged.answers, { proposes: !!role.proposes })
   const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
+  // What finds no product is kept for the team: it is what people ask for that nothing answers yet.
+  const keep = (kind, node = null) => deps.unplaced?.({ kind, request, as: role.label, product: node?.id ?? null, product_label: node?.label ?? null, scores: judged.answers })
+  if (product === "none") {
+    keep("none")
+    return { ...base, routed: { hold: "none" }, say: "Then no product covers this today. I put it on the list of things people ask for that nothing answers yet. The team sees that list." }
+  }
+  const routed = route(judged.answers, { proposes: !!role.proposes, chosen: product })
+  if (routed.hold === "unclear") {
+    keep("unclear")
+    return { ...base, routed: { hold: "unclear" }, choices: [...NODES.map((n) => ({ id: n.id, label: n.label, agent: n.front_door })), { id: "none", label: "None of these" }], say: routed.reason }
+  }
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
   if (!routed.to.front_door) {
-    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team.` }
+    keep("no-agent", routed.to)
+    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team. I noted it, so the team sees it was asked for.` }
   }
 
   // 2. The product's side: the product itself, as for anyone.
