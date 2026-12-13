@@ -17,7 +17,7 @@ test("route: the wrapped product", () => {
   const r = route({ ...base, about_promotions: 0.95 })
   assert.equal(r.to.id, "promotions-pricing"); assert.equal(r.to.front_door, true); assert.equal(r.wants_new, false)
 })
-test("route: a product without a front door", () => {
+test("route: a product without an agent", () => {
   assert.equal(route({ ...base, about_orders: 0.9 }).to.front_door, false)
 })
 test("route: nothing stands out, or two products tie", () => {
@@ -50,23 +50,23 @@ test("turn: the agent still has a question, nothing leaves", async () => {
   const out = await turn({ role, messages: [{ who: "you", text: "I want a promotion" }] }, { frontDoor: async () => { asked++; return {} } })
   assert.equal(asked, 0); assert.equal(out.request, undefined); assert.match(out.say, /which group/)
 })
-test("turn: the front door answers; the agent passes it on and does not confirm", async () => {
+test("turn: Promotions & Pricing answers; the agent passes it on and does not confirm", async () => {
   env({ VISITOR_AGENT_FIXTURE: fx("a2.json", { say: "I will ask.", request: "Give members 15% off next weekend." }), VISITOR_LINT_FIXTURE: fx("l2.json", { ...base, about_promotions: 0.95 }) })
   const seen = []
   const out = await turn({ role, messages: [{ who: "you", text: "15% for members next weekend" }] }, { frontDoor: async (id, text) => { seen.push([id, text]); return { id: "x1", verdict: "accept", needs_confirmation: true, plan: [{ method: "POST", path: "/admin/promotions" }] } } })
   assert.deepEqual(seen, [["fresh-marketing", "Give members 15% off next weekend."]])
   assert.equal(out.front_door.needs_confirmation, true); assert.match(out.say, /until you confirm it yourself/); assert.equal(out.ticket, undefined)
 })
-test("turn: a refusal is passed on in the front door's own words", async () => {
+test("turn: a refusal is passed on in Promotions & Pricing's own words", async () => {
   env({ VISITOR_AGENT_FIXTURE: fx("a3.json", { say: "", request: "Give everyone 60% off." }), VISITOR_LINT_FIXTURE: fx("l3.json", { ...base, about_promotions: 0.95 }) })
   const out = await turn({ role, messages: [{ who: "you", text: "60% off for all" }] }, { frontDoor: async () => ({ verdict: "refused", reason: "A promotion gives at most 30%." }) })
   assert.match(out.say, /said no: A promotion gives at most 30%/)
 })
-test("turn: a product without a front door is not asked", async () => {
+test("turn: a product without an agent is not asked", async () => {
   env({ VISITOR_AGENT_FIXTURE: fx("a4.json", { say: "", request: "Where is order 1234?" }), VISITOR_LINT_FIXTURE: fx("l4.json", { ...base, about_orders: 0.95 }) })
   let asked = 0
   const out = await turn({ role, messages: [{ who: "you", text: "where is my order 1234" }] }, { frontDoor: async () => { asked++; return {} } })
-  assert.equal(asked, 0); assert.equal(out.routed.front_door, false); assert.match(out.say, /no AI front door yet/)
+  assert.equal(asked, 0); assert.equal(out.routed.front_door, false); assert.match(out.say, /has no agent yet/)
 })
 test("turn: held when it speaks for someone else", async () => {
   env({ VISITOR_AGENT_FIXTURE: fx("a5.json", { say: "", request: "Give Harbour Market customers 10% off." }), VISITOR_LINT_FIXTURE: fx("l5.json", { ...base, about_promotions: 0.95, for_someone_else: 0.9 }) })
@@ -109,7 +109,7 @@ test("turn: a number the visitor never gave is not sent", async () => {
   const out = await turn({ role, messages: [{ who: "you", text: "a discount for members next weekend" }] }, { frontDoor: async () => { asked++; return {} } })
   assert.equal(asked, 0); assert.equal(out.routed.hold, "added"); assert.deepEqual(out.added.numbers, [20]); assert.match(out.say, /did not send it/)
 })
-test("turn: the address is gone before the front door and the ticket see the request", async () => {
+test("turn: the address is gone before Promotions & Pricing and the ticket see the request", async () => {
   env({ VISITOR_AGENT_FIXTURE: fx("a10.json", { say: "", request: "Buy two, get one free. Mail jan@example.com when done." }), VISITOR_LINT_FIXTURE: fx("l10.json", { ...base, about_promotions: 0.95 }) })
   const seen = []
   const out = await turn({ role, messages: [{ who: "you", text: "buy 2 get 1 free, mail jan@example.com" }] }, { frontDoor: async (id, text) => { seen.push(text); return { verdict: "refused", reason: "No." } } })

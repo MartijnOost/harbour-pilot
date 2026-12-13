@@ -53,6 +53,7 @@ const TEAMS = [
   { env: "FRESH", email: "marketing@fresh.harbour.test", name: "Harbour Fresh marketing", team: "brand", brand: "fresh" },
   { env: "MARKET", email: "marketing@market.harbour.test", name: "Harbour Market marketing", team: "brand", brand: "market" },
   { env: "PARTNER", email: "agent@partner.harbour.test", name: "Partner agent", team: "partner", brand: null },
+  { env: "PURCHASING", email: "purchasing@harbour.test", name: "Purchasing", team: "purchasing", brand: null },
 ]
 
 export default async function seedHarbour({ container }: ExecArgs) {

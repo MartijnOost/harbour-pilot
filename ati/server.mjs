@@ -1,5 +1,5 @@
 /**
- * ATI front door for the Harbour Group Promotions & Pricing API.
+ * ATI for the Harbour Group Promotions & Pricing API.
  *
  * Sits next to the real API. A request comes in as plain language (a team) or
  * typed JSON (another agent). The judge answers typed questions, code decides,
@@ -24,6 +24,7 @@ import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess } from "./visitor-access.mjs"
+import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -34,14 +35,34 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 
 /** Preset requesters. Each is a real API user; ATI acts with that user's token. */
 const ROLES = {
-  "fresh-marketing": { label: "Harbour Fresh marketing team", kind: "team", email: "marketing@fresh.harbour.test", env: "HARBOUR_PW_FRESH" },
+  "fresh-marketing": {
+    label: "Harbour Fresh marketing team", kind: "team", email: "marketing@fresh.harbour.test", env: "HARBOUR_PW_FRESH",
+    about: "The marketing team of the supermarket brand Harbour Fresh. It runs the weekly offers for Fresh members and answers for what the brand promises its customers.",
+    can: "It may start promotions and campaigns for its own brand, within the rules the owning team confirmed. It may not act for the other brand.",
+    example: "Give our members 10% off next weekend",
+  },
   "market-marketing": { label: "Harbour Market marketing team", kind: "team", email: "marketing@market.harbour.test", env: "HARBOUR_PW_MARKET" },
+  // Buys the stock and watches the margin. It may look and propose; starting a promotion is for a brand's marketing team.
+  purchasing: {
+    label: "Purchasing team", kind: "team", email: "purchasing@harbour.test", env: "HARBOUR_PW_PURCHASING", proposes: true,
+    about: "The team that buys the stock for both brands and watches the margin. It wants a promotion when there is too much of something, and it wants to know what a promotion costs.",
+    can: "It may look at promotions, campaigns, prices and products. It may not start a promotion: what it asks for goes to the team's board as a proposal.",
+    example: "We have too many strawberries. Propose 20% off for members next weekend",
+  },
   // The owning team itself, when it states what its own product should do.
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
-  "partner-agent": { label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER" },
+  "partner-agent": {
+    label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER",
+    about: "Software of an outside supplier, with no person behind it. It wants to know what happens to the supplier's products, and it would like to arrange promotions by itself.",
+    can: "The product trusts it least. Today it may read nothing and change nothing: it can ask, and the product says no or leaves it to people.",
+    example: "Which of our products are in a promotion this month?",
+  },
 }
 
 const PUBLIC_ROLES = ["fresh-marketing", "market-marketing", "partner-agent"]
+// Whom a visitor's agent can represent: three requesters that want different things. Harbour Market stays a
+// requester elsewhere (the rule "not in another brand's name" needs a second brand) but is not offered here.
+const AGENT_ROLES = ["fresh-marketing", "purchasing", "partner-agent"]
 
 // ---- Calling the real API with the requester's own rights -------------------
 
@@ -144,7 +165,14 @@ const pending = new Map()
 
 // ---- HTTP -------------------------------------------------------------------
 
-async function handleRequest(input, ip) {
+/**
+ * The options are set only by the visitor's agent, never by a caller from outside.
+ *   playing     a role the visitor typed: { label }. It borrows the login of `input.role` to look, and never
+ *               gets a change prepared.
+ *   handedBy    the request was handed over by another team's agent: that team's name. It is then handled
+ *               as `input.role` would handle its own request, and waits longer for that team's person.
+ */
+async function handleRequest(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -157,7 +185,7 @@ async function handleRequest(input, ip) {
   const id = randomUUID()
   const base = {
     id,
-    requester: { id: input.role, label: role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null },
+    requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}), ...(handedBy ? { handed_by: handedBy } : {}) },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
@@ -175,12 +203,23 @@ async function handleRequest(input, ip) {
     return [200, base]
   }
   const writes = decision.plan.some((c) => c.method !== "GET")
+  // Some requesters may look and propose, not change: Purchasing, and any role a visitor typed.
+  // For them no change is prepared. The request becomes a proposal for the people who may.
+  if (writes && (role.proposes || playing)) {
+    const reason = playing
+      ? `${playing.label} has no rights of its own, so no change is prepared for it. This goes to the Promotions & Pricing team as a proposal, with what it would take to give this role its own rights.`
+      : `Offers to customers are ${ROLES[OFFERS_BELONG_TO].label}'s call. ${role.label} may look and propose, so I pass this to their agent.`
+    // A known team's proposal goes to the team whose call it is. A typed role has no team to speak for yet: that goes to the board.
+    const body = { ...base, verdict: "people", proposal: true, reason, ...(playing ? {} : { hand_to: OFFERS_BELONG_TO }) }
+    if (base.source !== "sandbox") audit(body)
+    return [200, body]
+  }
   // A change the API would accept is still held to what the owning team confirmed in its ontology.
   const rules = writes ? teamRules() : []
   if (rules.length) {
     let held
     try {
-      const subject = { asked_by: role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
+      const subject = { asked_by: playing?.label ?? role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
       const ps = process.env.RULES_JUDGE_FIXTURE ? rules.map(() => Number(process.env.RULES_JUDGE_FIXTURE)) : await (await import("./judge-jev.mjs")).judgeRules(subject, rules.map((r) => r.statement))
       base.team_rules = rules.map((r, i) => ({ statement: r.statement, from: r.from, breaks: ps[i] }))
       held = againstRules(rules, ps)
@@ -195,7 +234,7 @@ async function handleRequest(input, ip) {
     }
   }
   if (writes) {
-    pending.set(id, { decision, role: input.role, expires: Date.now() + 10 * 60e3 })
+    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3 })
     audit({ ...base, state: "awaiting confirmation" })
     return [200, { ...base, needs_confirmation: true }]
   }
@@ -225,7 +264,7 @@ const isTeam = (key) => !!TEAM_KEY_SHA256 && typeof key === "string" && createHa
 /**
  * An answer to one question. With the team's key it is recorded and confirmed at once; without it,
  * the visitor only sees what the answer would do (a sandbox: nothing is stored).
- * An answer that says the API should behave differently from today goes through the front door
+ * An answer that says the API should behave differently from today goes through Promotions & Pricing
  * as a request to change the product.
  */
 async function handleAnswer(input, ip) {
@@ -297,25 +336,59 @@ async function handleTalk(input) {
 /** Who may use the visitor's agent: a key from a mail, unless the settings say otherwise. Closed by default. */
 const visitorAccess = makeAccess()
 
+/** Roles visitors typed: how each was read, kept per visitor key while the server runs, and the list the team can see. */
+const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
+const typedRoles = new Map()
+
+/**
+ * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
+ * or declines. A visitor sees their own handovers, from both sides, by switching role.
+ */
+const OFFERS_BELONG_TO = "fresh-marketing"
+const HANDOVER_MINUTES = 120
+const handovers = new Map()
+function inbox(who) {
+  const mine = [...handovers.values()].filter((h) => h.who === who)
+  for (const h of mine) if (h.state === "waiting" && Date.now() - new Date(h.at).getTime() > HANDOVER_MINUTES * 60e3) h.state = "expired"
+  return mine.reverse().slice(0, 20).map(({ who: _, plan_id, ...shown }) => shown)
+}
+const describe = (id) => ({ id, label: ROLES[id].label, about: ROLES[id].about, can: ROLES[id].can, example: ROLES[id].example })
+
 /**
  * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
- * request to the front door in that requester's name: the same handleRequest as for anyone, so
+ * request to Promotions & Pricing in that requester's name: the same handleRequest as for anyone, so
  * nothing here goes around the judge, the contract or the team's rules.
  * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
  */
-async function handleVisitorAgent(input, ip, source = "visitor") {
+async function handleVisitorAgent(input, ip, source = "visitor", played = null, who = `ip:${ip}`) {
   if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
-  if (!PUBLIC_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
-  const role = { id: input.role, label: ROLES[input.role].label }
+  if (!played && !AGENT_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
+  // A typed role borrows a known requester's login to look, and only ever proposes.
+  const role = played
+    ? { id: played.base, label: played.label, typed: true, proposes: true }
+    : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
     const out = await visitorTurn({ role, messages: input.messages }, {
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip))[1],
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { playing: played ? { label: played.label } : null }))[1],
+      // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
+      // inside its own rights and rules, and it waits in that team's inbox for a person there.
+      handOver: async ({ to, from, request }) => {
+        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, holdMinutes: HANDOVER_MINUTES })
+        const item = {
+          id: randomUUID().slice(0, 8), who, to, to_label: ROLES[to].label, from, request, at: new Date().toISOString(),
+          state: front.needs_confirmation ? "waiting" : "answered", verdict: front.verdict, plan_id: front.needs_confirmation ? front.id : null,
+          understood: front.understood ?? null, reason: front.reason ?? null, questions: front.questions ?? null,
+        }
+        if (source !== "tester") { handovers.set(item.id, item); if (handovers.size > 2000) handovers.delete(handovers.keys().next().value) }
+        const { who: _, plan_id, ...shown } = item
+        return shown
+      },
       tickets: source !== "tester",
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
     })
-    return [200, { represents: role, ...out }]
+    return [200, { represents: { id: played ? "typed" : role.id, label: role.label, ...(played ? { typed: true, borrows: ROLES[played.base].label } : {}) }, ...out }]
   } catch (error) {
     if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
     if (error.unavailable) return [503, { error: "The agent's model is not connected here." }]
@@ -372,7 +445,7 @@ const MCP_TOOLS = [
   {
     name: "list_requesters",
     title: "Who can ask",
-    description: "Lists the requesters this front door knows. Every request is carried out with that requester's own rights in the API, never more.",
+    description: "Lists the requesters Promotions & Pricing knows. Every request is carried out with that requester's own rights in the API, never more.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
   },
@@ -402,8 +475,8 @@ async function handleMcp(message, ip) {
     return result({
       protocolVersion: MCP_VERSIONS.includes(params?.protocolVersion) ? params.protocolVersion : MCP_VERSIONS[1],
       capabilities: { tools: {} },
-      serverInfo: { name: "harbour-ati", title: "Harbour ATI front door", version: "0.1.0" },
-      instructions: "The front door of the Promotions & Pricing team of Harbour Group, a pilot food retailer. Ask in plain language with `ask`. Changes wait for `confirm`. Everything asked here is logged.",
+      serverInfo: { name: "harbour-ati", title: "Harbour: Promotions & Pricing", version: "0.1.0" },
+      instructions: "Promotions & Pricing of Harbour Group, a pilot food retailer. Ask in plain language with `ask`. Changes wait for `confirm`. Everything asked here is logged.",
     })
   }
   if (method === "ping") return result({})
@@ -530,7 +603,7 @@ createServer(async (req, res) => {
       return view ? send(200, view) : send(400, { error: "Unknown team" })
     }
     if (path === "/ati/mcp") {
-      // The same front door for agents, over the Model Context Protocol (one JSON reply per call, no session).
+      // The same product for agents, over the Model Context Protocol (one JSON reply per call, no session).
       if (req.method !== "POST") { res.writeHead(405, { allow: "POST" }); return res.end() }
       if (origin && !ORIGINS.includes(origin)) return send(403, { error: "Origin not allowed" })
       let raw = ""
@@ -574,7 +647,7 @@ createServer(async (req, res) => {
       // Whom a visitor's agent can represent, and how a visitor gets in. Not there while the agent is
       // switched off, so the page shows no tab for it.
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
-      return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label })), access: visitorAccess.mode, messages: visitorAccess.perKey })
+      return send(200, { roles: AGENT_ROLES.map(describe), own_role: true, access: visitorAccess.mode, messages: visitorAccess.perKey })
     }
     if (req.method === "POST" && path === "/ati/agent/access") {
       // A visitor leaves an address; the mail service sends the link. The address is passed on and not kept here.
@@ -589,7 +662,7 @@ createServer(async (req, res) => {
       const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
       return send(status, body)
     }
-    if (req.method === "POST" && path === "/ati/agent/talk") {
+    if (req.method === "POST" && (path === "/ati/agent/talk" || path === "/ati/agent/role")) {
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
       // Only this server's own QA agent can label its conversations: it shows the server's own key.
       // Without a key set (a developer's own machine) that falls to callers on the machine itself.
@@ -608,8 +681,72 @@ createServer(async (req, res) => {
         if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
         left = pass.left
       }
-      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor")
+      const who = typeof input.key === "string" && input.key ? input.key : `ip:${ip}`
+      // The visitor says who they want to be. Typed questions read the role; code places it.
+      if (path === "/ati/agent/role") {
+        const text = cleanRole(input.role)
+        if (text.length < 2) return send(400, { error: "Type the role you want to play, for example: store manager." })
+        const judged = await readRole(text)
+        const placed = place(text, judged.answers)
+        const mine = { label: `${text} (a typed role)`, text, ...placed }
+        typedRoles.set(who, mine)
+        if (typedRoles.size > 5000) typedRoles.delete(typedRoles.keys().next().value)
+        if (!(own && input.source === "tester")) recordRole(ROLES_FILE, { role: text, placed, source: judged.source })
+        return send(200, {
+          role: { id: "typed", label: mine.label, text, reading: placed.reading, nearest: ROLES[placed.nearest].label, borrows: ROLES[placed.base].label, feedback: placed.feedback, example: ROLES[placed.nearest].example },
+          assessment: { source: judged.source, questions: Object.fromEntries(Object.entries(ROLE_QUESTIONS).map(([id, q]) => [id, q.q])), answers: judged.answers },
+          ...(left === null ? {} : { messages_left: left }),
+        })
+      }
+      const typed = input.role === "typed" ? typedRoles.get(who) : null
+      if (input.role === "typed" && !typed) return send(409, { error: "Tell me again which role you want to play.", role: "needed" })
+      const [status, body] = await handleVisitorAgent(input, ip, own && input.source === "tester" ? "tester" : "visitor", typed, who)
       return send(status, left === null ? body : { ...body, messages_left: left })
+    }
+    if (req.method === "POST" && (path === "/ati/agent/inbox" || path === "/ati/agent/inbox/decide")) {
+      // What this visitor's agents handed over, and what waits for them as the receiving team.
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      if (limited(ip, "vi", 60, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      const deciding = path.endsWith("/decide")
+      if (!own) {
+        const pass = deciding ? await visitorAccess.use(input.key) : await visitorAccess.peek(input.key)
+        if (!pass.ok) return send(pass.status, { error: pass.error, ...(pass.access ? { access: pass.access } : {}) })
+      }
+      const who = typeof input.key === "string" && input.key ? input.key : `ip:${ip}`
+      if (deciding) {
+        const item = handovers.get(String(input.id ?? ""))
+        if (!item || item.who !== who) return send(404, { error: "Nothing waits under this id." })
+        if (item.state !== "waiting") return send(409, { error: `This was already ${item.state}.` })
+        if (input.yes === true) {
+          // The receiving team's person says yes: the plan is carried out with that team's own rights.
+          const [status, done] = await handleExecute({ id: item.plan_id })
+          item.state = status === 200 && done.ok ? "confirmed" : status === 404 ? "expired" : "refused by the API"
+          item.outcome = done.summary ?? done.error ?? null
+        } else {
+          pending.delete(item.plan_id)
+          item.state = "declined"
+        }
+        item.decided_at = new Date().toISOString()
+      }
+      return send(200, { handovers: inbox(who) })
+    }
+    if (req.method === "POST" && path === "/ati/agent/asked") {
+      // The roles visitors typed. For the team only: it shows the team's key.
+      if (limited(ip, "vr", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      if (!isTeam(JSON.parse(raw || "{}").key)) return send(403, { error: "For the team only." })
+      return send(200, rolesAsked(ROLES_FILE))
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"
@@ -636,4 +773,4 @@ createServer(async (req, res) => {
     console.error(error)
     send(500, { error: "ATI could not handle this request." })
   }
-}).listen(PORT, () => console.log(`ATI front door on :${PORT} → ${API}`))
+}).listen(PORT, () => console.log(`Promotions & Pricing (ATI) on :${PORT} → ${API}`))

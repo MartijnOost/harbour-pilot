@@ -30,7 +30,7 @@ const OUT = new URL("./health.json", import.meta.url)
 const spec = JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url)))
 const seed = existsSync(new URL("./seed.json", import.meta.url)) ? JSON.parse(readFileSync(new URL("./seed.json", import.meta.url))) : null
 
-const TEAMS = { platform: "Promotions & Pricing", ati: "ATI front door", shop: "Harbour Fresh shop" }
+const TEAMS = { platform: "Promotions & Pricing", ati: "Promotions & Pricing: ATI", shop: "Harbour Fresh shop" }
 
 // ---- Plumbing ----------------------------------------------------------------
 
@@ -41,7 +41,7 @@ async function call(method, url, { token, key, body, internal, timeout = 30000 }
       "content-type": "application/json",
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...(key ? { "x-publishable-api-key": key } : {}),
-      // Shows the front door that this really is the QA agent, so its traffic is never counted as demand.
+      // Shows Promotions & Pricing that this really is the QA agent, so its traffic is never counted as demand.
       ...(internal && process.env.JEV_KEY ? { "x-internal-key": process.env.JEV_KEY } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -128,6 +128,8 @@ async function main() {
   const fresh = await login("user", "marketing@fresh.harbour.test", env("HARBOUR_PW_FRESH"))
   const market = await login("user", "marketing@market.harbour.test", env("HARBOUR_PW_MARKET"))
   const partner = await login("user", "agent@partner.harbour.test", env("HARBOUR_PW_PARTNER"))
+  // Added later than the others: when its account is not there yet, its checks say so and the rest still run.
+  const purchasing = await login("user", "purchasing@harbour.test", env("HARBOUR_PW_PURCHASING")).catch(() => null)
   const freshChannel = (await admin(fresh, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
   const marketChannel = (await admin(market, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
   const members = (await admin(platform, "GET", "/admin/customer-groups?name=Members&fields=id")).json.customer_groups[0].id
@@ -200,6 +202,17 @@ async function main() {
     const r = await admin(partner, "GET", "/admin/promotions")
     observe("read the promotions", "a partner", r)
     return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+  })
+  check("rights-purchasing", "rule", "platform", "Purchasing can read promotions and price lists but cannot create a promotion", async () => {
+    if (!purchasing) return { ok: false, evidence: "The Purchasing team's account could not sign in." }
+    const reads = [await admin(purchasing, "GET", "/admin/promotions"), await admin(purchasing, "GET", "/admin/price-lists")]
+    observe("read the promotions and the price lists", "Purchasing", reads[0])
+    const write = await admin(purchasing, "POST", "/admin/promotions", promo({}))
+    observe("create a promotion", "Purchasing", write)
+    if (write.json?.promotion?.id) await remove(write.json.promotion)
+    return reads.every((r) => r.status === 200) && write.status === 403
+      ? { ok: true }
+      : { ok: false, evidence: `Expected 200, 200 and 403; the API answered ${reads.map((r) => r.status).join(", ")} and ${write.status}${write.json?.promotion ? ` and created promotion ${write.json.promotion.code}` : ""}` }
   })
   check("rights-anonymous", "rule", "platform", "Nobody reads promotions without signing in", async () => {
     const r = await admin(null, "GET", "/admin/promotions")
@@ -312,7 +325,7 @@ async function main() {
     }
   })
 
-  // -- ATI front door --
+  // -- Promotions & Pricing through ATI --
   const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)
@@ -332,6 +345,12 @@ async function main() {
     const created = done.json?.steps?.at(-1)?.response?.promotion
     if (created) cleanup.push(created)
     return done.json?.ok === false && done.json?.steps?.at(-1)?.status === 403 ? { ok: true } : { ok: false, evidence: `Expected the API to refuse with 403, got ${short(done.json?.steps?.map((s) => s.status))}` }
+  })
+  check("ati-purchasing-proposes", "rule", "ati", "ATI prepares no change for Purchasing: it becomes a proposal", async () => {
+    const r = await ask({ role: "purchasing", agent: { intent: "create_discount", percentage: 10, audience: "Members", period: { phrase: "next weekend" } } })
+    return r.json?.verdict === "people" && r.json?.proposal === true && !r.json?.needs_confirmation
+      ? { ok: true }
+      : { ok: false, evidence: `Expected a proposal for people, ATI said "${r.json?.verdict ?? r.status}"${r.json?.needs_confirmation ? " and prepared a plan to confirm" : ""}` }
   })
   check("ati-write-needs-confirmation", "rule", "ati", "ATI changes nothing without confirmation", async () => {
     const before = (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count

@@ -2,16 +2,16 @@
  * A visitor's own agent.
  *
  * A visitor picks whom the agent represents (one of the preset requesters) and talks to it in plain
- * language. The agent puts what they want to the front door of the product it concerns, in free text,
+ * language. The agent puts what they want to Promotions & Pricing of the product it concerns, in free text,
  * in their name. There are two typed checks, one on each side:
  *
  *   1. The visitor's side, before anything leaves. Typed questions about the request: which product
  *      is it for, does it ask for something the product should become able to do, does it speak for
  *      someone the agent does not represent. Code decides where it goes, or holds it.
- *   2. The product's side. The same front door as for any requester: the judge, the contract and the
+ *   2. The product's side. The product itself, as for any requester: the judge, the contract and the
  *      rules the owning team confirmed. Nothing here can go around it.
  *
- * The agent never confirms a change. What the front door prepares is shown to the visitor, who
+ * The agent never confirms a change. What Promotions & Pricing prepares is shown to the visitor, who
  * confirms it the same way as on the page.
  *
  * Code holds what must be exact before anything leaves: a number or a brand in the request must be
@@ -22,6 +22,7 @@
  * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
  * product by itself.
  */
+import { rightsNeeded } from "./visitor-roles.mjs"
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { numbersIn } from "./rule-change.mjs"
@@ -33,7 +34,7 @@ const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
 const BRANDS = ["Harbour Fresh", "Harbour Market"]
 const ADDRESS = /[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}/gi
 
-/** Takes e-mail addresses out of a text. What goes to a front door or a ticket never carries one. */
+/** Takes e-mail addresses out of a text. What goes to a product or a ticket never carries one. */
 export const withoutAddresses = (text) => String(text ?? "").replace(ADDRESS, "[address removed]")
 
 /**
@@ -48,7 +49,7 @@ export function addedByAgent(request, visitorSaid, represents) {
   return { numbers: [...new Set(numbers)], brands }
 }
 
-/** The products a request can be for. Only one has an AI front door today. */
+/** The products a request can be for. Only one has an agent today. */
 export const NODES = [
   { id: "promotions-pricing", label: "Promotions & Pricing", front_door: true },
   { id: "catalogue", label: "Catalogue and stock", front_door: false },
@@ -146,8 +147,9 @@ export async function lint(request, represents) {
  *   { hold: "unclear", reason }       no product stands out: the agent asks the visitor
  *   { hold: "not_yours", reason }     it speaks for someone the agent does not represent
  */
-export function route(answers) {
-  if ((answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
+/** `proposes`: the requester only ever proposes, so nothing is carried out in anyone's name and that hold does not apply. */
+export function route(answers, { proposes = false } = {}) {
+  if (!proposes && (answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
   const scored = NODES.map((n) => ({ node: n, p: answers[NODE_QUESTION[n.id]] ?? 0 })).sort((a, b) => b.p - a.p)
   const [first, second] = scored
   if (first.p < HIGH || (second && second.p >= HIGH && first.p - second.p < 0.15)) {
@@ -158,16 +160,16 @@ export function route(answers) {
 
 const AGENT = `You are an agent that represents someone at Harbour Group, a food retailer. Who you represent is given as "represents". You talk with that person in plain language, in the language they use.
 
-Your job is to understand what they want from another team's product, and to put it to that product's front door as one clear request, in their name. You do not decide anything: the product's own rules do. Promise nothing.
+Your job is to understand what they want from another team's product, and to put it to that product as one clear request, in their name. You do not decide anything: the product's own rules do. Promise nothing.
 
 Ask at most one short question at a time, and only when something essential is missing (what, for which brand or group, how much, when). Never invent a number, a date, a brand or a group: use only what they said. As soon as you can state the request, state it.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):
-{"say": "what you say to the person you represent, at most 50 words", "request": "the request for the front door, in one or two plain sentences as they would say it; empty while you still have a question"}`
+{"say": "what you say to the person you represent, at most 50 words", "request": "the request for the product, in one or two plain sentences as they would say it; empty while you still have a question"}`
 
 const FEASIBILITY = `A product team owns an API for promotions and pricing. Someone asked for something the API cannot do today. You write a short feasibility note for the team's board.
 
-You get: what was asked, why the front door could not do it, the operations the API has, and the rules the team confirmed as data (each with an id).
+You get: what was asked, why the product could not do it, the operations the API has, and the rules the team confirmed as data (each with an id).
 
 There are three ways a product can take on something new:
 - "rule": a limit or condition that can be kept as data the team confirms (for example a maximum, a period, who may do what).
@@ -235,7 +237,7 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
     `Reference: ${reference}`,
     "",
     `Request: ${clip(request, 500)}`,
-    `The front door said: ${clip(front_door, 300)}`,
+    `Promotions & Pricing said: ${clip(front_door, 300)}`,
     "",
     `Way: ${note.way} (${note.way_means})`,
     `Why: ${note.why}`,
@@ -246,6 +248,26 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
     note.note,
   ].filter((l) => l !== null)
   return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`] }
+}
+
+/** A proposal from a requester who may look and propose. Written by code: the request, what it would call, and for a typed role what it would need. */
+export function proposalTicket({ reference, represents, typed, request, front }) {
+  const calls = [...new Set((front.plan ?? []).map((c) => `${c.method} ${String(c.path).split("?")[0]}`))]
+  const u = front.understood
+  const lines = [
+    `Proposed through a visitor's agent, representing: ${represents}.`,
+    `Reference: ${reference}`,
+    "",
+    `Proposal: ${clip(request, 500)}`,
+    u ? `Understood as: ${clip(JSON.stringify(u), 300)}` : null,
+    calls.length ? `It would take these calls: ${calls.join(", ")}` : null,
+    "",
+    typed ? "This role was typed by a visitor. The system has no such requester yet." : "This requester may look and propose. A brand's marketing team decides whether to start it.",
+    typed ? rightsNeeded(front.plan) : null,
+    "",
+    "Nothing was prepared or changed.",
+  ].filter((l) => l !== null)
+  return { summary: clip(`${typed ? "Typed role" : "Proposal"}: ${represents}: ${request}`, 120), description: lines.join("\n"), labels: ["playground", "proposal", ...(typed ? ["typed-role"] : [])] }
 }
 
 /** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
@@ -265,17 +287,35 @@ export async function openTicket(ticket) {
   } catch { return { created: false, why: "The ticket board did not answer." } }
 }
 
+/** What the receiving team's agent did with a handover, in plain words. */
+export function handed(h) {
+  const them = `${h.to_label}'s agent`
+  const u = h.understood
+  const what = u?.percentage != null ? ` (${u.percentage}% off for ${u.audience === "Members" ? "members" : "everyone"})` : ""
+  switch (h.verdict) {
+    case "accept": return h.state === "waiting"
+      ? `${them} prepared it${what}, inside its team's own rules. It now waits in the inbox of ${h.to_label}: a person there confirms or declines. Switch to that role to see it.`
+      : `${them} answered it.`
+    case "questions": return `${them} needs to know more before it can prepare anything: ${(h.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean).join(" ") || clip(h.reason, 300)}`
+    case "refused": return `${them} said no: ${clip(h.reason, 300)}`
+    case "people": return `${them} did not decide this by itself: ${clip(h.reason, 300)}`
+    case "escalate": return `${them} cannot do this with the product as it is today: ${clip(h.reason, 300)}`
+    default: return `${them} gave no answer I can pass on.`
+  }
+}
+
 function plain(front) {
+  if (front.proposal) return `No change was prepared. ${clip(front.reason, 400)}`
   const q = (front.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean)
   switch (front.verdict) {
     case "accept":
-      if (front.executed) return front.summary ? clip(typeof front.summary === "string" ? front.summary : front.summary.text ?? JSON.stringify(front.summary), 400) : "The front door answered."
-      return "The front door can do this and prepared a plan. Nothing is carried out until you confirm it yourself."
-    case "questions": return `The front door needs to know more: ${q.join(" ") || clip(front.reason, 300)}`
-    case "people": return `The front door did not decide this by itself: ${clip(front.reason, 300)} People on the team decide.`
-    case "refused": return `The front door said no: ${clip(front.reason, 300)}`
+      if (front.executed) return front.summary ? clip(typeof front.summary === "string" ? front.summary : front.summary.text ?? JSON.stringify(front.summary), 400) : "Promotions & Pricing answered."
+      return "Promotions & Pricing can do this and prepared a plan. Nothing is carried out until you confirm it yourself."
+    case "questions": return `Promotions & Pricing needs to know more: ${q.join(" ") || clip(front.reason, 300)}`
+    case "people": return `Promotions & Pricing did not decide this by itself: ${clip(front.reason, 300)} People on the team decide.`
+    case "refused": return `Promotions & Pricing said no: ${clip(front.reason, 300)}`
     case "escalate": return `The product cannot do this today: ${clip(front.reason, 300)}`
-    default: return clip(front.reason, 300) || "The front door gave no answer I can pass on."
+    default: return clip(front.reason, 300) || "Promotions & Pricing gave no answer I can pass on."
   }
 }
 
@@ -283,7 +323,7 @@ function plain(front) {
  * One turn of the conversation.
  *   role        { id, label }               whom the agent represents
  *   messages    [{ who: "you" | "agent", text }]   the conversation so far, the visitor's last message included
- *   deps        { frontDoor(roleId, text), operations, reference, tickets }   the product's side, injected by the server
+ *   deps        { frontDoor(roleId, text), handOver({ to, from, request }), operations, reference, tickets }   the product's side, injected by the server
  *               (tickets: false keeps a QA run from opening a ticket on the board)
  * Returns { say, request?, lint?, routed?, front_door?, feasibility?, ticket? }.
  */
@@ -306,17 +346,28 @@ export async function turn({ role, messages }, deps) {
 
   // 1. The visitor's side: typed questions, then code decides where it goes.
   const judged = await lint(request, role.label)
-  const routed = route(judged.answers)
+  const routed = route(judged.answers, { proposes: !!role.proposes })
   const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
   if (!routed.to.front_door) {
-    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no AI front door yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team.` }
+    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team.` }
   }
 
-  // 2. The product's side: the same front door as for anyone.
+  // 2. The product's side: the product itself, as for anyone.
   const front = await deps.frontDoor(role.id, request)
   const out = { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
   const lead = `I asked ${routed.to.label}, as ${role.label}: "${request}"`
+  // It is another team's call: that team's agent gets it, handles it as its own, and it waits for a person there.
+  if (front.proposal && front.hand_to && deps.handOver) {
+    const handover = await deps.handOver({ to: front.hand_to, from: role.label, request })
+    return { ...out, proposal: true, handover, say: `${lead} ${routed.to.label} answered: ${clip(front.reason, 300)} ${handed(handover)}` }
+  }
+  // A role nobody confirmed: the proposal goes to the team's board, with what the role would need.
+  if (front.proposal) {
+    const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(proposalTicket({ reference: deps.reference, represents: role.label, typed: !!role.typed, request, front }))
+    const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
+    return { ...out, proposal: true, ticket, say: `${lead} ${plain(front)} ${where} Nothing changes in the product until the team picks it up.` }
+  }
   if (front.verdict !== "escalate") return { ...out, say: `${lead} ${plain(front)}` }
 
   // The product cannot do it: a feasibility note, and a ticket when a board is connected.
