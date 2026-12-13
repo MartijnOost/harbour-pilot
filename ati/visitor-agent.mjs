@@ -260,7 +260,7 @@ export async function openTicket(ticket) {
       signal: AbortSignal.timeout(20000),
     })
     const json = await response.json().catch(() => ({}))
-    if (!response.ok || !json.key) return { created: false, why: json.error === "limit" ? "Today's limit for tickets is reached." : "The ticket board did not answer." }
+    if (!response.ok || !json.key) return { created: false, why: json.error === "limit" ? "Today's limit for tickets is reached." : json.error === "not connected" ? "No ticket board is connected here." : "The ticket board did not answer." }
     return { created: true, key: clip(json.key, 20) }
   } catch { return { created: false, why: "The ticket board did not answer." } }
 }

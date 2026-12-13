@@ -8,3 +8,4 @@ Settings such as API keys live in each function's configuration, never in this f
 - `evalution-brief` — writes a sample brief for the first demo (Bedrock), with usage caps.
 - `evalution-phrase` — rewrites the intake's drafted questions for the first demo (Bedrock), with usage caps.
 - `harbour-agent-relay` — model relay (Bedrock) for the Harbour agents; only the Harbour server gets in; daily cap.
+- `harbour-ticket-relay` — writes a feasibility note from the Harbour playground into Jira as a ticket; only the Harbour server gets in; daily cap. The Jira key is in the function's settings (`JIRA_TOKEN`).
