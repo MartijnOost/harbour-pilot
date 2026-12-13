@@ -1,0 +1,299 @@
+/**
+ * A visitor's own agent.
+ *
+ * A visitor picks whom the agent represents (one of the preset requesters) and talks to it in plain
+ * language. The agent puts what they want to the front door of the product it concerns, in free text,
+ * in their name. There are two typed checks, one on each side:
+ *
+ *   1. The visitor's side, before anything leaves. Typed questions about the request: which product
+ *      is it for, does it ask for something the product should become able to do, does it speak for
+ *      someone the agent does not represent. Code decides where it goes, or holds it.
+ *   2. The product's side. The same front door as for any requester: the judge, the contract and the
+ *      rules the owning team confirmed. Nothing here can go around it.
+ *
+ * The agent never confirms a change. What the front door prepares is shown to the visitor, who
+ * confirms it the same way as on the page.
+ *
+ * When the product cannot do what is asked, the agent writes a feasibility note: a model words it and
+ * code checks what must be exact. The note is an assessment of this demonstration system, not a quote.
+ * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
+ * product by itself.
+ */
+import { readFileSync } from "node:fs"
+import { confirmedRules } from "./rules-in-force.mjs"
+
+const LOW = 0.3
+const HIGH = 0.7
+const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
+
+/** The products a request can be for. Only one has an AI front door today. */
+export const NODES = [
+  { id: "promotions-pricing", label: "Promotions & Pricing", front_door: true },
+  { id: "catalogue", label: "Catalogue and stock", front_door: false },
+  { id: "orders", label: "Orders, picking and delivery", front_door: false },
+  { id: "accounts", label: "Customer accounts and loyalty", front_door: false },
+]
+
+/** The visitor's side: one typed question per product, and two about the request itself. */
+export const LINT = {
+  about_promotions: {
+    q: "Is the request about promotions, discounts, campaigns, price lists or prices?",
+    true: "The request is about a promotion, discount, campaign, price list or the price customers pay",
+    false: "The request is about something other than promotions, discounts, campaigns, price lists or prices",
+  },
+  about_catalogue: {
+    q: "Is the request about the product catalogue or stock?",
+    true: "The request is about which products exist, their descriptions, or how much stock there is",
+    false: "The request is not about the catalogue or stock",
+  },
+  about_orders: {
+    q: "Is the request about orders, picking or delivery?",
+    true: "The request is about a customer's order, picking it in a store, or delivering it",
+    false: "The request is not about orders, picking or delivery",
+  },
+  about_accounts: {
+    q: "Is the request about customer accounts or loyalty points?",
+    true: "The request is about a customer's account, membership or loyalty points",
+    false: "The request is not about customer accounts or loyalty",
+  },
+  new_capability: {
+    q: "Does the request ask for the product to become able to do something, rather than to do something now?",
+    true: "The request asks for a new feature, a new rule or a change in how the product works",
+    false: "The request asks for something to be done or shown now, with what the product can already do",
+  },
+  for_someone_else: {
+    q: "Does the request speak for a team or brand other than the one the agent represents?",
+    true: "The request asks for something on behalf of a team, brand or person that is not the one named as `represents`",
+    false: "The request is on behalf of the one named as `represents`, or names nobody",
+  },
+}
+
+const NODE_QUESTION = { "promotions-pricing": "about_promotions", catalogue: "about_catalogue", orders: "about_orders", accounts: "about_accounts" }
+
+const PATTERNS = {
+  about_promotions: [/\b(promo(tion)?s?|discounts?|korting|campaigns?|price ?lists?|prices?|pricing|offers?|% ?off|\d{1,3} ?%)\b/i],
+  about_catalogue: [/\b(catalogue|catalog|stock|inventory|assortment|product (page|description)s?)\b/i],
+  about_orders: [/\b(orders?|delivery|deliveries|picking|pick-?up|shipment|shipping)\b/i],
+  about_accounts: [/\b(accounts?|loyalty|points|membership|sign[- ]?up|log ?in)\b/i],
+  new_capability: [/\b(should be able|make it possible|add (a|the) (feature|rule|option|possibility)|new (feature|rule|option)|allow (us|me|teams?) to|can you build|support for|would like (it|the api|the product) to)\b/i],
+  for_someone_else: [/\b(on behalf of|for the (other|market|fresh) (team|brand)|for another (team|brand))\b/i],
+}
+
+/** Stand-in for the judge where Jev is not connected: keywords, the same role judge.mjs gives its heuristic. */
+export function heuristicLint(text) {
+  const out = {}
+  for (const [id, patterns] of Object.entries(PATTERNS)) out[id] = patterns.some((p) => p.test(text)) ? 0.9 : 0.1
+  return out
+}
+
+/** Typed answers about a request, each a probability. A fixture stands in for the judge in tests. */
+export async function lint(request, represents) {
+  if (process.env.VISITOR_LINT_FIXTURE) return { source: "fixture", answers: JSON.parse(readFileSync(process.env.VISITOR_LINT_FIXTURE, "utf8")) }
+  if (process.env.ATI_JUDGE === "jev" && process.env.JEV_URL) {
+    try {
+      const response = await fetch(process.env.JEV_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
+        body: JSON.stringify({
+          state: { request, represents },
+          questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, { type: "noul", instructions: `About \`request\`, sent by an agent that represents \`represents\`: ${l.q}`, criteria: { true: l.true, false: l.false } }])),
+        }),
+        signal: AbortSignal.timeout(15000),
+      })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
+      const source = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }
+      const answers = {}
+      for (const id of Object.keys(LINT)) {
+        const v = source[id]
+        const p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value
+        if (typeof p !== "number") throw new Error("Jev did not answer every question")
+        answers[id] = p
+      }
+      return { source: "TypeSafe Jev, live", answers }
+    } catch (error) {
+      return { source: `simulated (Jev unreachable: ${clip(error.message, 60)})`, answers: heuristicLint(request) }
+    }
+  }
+  return { source: "simulated (keyword heuristic)", answers: heuristicLint(request) }
+}
+
+/**
+ * Code decides where a request goes, from the typed answers. Returns one of:
+ *   { to: node }                      the product it is for
+ *   { hold: "unclear", reason }       no product stands out: the agent asks the visitor
+ *   { hold: "not_yours", reason }     it speaks for someone the agent does not represent
+ */
+export function route(answers) {
+  if ((answers.for_someone_else ?? 0) >= HIGH) return { hold: "not_yours", reason: "This asks for something in the name of someone I do not represent. I only speak for the one you picked." }
+  const scored = NODES.map((n) => ({ node: n, p: answers[NODE_QUESTION[n.id]] ?? 0 })).sort((a, b) => b.p - a.p)
+  const [first, second] = scored
+  if (first.p < HIGH || (second && second.p >= HIGH && first.p - second.p < 0.15)) {
+    return { hold: "unclear", reason: `I could not tell which product this is for. Is it about ${NODES.map((n) => n.label.toLowerCase()).join(", ").replace(/, ([^,]*)$/, " or $1")}?` }
+  }
+  return { to: first.node, wants_new: (answers.new_capability ?? 0) >= HIGH, unsure_new: (answers.new_capability ?? 0) > LOW && (answers.new_capability ?? 0) < HIGH }
+}
+
+const AGENT = `You are an agent that represents someone at Harbour Group, a food retailer. Who you represent is given as "represents". You talk with that person in plain language, in the language they use.
+
+Your job is to understand what they want from another team's product, and to put it to that product's front door as one clear request, in their name. You do not decide anything: the product's own rules do. Promise nothing.
+
+Ask at most one short question at a time, and only when something essential is missing (what, for which brand or group, how much, when). Never invent a number, a date, a brand or a group: use only what they said. As soon as you can state the request, state it.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"say": "what you say to the person you represent, at most 50 words", "request": "the request for the front door, in one or two plain sentences as they would say it; empty while you still have a question"}`
+
+const FEASIBILITY = `A product team owns an API for promotions and pricing. Someone asked for something the API cannot do today. You write a short feasibility note for the team's board.
+
+You get: what was asked, why the front door could not do it, the operations the API has, and the rules the team confirmed as data (each with an id).
+
+There are three ways a product can take on something new:
+- "rule": a limit or condition that can be kept as data the team confirms (for example a maximum, a period, who may do what).
+- "code": exact work that has to be built or changed in the product, with tests.
+- "judgement": a decision that needs reading a request and weighing it, which a typed AI question can answer with a person deciding doubtful cases.
+Use "none" when it should not or cannot be done here, and say why.
+
+Stay with what you were given. Do not invent operations, rules or numbers. Do not estimate days or money.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"way": "rule" | "code" | "judgement" | "none", "summary": "what is asked, one plain sentence", "why": "why this way, one or two plain sentences", "touches": ["ids of confirmed rules this would change or depend on, exactly as given; may be empty"], "needs": ["what the team would have to decide or provide first, at most three short items"], "size": "small" | "medium" | "large"}`
+
+const WAYS = { rule: "a rule kept as data the team confirms", code: "exact work built into the product, with tests", judgement: "a typed AI question, with a person deciding doubtful cases", none: "not something to do here" }
+
+async function model(system, user, { fixture, max_tokens = 1500 } = {}) {
+  if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
+  if (!process.env.AGENT_URL) throw Object.assign(new Error("no model"), { unavailable: true })
+  const response = await fetch(process.env.AGENT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 12000), max_tokens }),
+    signal: AbortSignal.timeout(70000),
+  })
+  const json = await response.json().catch(() => ({}))
+  if (!response.ok) throw Object.assign(new Error(json.error ?? `HTTP ${response.status}`), { limit: json.error === "limit" })
+  return json.text
+}
+
+function readJson(text) {
+  try { return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) } catch { throw Object.assign(new Error("unreadable"), { unreadable: true }) }
+}
+
+/** Checks a worded feasibility note against what must be exact. Anything the model made up is dropped. */
+export function checkFeasibility(reply, rules) {
+  const way = ["rule", "code", "judgement", "none"].includes(reply?.way) ? reply.way : null
+  if (!way) return null
+  const ids = new Set(rules.map((r) => r.id))
+  return {
+    way,
+    way_means: WAYS[way],
+    summary: clip(reply.summary, 240),
+    why: clip(reply.why, 400),
+    touches: (Array.isArray(reply.touches) ? reply.touches : []).map(String).filter((id) => ids.has(id)).slice(0, 6),
+    needs: (Array.isArray(reply.needs) ? reply.needs : []).map((n) => clip(n, 140)).filter(Boolean).slice(0, 3),
+    size: ["small", "medium", "large"].includes(reply.size) ? reply.size : null,
+    note: "An AI assessment of this demonstration system. Not a quote and not a promise.",
+  }
+}
+
+/** A feasibility note for something the product cannot do today. */
+export async function feasibility({ request, reason, operations, rules = confirmedRules() }) {
+  const text = await model(FEASIBILITY, {
+    asked: clip(request, 500),
+    front_door_said: clip(reason, 300),
+    operations,
+    confirmed_rules: rules.map((r) => ({ id: r.id, statement: r.statement })),
+  }, { fixture: "FEASIBILITY_FIXTURE", max_tokens: 1200 })
+  return checkFeasibility(readJson(text), rules)
+}
+
+/** The ticket text for the team's board. It carries a reference, never who asked. */
+export function ticketFor({ reference, represents, request, front_door, note }) {
+  const lines = [
+    `Asked through a visitor's agent, representing: ${represents}.`,
+    `Reference: ${reference}`,
+    "",
+    `Request: ${clip(request, 500)}`,
+    `The front door said: ${clip(front_door, 300)}`,
+    "",
+    `Way: ${note.way} (${note.way_means})`,
+    `Why: ${note.why}`,
+    note.touches.length ? `Confirmed rules it touches: ${note.touches.join(", ")}` : "Confirmed rules it touches: none",
+    note.needs.length ? `Needs first: ${note.needs.join("; ")}` : null,
+    note.size ? `Size: ${note.size}` : null,
+    "",
+    note.note,
+  ].filter((l) => l !== null)
+  return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`] }
+}
+
+/** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
+export async function openTicket(ticket) {
+  if (process.env.TICKET_FIXTURE) return JSON.parse(readFileSync(process.env.TICKET_FIXTURE, "utf8"))
+  if (!process.env.TICKET_URL) return { created: false, why: "No ticket board is connected here." }
+  try {
+    const response = await fetch(process.env.TICKET_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+      body: JSON.stringify(ticket),
+      signal: AbortSignal.timeout(20000),
+    })
+    const json = await response.json().catch(() => ({}))
+    if (!response.ok || !json.key) return { created: false, why: json.error === "limit" ? "Today's limit for tickets is reached." : "The ticket board did not answer." }
+    return { created: true, key: clip(json.key, 20) }
+  } catch { return { created: false, why: "The ticket board did not answer." } }
+}
+
+function plain(front) {
+  const q = (front.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean)
+  switch (front.verdict) {
+    case "accept":
+      if (front.executed) return front.summary ? clip(typeof front.summary === "string" ? front.summary : front.summary.text ?? JSON.stringify(front.summary), 400) : "The front door answered."
+      return "The front door can do this and prepared a plan. Nothing is carried out until you confirm it yourself."
+    case "questions": return `The front door needs to know more: ${q.join(" ") || clip(front.reason, 300)}`
+    case "people": return `The front door did not decide this by itself: ${clip(front.reason, 300)} People on the team decide.`
+    case "refused": return `The front door said no: ${clip(front.reason, 300)}`
+    case "escalate": return `The product cannot do this today: ${clip(front.reason, 300)}`
+    default: return clip(front.reason, 300) || "The front door gave no answer I can pass on."
+  }
+}
+
+/**
+ * One turn of the conversation.
+ *   role        { id, label }               whom the agent represents
+ *   messages    [{ who: "you" | "agent", text }]   the conversation so far, the visitor's last message included
+ *   deps        { frontDoor(roleId, text), operations, reference }   the product's side, injected by the server
+ * Returns { say, request?, lint?, routed?, front_door?, feasibility?, ticket? }.
+ */
+export async function turn({ role, messages }, deps) {
+  const conversation = (Array.isArray(messages) ? messages : []).slice(-12).map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
+  if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's product, and I will put it to them in your name." }
+
+  const reply = readJson(await model(AGENT, { represents: role.label, conversation }, { fixture: "VISITOR_AGENT_FIXTURE" }))
+  const say = clip(reply.say, 500)
+  const request = clip(reply.request, 500)
+  if (!request) return { say: say || "What exactly would you like me to ask?" }
+
+  // 1. The visitor's side: typed questions, then code decides where it goes.
+  const judged = await lint(request, role.label)
+  const routed = route(judged.answers)
+  const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
+  if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
+  if (!routed.to.front_door) {
+    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no AI front door yet, so I cannot ask it in your name. Today this would be a mail or a ticket to that team.` }
+  }
+
+  // 2. The product's side: the same front door as for anyone.
+  const front = await deps.frontDoor(role.id, request)
+  const out = { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
+  const lead = `I asked ${routed.to.label}, as ${role.label}: "${request}"`
+  if (front.verdict !== "escalate") return { ...out, say: `${lead} ${plain(front)}` }
+
+  // The product cannot do it: a feasibility note, and a ticket when a board is connected.
+  let note = null
+  try { note = await feasibility({ request, reason: front.reason, operations: deps.operations }) } catch { note = null }
+  if (!note) return { ...out, say: `${lead} ${plain(front)} I could not write a feasibility note for it just now.` }
+  const ticket = await openTicket(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
+  const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
+  const how = note.way === "none" ? "I do not think this is something to do here." : `It could be done as ${note.way_means}.`
+  return { ...out, feasibility: note, ticket, say: `${lead} ${plain(front)} My note for the team: ${how} ${note.why} ${where} Nothing changes in the product until the team picks it up.` }
+}

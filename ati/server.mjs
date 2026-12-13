@@ -23,6 +23,7 @@ import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
+import { turn as visitorTurn } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -290,6 +291,33 @@ async function handleTalk(input) {
   }
 }
 
+// ---- A visitor's own agent -----------------------------------------------------
+
+/**
+ * A visitor talks to an agent that represents one of the preset requesters. The agent puts the
+ * request to the front door in that requester's name: the same handleRequest as for anyone, so
+ * nothing here goes around the judge, the contract or the team's rules.
+ * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
+ */
+async function handleVisitorAgent(input, ip) {
+  if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
+  if (!PUBLIC_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
+  const role = { id: input.role, label: ROLES[input.role].label }
+  try {
+    const out = await visitorTurn({ role, messages: input.messages }, {
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source: "visitor" }, ip))[1],
+      operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
+      reference: randomUUID().slice(0, 8),
+    })
+    return [200, { represents: role, ...out }]
+  } catch (error) {
+    if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
+    if (error.unavailable) return [503, { error: "The agent's model is not connected here." }]
+    if (error.unreadable) return [502, { error: "The agent answered in a form that could not be read. Try again." }]
+    return [502, { error: "The agent did not answer." }]
+  }
+}
+
 // ---- The team changes a confirmed rule by asking for it ------------------------
 
 /**
@@ -534,6 +562,16 @@ createServer(async (req, res) => {
       }
       const input = JSON.parse(raw || "{}")
       const [status, body] = talk ? await handleTalk(input) : await handleAnswer(input, ip)
+      return send(status, body)
+    }
+    if (req.method === "POST" && path === "/ati/agent/talk") {
+      if (limited(ip, "va", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 20_000) return send(413, { error: "Request too large" })
+      }
+      const [status, body] = await handleVisitorAgent(JSON.parse(raw || "{}"), ip)
       return send(status, body)
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {

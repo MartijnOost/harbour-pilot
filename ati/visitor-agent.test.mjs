@@ -1,0 +1,95 @@
+// Run with: node --test ati/visitor-agent.test.mjs
+import { test } from "node:test"
+import assert from "node:assert/strict"
+import { writeFileSync, mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { route, heuristicLint, checkFeasibility, ticketFor, turn, openTicket } from "./visitor-agent.mjs"
+
+const dir = mkdtempSync(join(tmpdir(), "va-"))
+const fx = (name, value) => { const p = join(dir, name); writeFileSync(p, typeof value === "string" ? value : JSON.stringify(value)); return p }
+const role = { id: "fresh-marketing", label: "Harbour Fresh marketing team" }
+const rules = [{ id: "max-discount", statement: "A promotion gives at most 30%.", enforce: { kind: "max_percentage", value: 30 } }]
+const base = { about_promotions: 0.05, about_catalogue: 0.05, about_orders: 0.05, about_accounts: 0.05, new_capability: 0.05, for_someone_else: 0.05 }
+const env = (o) => { for (const k of ["VISITOR_AGENT_FIXTURE", "VISITOR_LINT_FIXTURE", "FEASIBILITY_FIXTURE", "TICKET_FIXTURE", "TICKET_URL", "AGENT_URL", "ATI_JUDGE"]) delete process.env[k]; Object.assign(process.env, o) }
+
+test("route: the wrapped product", () => {
+  const r = route({ ...base, about_promotions: 0.95 })
+  assert.equal(r.to.id, "promotions-pricing"); assert.equal(r.to.front_door, true); assert.equal(r.wants_new, false)
+})
+test("route: a product without a front door", () => {
+  assert.equal(route({ ...base, about_orders: 0.9 }).to.front_door, false)
+})
+test("route: nothing stands out, or two products tie", () => {
+  assert.equal(route(base).hold, "unclear")
+  assert.equal(route({ ...base, about_promotions: 0.8, about_catalogue: 0.78 }).hold, "unclear")
+})
+test("route: speaking for someone else is held, whatever the product", () => {
+  assert.equal(route({ ...base, about_promotions: 0.95, for_someone_else: 0.9 }).hold, "not_yours")
+})
+test("heuristic lint: keywords", () => {
+  assert.ok(heuristicLint("Give members 15% off next weekend").about_promotions >= 0.7)
+  assert.ok(heuristicLint("Where is my delivery?").about_orders >= 0.7)
+  assert.ok(heuristicLint("Hello there").about_promotions < 0.3)
+})
+test("feasibility: invented rule ids and odd values are dropped", () => {
+  const n = checkFeasibility({ way: "rule", summary: "s", why: "w", touches: ["max-discount", "made-up"], needs: ["a", "b", "c", "d"], size: "huge" }, rules)
+  assert.deepEqual(n.touches, ["max-discount"]); assert.equal(n.needs.length, 3); assert.equal(n.size, null)
+  assert.match(n.note, /Not a quote/)
+  assert.equal(checkFeasibility({ way: "magic" }, rules), null)
+})
+test("ticket: a reference, never who asked", () => {
+  const note = checkFeasibility({ way: "code", summary: "Buy two get one free", why: "Needs new logic.", touches: [], needs: [], size: "medium" }, rules)
+  const t = ticketFor({ reference: "ab12cd34", represents: role.label, request: "Buy two get one free for members", front_door: "The contract has no way to express this.", note })
+  assert.match(t.description, /Reference: ab12cd34/); assert.doesNotMatch(JSON.stringify(t), /@/)
+  assert.ok(t.labels.includes("way-code")); assert.ok(t.summary.length <= 120)
+})
+test("turn: the agent still has a question, nothing leaves", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a1.json", { say: "For which group, and how much?", request: "" }) })
+  let asked = 0
+  const out = await turn({ role, messages: [{ who: "you", text: "I want a promotion" }] }, { frontDoor: async () => { asked++; return {} } })
+  assert.equal(asked, 0); assert.equal(out.request, undefined); assert.match(out.say, /which group/)
+})
+test("turn: the front door answers; the agent passes it on and does not confirm", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a2.json", { say: "I will ask.", request: "Give members 15% off next weekend." }), VISITOR_LINT_FIXTURE: fx("l2.json", { ...base, about_promotions: 0.95 }) })
+  const seen = []
+  const out = await turn({ role, messages: [{ who: "you", text: "15% for members next weekend" }] }, { frontDoor: async (id, text) => { seen.push([id, text]); return { id: "x1", verdict: "accept", needs_confirmation: true, plan: [{ method: "POST", path: "/admin/promotions" }] } } })
+  assert.deepEqual(seen, [["fresh-marketing", "Give members 15% off next weekend."]])
+  assert.equal(out.front_door.needs_confirmation, true); assert.match(out.say, /until you confirm it yourself/); assert.equal(out.ticket, undefined)
+})
+test("turn: a refusal is passed on in the front door's own words", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a3.json", { say: "", request: "Give everyone 60% off." }), VISITOR_LINT_FIXTURE: fx("l3.json", { ...base, about_promotions: 0.95 }) })
+  const out = await turn({ role, messages: [{ who: "you", text: "60% off for all" }] }, { frontDoor: async () => ({ verdict: "refused", reason: "A promotion gives at most 30%." }) })
+  assert.match(out.say, /said no: A promotion gives at most 30%/)
+})
+test("turn: a product without a front door is not asked", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a4.json", { say: "", request: "Where is order 1234?" }), VISITOR_LINT_FIXTURE: fx("l4.json", { ...base, about_orders: 0.95 }) })
+  let asked = 0
+  const out = await turn({ role, messages: [{ who: "you", text: "where is my order" }] }, { frontDoor: async () => { asked++; return {} } })
+  assert.equal(asked, 0); assert.equal(out.routed.front_door, false); assert.match(out.say, /no AI front door yet/)
+})
+test("turn: held when it speaks for someone else", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a5.json", { say: "", request: "Give Harbour Market customers 10% off." }), VISITOR_LINT_FIXTURE: fx("l5.json", { ...base, about_promotions: 0.95, for_someone_else: 0.9 }) })
+  let asked = 0
+  const out = await turn({ role, messages: [{ who: "you", text: "do it for market" }] }, { frontDoor: async () => { asked++; return {} } })
+  assert.equal(asked, 0); assert.equal(out.routed.hold, "not_yours")
+})
+test("turn: the product cannot do it: a note and a ticket", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a6.json", { say: "", request: "Buy two, get one free for members." }), VISITOR_LINT_FIXTURE: fx("l6.json", { ...base, about_promotions: 0.95, new_capability: 0.8 }), FEASIBILITY_FIXTURE: fx("f6.json", { way: "code", summary: "Buy two get one free", why: "The API has percentages only.", touches: ["nope"], needs: ["which products"], size: "medium" }), TICKET_FIXTURE: fx("t6.json", { created: true, key: "KAN-7" }) })
+  const out = await turn({ role, messages: [{ who: "you", text: "buy two get one free" }] }, { frontDoor: async () => ({ verdict: "escalate", reason: "The contract has no way to express this." }), operations: ["GET/POST /admin/promotions"], reference: "ab12cd34" })
+  assert.equal(out.feasibility.way, "code"); assert.deepEqual(out.feasibility.touches, []); assert.equal(out.ticket.key, "KAN-7")
+  assert.match(out.say, /KAN-7/); assert.match(out.say, /Nothing changes in the product/)
+})
+test("turn: no board connected: the note still comes back", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a7.json", { say: "", request: "Buy two, get one free." }), VISITOR_LINT_FIXTURE: fx("l7.json", { ...base, about_promotions: 0.95 }), FEASIBILITY_FIXTURE: fx("f7.json", { way: "none", summary: "x", why: "It would undercut the margin rule.", touches: [], needs: [], size: "small" }) })
+  const out = await turn({ role, messages: [{ who: "you", text: "b2g1" }] }, { frontDoor: async () => ({ verdict: "escalate", reason: "No way to express this." }), operations: [], reference: "r" })
+  assert.equal(out.ticket.created, false); assert.match(out.say, /do not think this is something to do here/); assert.match(out.say, /not on a board/)
+})
+test("turn: an unreadable model answer is an error, not a guess", async () => {
+  env({ VISITOR_AGENT_FIXTURE: fx("a8.txt", "sorry, no json") })
+  await assert.rejects(turn({ role, messages: [{ who: "you", text: "hi" }] }, { frontDoor: async () => ({}) }), (e) => e.unreadable === true)
+})
+test("openTicket without a board says so", async () => {
+  env({})
+  assert.deepEqual(await openTicket({ summary: "s" }), { created: false, why: "No ticket board is connected here." })
+})
