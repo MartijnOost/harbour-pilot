@@ -349,6 +349,7 @@
 .mine .inbox{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:10px 12px;margin:0 0 12px;font-size:14px;max-width:68ch}
 .mine .inbox .h{border-top:1px solid var(--line);padding:8px 0 4px;margin-top:8px}.mine .inbox .h:first-of-type{border-top:0;margin-top:4px;padding-top:0}
 .mine .inbox .st{font:11px var(--mono);color:var(--mute)}
+.mine .picks{margin-top:8px;gap:6px}
 .mine .gate{border:1px solid var(--line);border-radius:8px;background:var(--card);padding:14px;max-width:40rem}
 .mine .gate p{margin:0 0 10px;font-size:14px}.mine .gate .hp{position:absolute;left:-9999px}` }));
     const VERDICT = { accept: 'can do this', questions: 'needs to know more', people: 'leaves it to people', refused: 'said no', escalate: 'cannot do this today' };
@@ -438,7 +439,7 @@
         if (!speaker) return;
         el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
         el('talk').innerHTML = messages.length
-          ? messages.map((m) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}</div>`).join('')
+          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which product is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
           : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
       };
@@ -467,15 +468,20 @@
       const showAsked = async () => {
         if (!key || asked) return;
         try { asked = await post('/ati/agent/asked', { key }); } catch { return; }
-        el('asked').innerHTML = `<details style="margin-top:14px"><summary>Roles visitors typed (team only): ${asked.total}</summary>${asked.roles.length ? `<table>${asked.roles.map((x) => `<tr><td>${esc(x.role)}</td><td>${x.times}×</td><td>${esc(x.reading)}</td><td>${esc(when(x.last))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>`;
+        el('asked').innerHTML = `<details style="margin-top:14px"><summary>Roles visitors typed (team only): ${asked.total}</summary>${asked.roles.length ? `<table>${asked.roles.map((x) => `<tr><td>${esc(x.role)}</td><td>${x.times}×</td><td>${esc(x.reading)}</td><td>${esc(when(x.last))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>` + (asked.unplaced ? `<details style="margin-top:8px"><summary>Asked, but no product for it (team only): ${asked.unplaced.total}</summary>${asked.unplaced.total ? `<table>${asked.unplaced.themes.map((x) => `<tr><td><b>${esc(x.theme)}</b></td><td>${x.times}×</td></tr>`).join('')}</table><table>${asked.unplaced.recent.map((x) => `<tr><td>${esc(x.request)}</td><td>${esc(x.as)}</td><td>${esc(x.product_label ?? (x.kind === 'none' ? 'none' : 'unclear'))}</td><td>${esc(when(x.at))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>` : '');
       };
-      const send = async () => {
-        const text = el('say').value.trim();
+      // `pick` is set when the visitor chose the product themselves from the choices under an answer.
+      const send = async (pick = null) => {
+        const text = pick ? pick.label : el('say').value.trim();
         if (!text || busy) return;
-        busy = true; el('send').disabled = true; el('say').value = '';
-        messages.push({ who: 'you', text }); draw(); el('busy').textContent = 'Your agent is working…';
+        busy = true; el('send').disabled = true; if (!pick) el('say').value = '';
+        // A choice is shown in the conversation but is not sent as something the visitor said.
+        messages.push({ who: 'you', text: pick ? 'It is for: ' + pick.label : text, ...(pick ? { local: true } : {}) }); draw(); el('busy').textContent = 'Your agent is working…';
         try {
-          const r = await post('/ati/agent/talk', { role: role.id, messages: messages.slice(-12).map((m) => ({ who: m.who, text: m.text })), ...(agentKey ? { key: agentKey } : {}) });
+          // With a choice, the conversation is sent as it stood when the visitor last spoke: the agent's question about the product is not part of it.
+          let said = messages.filter((m) => !m.local);
+          if (pick) said = said.slice(0, said.map((m) => m.who).lastIndexOf('you') + 1);
+          const r = await post('/ati/agent/talk', { role: role.id, messages: said.slice(-12).map((m) => ({ who: m.who, text: m.text })), ...(pick ? { product: pick.id } : {}), ...(agentKey ? { key: agentKey } : {}) });
           messages.push({ who: 'agent', text: r.say || '…', r });
           if (typeof r.messages_left === 'number') left = r.messages_left;
           if (r.handover) { handovers = [r.handover, ...handovers.filter((h) => h.id !== r.handover.id)]; }
@@ -495,6 +501,8 @@
         if (t.matches('[data-again]')) { messages = []; draw(); }
         if (t.matches('[data-role]')) { role = t.dataset.role === 'typed' ? OWN : offer.roles.find((x) => x.id === t.dataset.role) ?? role; messages = []; el('who').innerHTML = ''; draw(); }
         if (t.matches('[data-play]')) play();
+        const pickBtn = t.closest('[data-pick]');
+        if (pickBtn) send({ id: pickBtn.dataset.pick, label: pickBtn.dataset.label });
         if (t.matches('[data-yes]')) decide(t.dataset.yes, true, t);
         if (t.matches('[data-no]')) decide(t.dataset.no, false, t);
         if (t.matches('[data-otherrole]')) { own = null; ownNote = ''; messages = []; el('who').innerHTML = ''; draw(); }

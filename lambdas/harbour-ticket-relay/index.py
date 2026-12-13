@@ -4,6 +4,14 @@ When a visitor's agent asks for something the product cannot do, the Harbour ser
 feasibility note and sends it here. This function puts it on the team's Jira board as a ticket and
 answers with the ticket's key.
 
+Each product has its own Jira project. A ticket says which product it is for, and JIRA_PROJECTS (a
+JSON object from product to project key) says where that goes. What names no product, or a product
+without a project, goes to JIRA_PROJECT.
+
+A ticket can carry a theme. Then there is one ticket per theme: the first request opens it, and each
+later one adds a comment and raises the count in its title. That keeps a board readable when many
+visitors ask for the same thing.
+
 Only the Harbour server gets in, recognised by the fingerprint of a key that only that server holds.
 The Jira key lives in this function's settings (JIRA_TOKEN) and nowhere else. Without it the function
 answers "not connected" and writes nothing. A daily limit keeps the board from being flooded.
@@ -23,6 +31,8 @@ import boto3
 E = os.environ
 ATI = E.get("ATI_KEY_SHA256", "").strip()
 LABEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
+PROJECT = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
+ISSUE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$")
 _table = None
 
 
@@ -48,6 +58,16 @@ def document(text):
             "content": [{"type": "paragraph", "content": [{"type": "text", "text": l}]} for l in lines]}
 
 
+def project(product):
+    """The Jira project for a product. Unknown products, and no product at all, go to JIRA_PROJECT."""
+    try:
+        table = json.loads(E.get("JIRA_PROJECTS", "") or "{}")
+    except ValueError:
+        table = {}
+    key = table.get(product) if isinstance(table, dict) and isinstance(product, str) else None
+    return key if isinstance(key, str) and PROJECT.match(key) else E.get("JIRA_PROJECT", "TRA")
+
+
 def issue(ticket):
     """Check what came in and shape it for Jira. Raises ValueError when it is not a ticket."""
     summary = " ".join(str(ticket["summary"]).split())[:200]
@@ -55,17 +75,43 @@ def issue(ticket):
     labels = [l for l in (ticket.get("labels") or []) if isinstance(l, str) and LABEL.match(l)][:5]
     if not summary or not description.strip():
         raise ValueError("empty")
-    return {"fields": {"project": {"key": E.get("JIRA_PROJECT", "KAN")},
+    return {"fields": {"project": {"key": project(ticket.get("product"))},
                        "issuetype": {"name": E.get("JIRA_ISSUE_TYPE", "Task")},
                        "summary": summary, "description": document(description), "labels": labels}}
 
 
+def counted(summary, times):
+    return summary if times < 2 else ("%s (asked %d times)" % (summary[:170], times))
+
+
+def seen(key):
+    """Count one more request for a theme. Returns (times, the ticket it already has or None)."""
+    global _table
+    if _table is None:
+        _table = boto3.resource("dynamodb").Table(E["TABLE"])
+    r = _table.update_item(Key={"k": key}, UpdateExpression="ADD n :o SET t=:t",
+                           ExpressionAttributeValues={":o": 1, ":t": int(time.time()) + 34560000},
+                           ReturnValues="ALL_NEW")
+    a = r["Attributes"]
+    held = a.get("issue")
+    return int(a["n"]), held if isinstance(held, str) and ISSUE.match(held) else None
+
+
+def remember(key, ticket_key):
+    _table.update_item(Key={"k": key}, UpdateExpression="SET issue=:i", ExpressionAttributeValues={":i": ticket_key})
+
+
 def create(payload):
     """Write the ticket. Returns (status, json)."""
+    return jira("POST", "/rest/api/3/issue", payload)
+
+
+def jira(method, path, payload):
+    """One call to Jira. Returns (status, json)."""
     auth = base64.b64encode(("%s:%s" % (E["JIRA_EMAIL"], E["JIRA_TOKEN"])).encode()).decode()
     req = urllib.request.Request(
-        E.get("JIRA_SITE", "https://transformaitive.atlassian.net").rstrip("/") + "/rest/api/3/issue",
-        data=json.dumps(payload).encode(), method="POST",
+        E.get("JIRA_SITE", "https://transformaitive.atlassian.net").rstrip("/") + path,
+        data=json.dumps(payload).encode(), method=method,
         headers={"content-type": "application/json", "accept": "application/json", "authorization": "Basic " + auth})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -88,14 +134,36 @@ def handler(e, ctx):
     if len(b) > 12000:
         return out(413, {"error": "too large"})
     try:
-        payload = issue(json.loads(b))
+        ticket = json.loads(b)
+        payload = issue(ticket)
+        theme = ticket.get("theme")
+        if theme is not None and not (isinstance(theme, str) and LABEL.match(theme)):
+            raise ValueError("theme")
     except Exception:
         return out(400, {"error": "bad request"})
     if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
         return out(503, {"error": "not connected"})
     if bump("ticket#" + time.strftime("%Y-%m-%d"), 172800) > int(E.get("PER_DAY", "20")):
         return out(429, {"error": "limit"})
+    times, held, mark = 1, None, None
+    f = payload["fields"]
     try:
+        if theme:
+            mark = "theme#%s#%s" % (f["project"]["key"], theme)
+            times, held = seen(mark)
+            f["summary"] = counted(f["summary"], times)
+        if held:
+            # The theme has its ticket: this request becomes a comment, and the title counts it.
+            status, j = jira("POST", "/rest/api/3/issue/%s/comment" % held, {"body": f["description"]})
+            if status in (200, 201):
+                s2, j2 = jira("PUT", "/rest/api/3/issue/%s" % held, {"fields": {"summary": f["summary"]}})
+                if s2 not in (200, 204):
+                    print("jira said (title):", s2, json.dumps(j2)[:400])
+                return out(200, {"key": held, "times": times})
+            if status != 404:
+                print("jira said (comment):", status, json.dumps(j)[:400])
+                return out(502, {"error": "board"})
+            # The ticket is gone from the board: open a new one for the theme.
         status, j = create(payload)
     except Exception as x:
         print("jira unreachable:", repr(x)[:200])
@@ -104,7 +172,13 @@ def handler(e, ctx):
         # What Jira said goes to the log, never back to the caller: it can name fields and accounts.
         print("jira said:", status, json.dumps(j)[:400])
         return out(502, {"error": "board"})
-    return out(200, {"key": str(j["key"])[:20]})
+    key = str(j["key"])[:20]
+    if mark and ISSUE.match(key):
+        try:
+            remember(mark, key)
+        except Exception as x:
+            print("theme not remembered:", repr(x)[:200])
+    return out(200, {"key": key, "times": times})
 
 # This last line only pads the file. The function is uploaded as plain text, and a zip file
 # survives that only when its length and checksum happen to be plain characters too.

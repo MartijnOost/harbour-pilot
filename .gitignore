@@ -7,6 +7,7 @@ node_modules/
 .env.*.local
 ati/audit.jsonl
 ati/visitor-roles.jsonl
+ati/unplaced.jsonl
 *.log
 ati/explorer.json
 ati/health.json

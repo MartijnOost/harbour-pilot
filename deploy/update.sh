@@ -72,6 +72,7 @@ ENV
 chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
 touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
 touch "$ROOT/ati/visitor-roles.jsonl" && chown harbour:harbour "$ROOT/ati/visitor-roles.jsonl"
+touch "$ROOT/ati/unplaced.jsonl" && chown harbour:harbour "$ROOT/ati/unplaced.jsonl"
 systemctl restart harbour-ati
 step "ATI is up"
 
