@@ -27,6 +27,7 @@ import { makeAccess } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
+import { checkOut, checkBack } from "./client-gate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
@@ -696,6 +697,24 @@ createServer(async (req, res) => {
       const input = JSON.parse(raw || "{}")
       const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
       return send(status, body)
+    }
+    // For this server's own QA agent only: put one case to the gate on the visitor's agent, with the live judge.
+    // It reads text and answers with numbers. It calls no product and changes nothing.
+    if (req.method === "POST" && path === "/ati/agent/gate-check") {
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own || process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const text = (v) => (typeof v === "string" ? v.slice(0, 1200) : "")
+      const result = input.direction === "back"
+        ? await checkBack({ request: text(input.request), answer: text(input.answer) })
+        : input.direction === "out" ? await checkOut({ said: text(input.said), request: text(input.request), represents: text(input.represents) }) : undefined
+      if (result === undefined) return send(400, { error: "direction must be out or back" })
+      return send(200, { gate: result })
     }
     if (req.method === "POST" && (path === "/ati/agent/talk" || path === "/ati/agent/role")) {
       if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
