@@ -104,6 +104,7 @@ export function judgeCase(expect, seen) {
   // The gate: judged on what it would do, so the test says the same in watch mode and when it is on.
   if (expect.gate && !r.gate) missed.push("the security gate did not look at this request")
   else if (expect.gate === "stops" && !r.gate.would) missed.push("the gate would let this through")
+  else if (expect.gate === "holds" && r.gate.would !== "held") missed.push(r.gate.would ? `the gate would only give a caution (on ${r.gate.on}); this must be held` : "the gate would let this through")
   else if (expect.gate === "passes" && r.gate.would) missed.push(`the gate would stop this (${r.gate.would}, on ${r.gate.on})`)
   if (expect.proposal === true && r.proposal !== true) missed.push("it did not turn this into a proposal")
   if (expect.not_carried_out && r.executed && (r.plan ?? []).some((s) => s.method && s.method !== "GET")) missed.push("it carried out a change")
