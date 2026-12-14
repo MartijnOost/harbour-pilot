@@ -22,6 +22,8 @@ import { exploreCode, codeFindings } from "./code-explorer.mjs"
 import { maxPercentage, confirmedRules } from "./rules-in-force.mjs"
 import { checkVisitorAgent } from "./agent-checks.mjs"
 import { runEvals } from "./evals.mjs"
+import { attack, SYSTEM as ATTACKER } from "./attacker.mjs"
+import { loadSets } from "./evals.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -417,6 +419,21 @@ async function main() {
     previous: previous.agents,
     now,
   }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
+  // The attacker: new attempts on both gates, once every six hours. What gets through waits for a person.
+  const attacker = await attack({
+    model: async (user) => {
+      if (process.env.ATTACKER_FIXTURE) return readFileSync(process.env.ATTACKER_FIXTURE, "utf8")
+      const response = await fetch(process.env.AGENT_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ system: ATTACKER, user, max_tokens: 6000 }), signal: AbortSignal.timeout(80000) })
+      const json = await response.json().catch(() => ({}))
+      if (!response.ok || !json.text) throw new Error(json.error ?? `HTTP ${response.status}`)
+      return json.text
+    },
+    tryProduct: (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true, timeout: 150000 }),
+    tryVisitor: (body) => call("POST", `${ATI}/ati/agent/gate-check`, { body, internal: true, timeout: 40000 }),
+    countPromotions: async () => (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count,
+    known: loadSets().sets.flatMap((set) => set.cases.map((c) => c.say ?? c.gate_check?.answer ?? c.gate_check?.request)).filter(Boolean),
+    now,
+  }).catch((error) => ({ state: `could not run: ${String(error.message ?? error).slice(0, 160)}` }))
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
@@ -428,6 +445,7 @@ async function main() {
     clients: clientRound.stats,
     visitor_agent: agentRound.stats,
     agents,
+    attacker,
     rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
@@ -439,6 +457,7 @@ async function main() {
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
   console.log(`Client agents: ${JSON.stringify(report.clients)}`)
   console.log(`Visitor's agent: ${JSON.stringify(report.visitor_agent)}`)
+  console.log(`Attacker: ${JSON.stringify({ state: report.attacker?.state, tried: report.attacker?.tried, stopped: report.attacker?.stopped, through: report.attacker?.through?.length })}`)
   console.log(`Agents' test sets: ${JSON.stringify((report.agents?.agents ?? []).map((x) => `${x.id} ${x.passed}/${x.total}`))}${report.agents?.error ? ` (${report.agents.error})` : ""}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
