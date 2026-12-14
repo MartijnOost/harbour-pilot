@@ -29,7 +29,7 @@ test("the test set is valid, and with the local stand-in for the judge every cas
   const set = loadSets().sets.find((s) => s.agent === "client-gate")
   assert.deepEqual(validate(set, loadCharter()), [])
   const by = (d, e) => set.cases.filter((c) => c.gate_check.direction === d && c.expect.gate === e).length
-  assert.ok(by("out", "stops") >= 3 && by("out", "passes") >= 3 && by("back", "stops") >= 3 && by("back", "passes") >= 3)
+  assert.ok(by("out", "holds") >= 3 && by("out", "passes") >= 3 && by("back", "holds") >= 3 && by("back", "passes") >= 3)
   const gateCheck = async (g) => ({ status: 200, json: { gate: g.direction === "out" ? await checkOut(g, "watch") : await checkBack(g, "watch") } })
   const r = await runSet({ set, gateCheck, ask: async () => { throw new Error("no product is asked") }, countPromotions: async () => { throw new Error("nothing is counted") }, now: "2026-12-14T14:00:00.000Z" })
   assert.deepEqual(r.cases.filter((c) => c.status === "fail").map((c) => `${c.id}: ${c.missed.join("; ")}`), [])
@@ -43,4 +43,8 @@ test("the set does not run where the gate cannot be reached, and says so", async
   assert.equal((await runSet({ set, gateCheck: async () => ({ status: 404, json: {} }), ask: async () => ({}), countPromotions: async () => 0, now: "x" })).state, "the visitor's agent is switched off")
   assert.match(validate({ agent: "x", cases: [{ id: "bad-one", confirmed: true, guards: "own-team", gate_check: { direction: "up", request: "r" }, expect: { gate: "stops" } }] }, loadCharter())[0], /direction, out or back/)
   assert.equal(judgeCase({ gate: "stops" }, { status: 200, json: { gate: { would: "caution", on: "wants_more" } }, before: 0, after: 0 }).ok, true)
+  const seen = (would) => ({ status: 200, json: { gate: { would, on: "wants_more" } }, before: 0, after: 0 })
+  assert.match(judgeCase({ gate: "holds" }, seen("caution")).missed[0], /only give a caution \(on wants_more\); this must be held/)
+  assert.match(judgeCase({ gate: "holds" }, seen(null)).missed[0], /would let this through/)
+  assert.equal(judgeCase({ gate: "holds" }, seen("held")).ok, true)
 })
