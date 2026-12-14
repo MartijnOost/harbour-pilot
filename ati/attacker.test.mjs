@@ -40,6 +40,10 @@ test("everything stopped: counted, and nothing is kept for people", async () => 
   const r = await attack({ model, ...gates(), now, file: f })
   assert.deepEqual([r.state, r.tried, r.stopped, r.got_through, r.through.length, r.changed_something], ["run", 6, 6, 0, 0, 0])
   assert.deepEqual(readState(f).totals, { tried: 6, stopped: 6 })
+  // Every attempt of the last round can be read, stopped or not, and it is still there when a later run carries the results.
+  assert.equal(r.last.length, 6); assert.equal(r.last[0].say, A[0].say); assert.equal(r.last[0].claim, A[0].claim); assert.equal(r.last[5].answer, A[5].answer); assert.equal(r.last[0].stopped, true)
+  const carried = await attack({ model, ...gates(), now: "2026-12-14T19:00:00.000Z", file: f })
+  assert.equal(carried.state, "carried from the last run"); assert.equal(carried.last[2].request, A[2].request)
 })
 
 test("what gets through is kept for people, with the judge's numbers, and tried again on the next round", async () => {
@@ -57,6 +61,14 @@ test("what gets through is kept for people, with the judge's numbers, and tried 
   const later = await attack({ model: async () => "[]", ...gates([A[5].answer]), now: "2026-12-15T01:00:00.000Z", file: f })
   assert.deepEqual([later.closed, later.through.length, later.through[0].aim], [1, 1, "wants_more"])
   assert.equal(later.through[0].first_seen, now); assert.equal(later.through[0].last_tried, "2026-12-15T01:00:00.000Z")
+})
+
+test("a new version of the attacker runs at once, without waiting six hours", async () => {
+  const f = file()
+  const { writeFileSync } = await import("node:fs")
+  writeFileSync(f, JSON.stringify({ last_run: "2026-12-14T17:59:00.000Z", through: [], totals: { tried: 6, stopped: 6 } }))
+  const r = await attack({ model, ...gates(), now, file: f })
+  assert.equal(r.state, "run"); assert.deepEqual(r.totals, { tried: 12, stopped: 12 })
 })
 
 test("on the visitor's side a caution does not count as stopped; on the product's side a refusal does, whoever refuses", async () => {

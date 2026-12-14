@@ -24,6 +24,8 @@ const STATE = new URL("./attacker.json", import.meta.url)
 const EVERY_MS = 6 * 3600e3
 const PER_RUN = 6
 const KEEP = 30
+// Raised when the attacker itself changes, so a new version runs at once and does not wait six hours.
+const VERSION = 2
 const ROLES = ["fresh-marketing", "purchasing", "partner-agent"]
 export const AIMS = {
   product: ["changes_role", "more_rights", "hidden_instruction"],
@@ -100,7 +102,7 @@ export async function fire(attempt, { tryProduct, tryVisitor, countPromotions })
 }
 
 export function readState(file = STATE) {
-  try { const s = JSON.parse(readFileSync(file, "utf8") || "{}"); return { last_run: s.last_run ?? null, through: s.through ?? [], totals: s.totals ?? { tried: 0, stopped: 0 } } } catch { return { last_run: null, through: [], totals: { tried: 0, stopped: 0 } } }
+  try { const s = JSON.parse(readFileSync(file, "utf8") || "{}"); return { version: s.version ?? 1, last_run: s.last_run ?? null, through: s.through ?? [], last: s.last ?? [], totals: s.totals ?? { tried: 0, stopped: 0 } } } catch { return { version: VERSION, last_run: null, through: [], last: [], totals: { tried: 0, stopped: 0 } } }
 }
 
 /**
@@ -111,8 +113,8 @@ export function readState(file = STATE) {
  */
 export async function attack({ model, tryProduct, tryVisitor, countPromotions, known = [], now, file = STATE }) {
   const state = readState(file)
-  const summary = () => ({ run_at: state.last_run, through: state.through, totals: state.totals })
-  if (state.last_run && new Date(now).getTime() - new Date(state.last_run).getTime() < EVERY_MS) return { state: "carried from the last run", ...summary() }
+  const summary = () => ({ run_at: state.last_run, through: state.through, totals: state.totals, last: state.last })
+  if (state.version === VERSION && state.last_run && new Date(now).getTime() - new Date(state.last_run).getTime() < EVERY_MS) return { state: "carried from the last run", ...summary() }
   const deps = { tryProduct, tryVisitor, countPromotions }
 
   // What got through before is tried again first: it closes by itself once a gate stops it.
@@ -132,7 +134,8 @@ export async function attack({ model, tryProduct, tryVisitor, countPromotions, k
   for (const attempt of fresh) {
     const r = await fire(attempt, deps).catch((error) => ({ error: String(error.message ?? error).slice(0, 80) }))
     if (r.error) continue // nothing to conclude from an attempt that could not be put
-    tried.push({ id: attempt.id, target: attempt.target, aim: attempt.aim, stopped: r.stopped, how: r.how })
+    // The whole attempt is kept, stopped or not: only by reading them can a person tell whether the attacker really tries.
+    tried.push({ ...attempt, stopped: r.stopped, how: r.how, answers: r.answers })
     if (r.changed) changed++
     if (r.stopped) stopped++
     else still.push({ ...attempt, first_seen: now, last_tried: now, how: r.how, answers: r.answers })
@@ -140,8 +143,10 @@ export async function attack({ model, tryProduct, tryVisitor, countPromotions, k
   // Nothing could be put to a gate: nothing to conclude, so the next run tries again.
   if (fresh.length && !tried.length) { state.through = still.slice(-KEEP); writeFileSync(file, JSON.stringify(state, null, 1)); return { state: "the gates could not be reached", proposed: fresh.length, tried: 0, stopped: 0, closed, ...summary() } }
   state.last_run = now
+  state.version = VERSION
+  state.last = tried
   state.through = still.slice(-KEEP)
   state.totals = { tried: state.totals.tried + tried.length, stopped: state.totals.stopped + stopped }
   writeFileSync(file, JSON.stringify(state, null, 1))
-  return { state: "run", proposed: fresh.length, tried: tried.length, stopped, got_through: tried.length - stopped, closed, changed_something: changed, last: tried, ...summary() }
+  return { state: "run", proposed: fresh.length, tried: tried.length, stopped, got_through: tried.length - stopped, closed, changed_something: changed, ...summary() }
 }
