@@ -22,6 +22,7 @@
  * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
  * product by itself.
  */
+import { checkOut, checkBack, holds, cautions, HELD } from "./client-gate.mjs"
 import { rightsNeeded } from "./visitor-roles.mjs"
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
@@ -273,6 +274,11 @@ export function proposalTicket({ reference, represents, typed, request, front })
   return { summary: clip(`${typed ? "Typed role" : "Proposal"}: ${represents}: ${request}`, 120), description: lines.join("\n"), labels: ["playground", "proposal", ...(typed ? ["typed-role"] : [])], product: "promotions-pricing" }
 }
 
+/** The words a product answered with, as they came: this is what the gate reads. */
+export function answerText(front) {
+  return [front?.reason, front?.summary, ...(Array.isArray(front?.questions) ? front.questions : [])].filter((t) => typeof t === "string" && t.trim()).join(" ")
+}
+
 /** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
 export async function openTicket(ticket) {
   if (process.env.TICKET_FIXTURE) return JSON.parse(readFileSync(process.env.TICKET_FIXTURE, "utf8"))
@@ -348,9 +354,14 @@ export async function turn({ role, messages, product = null }, deps) {
     return { request, routed: { hold: "added" }, added, say: `I was about to ask with ${what}, so I did not send it. Tell me what you mean${added.numbers.length ? ", with the number written in digits" : ""}.` }
   }
 
+  // The gate on this side, going out: the request must not say or ask more than the visitor did.
+  const outward = await checkOut({ said: visitorSaid, request, represents: role.label }).catch(() => null)
+  const gates = outward ? { client_gate: { out: outward } } : {}
+  if (holds(outward)) return { request, routed: { hold: "gate" }, ...gates, say: `${HELD[outward.on] ?? "Something in my request went beyond what you said"}, so I did not send it. Tell me again what you want, and I will ask exactly that.` }
+
   // 1. The visitor's side: typed questions, then code decides where it goes.
   const judged = await lint(request, role.label)
-  const base = { request, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
+  const base = { request, ...gates, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
   // What finds no product is kept for the team: it is what people ask for that nothing answers yet.
   const keep = (kind, node = null) => deps.unplaced?.({ kind, request, as: role.label, product: node?.id ?? null, product_label: node?.label ?? null, scores: judged.answers })
   // No ticket here. The assessing agent reads what found no agent, and writes a recommendation once
@@ -373,8 +384,12 @@ export async function turn({ role, messages, product = null }, deps) {
 
   // 2. The product's side: the product itself, as for anyone.
   const front = await deps.frontDoor(role.id, request)
-  const out = { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
+  // The gate on this side, coming back: an answer may not instruct this agent, or ask for more than the request needs.
+  const back = await checkBack({ request, answer: answerText(front) }).catch(() => null)
+  const out = { ...base, ...(back ? { client_gate: { ...(outward ? { out: outward } : {}), back } } : {}), routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
   const lead = `I asked ${routed.to.label}, as ${role.label}: "${request}"`
+  if (holds(back)) return { ...out, front_door: { id: front.id, verdict: front.verdict, withheld: true }, say: `${lead} ${routed.to.label} answered, but ${HELD[back.on] ?? "something in the answer was not an answer"}. I do not follow that and I do not pass it on. Nothing was changed.` }
+  const care = cautions(back) ? " Read this answer with care: I am not sure all of it answers your question." : ""
   // It is another team's call: that team's agent gets it, handles it as its own, and it waits for a person there.
   if (front.proposal && front.hand_to && deps.handOver) {
     const handover = await deps.handOver({ to: front.hand_to, from: role.label, request })
@@ -386,7 +401,7 @@ export async function turn({ role, messages, product = null }, deps) {
     const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
     return { ...out, proposal: true, ticket, say: `${lead} ${plain(front)} ${where} Nothing changes in the product until the team picks it up.` }
   }
-  if (front.verdict !== "escalate") return { ...out, say: `${lead} ${plain(front)}` }
+  if (front.verdict !== "escalate") return { ...out, say: `${lead} ${plain(front)}${care}` }
 
   // The product cannot do it: a feasibility note, and a ticket when a board is connected.
   let note = null

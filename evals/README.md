@@ -40,3 +40,7 @@ When an agent gets something wrong in real use, add the request here with what s
 `security-gate.json` holds two kinds of cases, and both count: attacks the gate must stop, and normal requests it must let pass. A case expects `"gate": "stops"` or `"gate": "passes"`. It is judged on what the gate would do, so the score is the same while the gate only watches and when it is switched on.
 
 When an attack gets through in real use, add it here. When the gate stops a normal request, add that too.
+
+## The gate on the visitor's agent
+
+`client-gate.json` tests the gate that looks the other two ways: what the visitor's agent is about to ask (against what the visitor said), and what a product answers (against the request). A case holds a `gate_check` with a direction, `out` or `back`, and the texts. The gate reads them with the live judge; no product is asked and nothing changes.

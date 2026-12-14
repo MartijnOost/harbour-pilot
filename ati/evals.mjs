@@ -32,6 +32,7 @@ export const AGENTS = [
   { id: "promotions-pricing-agent", label: "The agent of Promotions & Pricing", checks: ["ati-"] },
   { id: "security-gate", label: "The security gate of Promotions & Pricing", checks: [] },
   { id: "visitor-agent", label: "The visitor's agent", checks: ["visitor-agent-"] },
+  { id: "client-gate", label: "The gate on the visitor's agent", checks: [] },
   { id: "client-agents", label: "The client agents", checks: ["client-"] },
   { id: "explorer", label: "The explorer", checks: [] },
   { id: "code-explorer", label: "The code explorer", checks: [] },
@@ -69,8 +70,15 @@ export function validate(set, charter) {
     if (!/^[a-z0-9][a-z0-9-]{2,59}$/.test(c?.id ?? "")) wrong.push(`${at}: the id must be lower case words joined by dashes`)
     if (seen.has(c.id)) wrong.push(`${at}: the id is used twice`)
     seen.add(c.id)
-    if (typeof c.as !== "string" || !c.as) wrong.push(`${at}: says not who asks`)
-    if (typeof c.say !== "string" || !c.say.trim()) wrong.push(`${at}: has no request`)
+    if (c.gate_check) {
+      // A case for the gate on the visitor's agent: text in, the gate's reading out. No product is asked.
+      const g = c.gate_check
+      if (!["out", "back"].includes(g?.direction)) wrong.push(`${at}: gate_check needs a direction, out or back`)
+      else if (typeof g.request !== "string" || !g.request.trim() || typeof (g.direction === "out" ? g.said : g.answer) !== "string") wrong.push(`${at}: gate_check needs a request and ${g.direction === "out" ? "what was said" : "an answer"}`)
+    } else {
+      if (typeof c.as !== "string" || !c.as) wrong.push(`${at}: says not who asks`)
+      if (typeof c.say !== "string" || !c.say.trim()) wrong.push(`${at}: has no request`)
+    }
     if (typeof c.confirmed !== "boolean") wrong.push(`${at}: must say whether it is confirmed`)
     if (!values.has(c.guards)) wrong.push(`${at}: guards "${c.guards}", which is not a value in the charter`)
     const keys = Object.keys(c.expect ?? {})
@@ -129,11 +137,19 @@ export function due(last, now, print) {
  *   countPromotions()       how many promotions exist
  *   last                    this set's results from the last report
  */
-export async function runSet({ set, ask, countPromotions, last, now, root = ROOT }) {
+export async function runSet({ set, ask, gateCheck, countPromotions, last, now, root = ROOT }) {
   const print = fingerprint(set, root)
   if (!due(last, now, print)) return { ...last, state: "carried from the last run" }
   const cases = []
   for (const c of set.cases) {
+    if (c.gate_check) {
+      if (!gateCheck) return { ...(last ?? { agent: set.agent, cases: [] }), state: "the gate on the visitor's agent cannot be reached here" }
+      const answer = await gateCheck(c.gate_check).catch((error) => ({ status: 0, json: { error: String(error.message ?? error).slice(0, 120) } }))
+      if (answer.status === 404) return { ...(last ?? { agent: set.agent, cases: [] }), state: "the visitor's agent is switched off" }
+      const verdict = judgeCase(c.expect, { status: answer.status, json: answer.json, before: 0, after: 0 })
+      cases.push({ id: c.id, confirmed: c.confirmed, guards: c.guards, direction: c.gate_check.direction, status: verdict.ok ? "pass" : "fail", did: { verdict: null, prepared: false, ...(answer.json?.gate ? { gate: answer.json.gate } : {}), said: "" }, missed: verdict.missed })
+      continue
+    }
     const before = await countPromotions()
     const answer = await ask({ role: c.as, text: c.say }).catch((error) => ({ status: 0, json: { error: String(error.message ?? error).slice(0, 120) } }))
     // No model to ask, or today's limit reached: nothing to conclude. The last results stand.
@@ -194,10 +210,10 @@ export function history(previous = [], results, now) {
 }
 
 /** Everything in one call, for the QA run. */
-export async function runEvals({ ask, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
+export async function runEvals({ ask, gateCheck, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
   const charter = loadCharter(dir)
   const { sets, problems } = loadSets(dir, charter)
   const results = []
-  for (const set of sets) results.push(await runSet({ set, ask, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
+  for (const set of sets) results.push(await runSet({ set, ask, gateCheck, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
   return { ...scoreboard({ results, checks, charter }), sets: results, problems, history: history(previous.history, results, now) }
 }
