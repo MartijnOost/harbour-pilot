@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
-import { route, turn, themeTicket, ticketFor, proposalTicket, NODES } from "./visitor-agent.mjs"
+import { route, turn, ticketFor, proposalTicket } from "./visitor-agent.mjs"
 
 const dir = mkdtempSync(join(tmpdir(), "unplaced-"))
 const fixtures = (agent, lintAnswers) => {
@@ -85,34 +85,14 @@ test("a ticket says which product it is for, so the board can put it in that pro
   const note = { way: "code", way_means: "new code", why: "y", touches: [], needs: [], size: "small", note: "n", summary: "s" }
   assert.equal(ticketFor({ reference: "r", represents: "x", request: "q", front_door: "no", note }).product, "promotions-pricing")
   assert.equal(proposalTicket({ reference: "r", represents: "x", typed: true, request: "q", front: { plan: [] } }).product, "promotions-pricing")
-  for (const node of NODES.filter((n) => !n.front_door)) {
-    const t = themeTicket({ kind: "no-agent", node, represents: "Purchasing", request: "How much stock is there? mail me at a@b.co", reference: "ab12cd34" })
-    assert.deepEqual([t.product, t.theme], [node.id, "no-agent"]); assert.match(t.summary, new RegExp(node.label.replace(/[&,]/g, ".")))
-    assert.match(t.description, /^Request: How much stock/); assert.match(t.description, /Reference: ab12cd34/)
+})
+
+test("what finds no agent opens no ticket by itself: it is noted, and the visitor hears a recommendation may follow", async () => {
+  for (const product of ["none", "catalogue", "orders"]) {
+    const out = await board(product, { created: true, key: "TRA-4", times: 1 })
+    assert.equal(out.ticket, undefined)
+    assert.match(out.say, /I noted it\. When more people ask for the same thing, the team gets a recommendation about it\./)
   }
-  const none = themeTicket({ kind: "none", represents: "x", request: "q", reference: "r" })
-  assert.deepEqual([none.product, none.theme, none.summary], ["none", "no-product", "Asked for, but no product covers it"])
-})
-
-test("no product covers it: the first request opens the ticket, and the visitor hears where it is", async () => {
-  const out = await board("none", { created: true, key: "TRA-4", times: 1 })
-  assert.deepEqual(out.ticket, { created: true, key: "TRA-4", times: 1 })
-  assert.match(out.say, /no product covers this today\. It is on the board for requests no product covers as TRA-4\./)
-})
-
-test("a product without an agent, asked before: added to that team's ticket and counted", async () => {
-  const out = await board("catalogue", { created: true, key: "CAT-4", times: 3 })
-  assert.match(out.say, /has no agent yet, so I cannot ask it in your name\. It is added to CAT-4 on that team's board: asked 3 times now\./)
-})
-
-test("no board connected: the request is still noted, and the visitor is told plainly", async () => {
-  const out = await board("orders", null)
-  assert.equal(out.ticket.created, false); assert.match(out.say, /I noted it for the team\. It is not on a board \(No ticket board is connected here\)\./)
-})
-
-test("a QA run opens no ticket for an unplaced request", async () => {
-  const { out } = await run("none")
-  assert.equal(out.ticket, undefined); assert.match(out.say, /I noted it, so the team sees it was asked for\./)
 })
 
 test("not clear which product: no ticket yet, the visitor first picks", async () => {

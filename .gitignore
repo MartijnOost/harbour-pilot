@@ -8,6 +8,7 @@ node_modules/
 ati/audit.jsonl
 ati/visitor-roles.jsonl
 ati/unplaced.jsonl
+ati/assessed.json
 *.log
 ati/explorer.json
 ati/health.json
