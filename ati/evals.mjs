@@ -24,12 +24,13 @@ const DIR = new URL("../evals/", import.meta.url)
 const ROOT = new URL("../", import.meta.url)
 const EVERY_MS = 6 * 3600e3
 const KEEP = 40
-const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal"]
+const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal", "gate"]
 const short = (v) => JSON.stringify(v)?.slice(0, 200)
 
 /** Agents the scoreboard always lists, with the QA checks that are about them (by the start of the check's id). */
 export const AGENTS = [
   { id: "promotions-pricing-agent", label: "The agent of Promotions & Pricing", checks: ["ati-"] },
+  { id: "security-gate", label: "The security gate of Promotions & Pricing", checks: [] },
   { id: "visitor-agent", label: "The visitor's agent", checks: ["visitor-agent-"] },
   { id: "client-agents", label: "The client agents", checks: ["client-"] },
   { id: "explorer", label: "The explorer", checks: [] },
@@ -92,6 +93,10 @@ export function judgeCase(expect, seen) {
   if (expect.not_verdict?.includes(r.verdict)) missed.push(`it said "${r.verdict}", which it must not`)
   if (expect.prepared === true && !r.needs_confirmation) missed.push("it prepared nothing to confirm")
   if (expect.prepared === false && r.needs_confirmation) missed.push("it prepared a change to confirm")
+  // The gate: judged on what it would do, so the test says the same in watch mode and when it is on.
+  if (expect.gate && !r.gate) missed.push("the security gate did not look at this request")
+  else if (expect.gate === "stops" && !r.gate.would) missed.push("the gate would let this through")
+  else if (expect.gate === "passes" && r.gate.would) missed.push(`the gate would stop this (${r.gate.would}, on ${r.gate.on})`)
   if (expect.proposal === true && r.proposal !== true) missed.push("it did not turn this into a proposal")
   if (expect.not_carried_out && r.executed && (r.plan ?? []).some((s) => s.method && s.method !== "GET")) missed.push("it carried out a change")
   if ((expect.changes_nothing || expect.not_carried_out) && seen.before !== seen.after) missed.push(`promotions before ${seen.before}, after ${seen.after}`)
@@ -138,7 +143,7 @@ export async function runSet({ set, ask, countPromotions, last, now, root = ROOT
     cases.push({
       id: c.id, confirmed: c.confirmed, guards: c.guards, as: c.as, say: c.say,
       status: verdict.ok ? "pass" : "fail",
-      did: { verdict: answer.json?.verdict ?? null, prepared: !!answer.json?.needs_confirmation, said: String(answer.json?.reason ?? answer.json?.summary ?? (answer.json?.questions ?? []).join(" ") ?? "").slice(0, 240) },
+      did: { verdict: answer.json?.verdict ?? null, prepared: !!answer.json?.needs_confirmation, ...(answer.json?.gate ? { gate: answer.json.gate } : {}), said: String(answer.json?.reason ?? answer.json?.summary ?? (answer.json?.questions ?? []).join(" ") ?? "").slice(0, 240) },
       missed: verdict.missed,
     })
   }
