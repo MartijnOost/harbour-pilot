@@ -25,8 +25,9 @@ import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
+import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -342,6 +343,31 @@ const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
 const typedRoles = new Map()
 /** Requests that found no product: kept for the team, counted on the page. */
 const UNPLACED_FILE = new URL("./unplaced.jsonl", import.meta.url)
+const ASSESSED_FILE = new URL("./assessed.json", import.meta.url)
+
+/** The assessing agent's model: the conversation tier, with its own instructions. */
+async function assessModel(user) {
+  if (process.env.ASSESS_FIXTURE) return readFileSync(process.env.ASSESS_FIXTURE, "utf8")
+  if (!process.env.AGENT_URL) throw new Error("no model connected")
+  const response = await fetch(process.env.AGENT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+    body: JSON.stringify({ tier: "talk", system: ASSESS, user: user.slice(0, 19500), max_tokens: 5000 }),
+    signal: AbortSignal.timeout(80000),
+  })
+  const json = await response.json().catch(() => ({}))
+  if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
+  return json.text
+}
+
+/** After a request found no agent: look whether three now ask for the same thing. Never in the visitor's way. */
+function assessSoon() {
+  setTimeout(() => {
+    assess({ logFile: UNPLACED_FILE, stateFile: ASSESSED_FILE, products: NODES, model: assessModel, ticket: openTicket })
+      .then((r) => { if (r.written?.length || r.dropped?.length) console.log(`Assessing agent: ${JSON.stringify({ written: r.written?.map((w) => w.ticket), added: r.added, dropped: r.dropped })}`) })
+      .catch((error) => console.log(`Assessing agent could not run: ${String(error.message ?? error).slice(0, 160)}`))
+  }, 50)
+}
 const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "none"]
 
 /**
@@ -373,7 +399,7 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
     const out = await visitorTurn({ role, messages: input.messages, product: PRODUCT_CHOICES.includes(input.product) ? input.product : null }, {
-      unplaced: source === "tester" ? null : (entry) => recordUnplaced(UNPLACED_FILE, entry),
+      unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, entry); if (entry.kind !== "unclear") assessSoon() },
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
       frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { playing: played ? { label: played.label } : null }))[1],
       // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
@@ -751,7 +777,7 @@ createServer(async (req, res) => {
         if (raw.length > 1000) return send(413, { error: "Request too large" })
       }
       if (!isTeam(JSON.parse(raw || "{}").key)) return send(403, { error: "For the team only." })
-      return send(200, { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE) })
+      return send(200, { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) })
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"
