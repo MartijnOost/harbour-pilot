@@ -90,4 +90,17 @@ mode = "ok"
 for bad in ["Bad Theme", "", 7, "x" * 40]:
     n = len(sent); t("theme %r: bad request, nothing sent" % (bad,), call({**themed, "theme": bad}) == (400, {"error": "bad request"}) and len(sent) == n)
 t("a ticket without a theme is never counted as one", not any(k.startswith("theme#") and "None" in k for k in counts))
+
+# A project can have its own kind of ticket.
+kind = lambda product: (call({**ticket, "product": product}), json.loads(sent[-1].data.decode())["fields"]["issuetype"]["name"])[1]
+m.E["JIRA_PROJECTS"] = json.dumps({"promotions-pricing": "PP", "catalogue": "CAT"})
+t("without the setting every ticket is a Task", kind("none") == "Task" and kind("catalogue") == "Task")
+m.E["JIRA_ISSUE_TYPES"] = json.dumps({"TRA": "Epic"})
+t("what goes to the project for new products is an Epic", kind("none") == "Epic" and kind("unknown") == "Epic")
+t("a product's own project still gets a Task", kind("catalogue") == "Task" and kind("promotions-pricing") == "Task")
+m.E["JIRA_ISSUE_TYPES"] = json.dumps({"TRA": "<b>", "CAT": 7}); t("a type that is not a plain name is not used", kind("none") == "Task" and kind("catalogue") == "Task")
+m.E["JIRA_ISSUE_TYPES"] = "{{"; t("a broken table of types: every ticket is a Task", kind("none") == "Task")
+m.E["JIRA_ISSUE_TYPES"] = json.dumps({"TRA": "Epic"})
+n = len(sent); r = call({"summary": "Recommendation: x", "description": "y", "labels": ["playground"], "product": "none", "theme": "rec-one"})
+t("an Epic with a theme is opened once and counted after that", r[1].get("key") == "TRA-7" and json.loads(sent[-1].data.decode())["fields"]["issuetype"]["name"] == "Epic")
 print(sum(ok), "of", len(ok))

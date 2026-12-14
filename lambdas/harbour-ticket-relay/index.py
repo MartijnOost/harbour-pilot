@@ -8,6 +8,9 @@ Each product has its own Jira project. A ticket says which product it is for, an
 JSON object from product to project key) says where that goes. What names no product, or a product
 without a project, goes to JIRA_PROJECT.
 
+A project can have its own kind of ticket (JIRA_ISSUE_TYPES): what goes to the project for new
+products is opened as an Epic, the rest as a Task.
+
 A ticket can carry a theme. Then there is one ticket per theme: the first request opens it, and each
 later one adds a comment and raises the count in its title. That keeps a board readable when many
 visitors ask for the same thing.
@@ -33,6 +36,7 @@ ATI = E.get("ATI_KEY_SHA256", "").strip()
 LABEL = re.compile(r"^[a-z0-9][a-z0-9-]{0,29}$")
 PROJECT = re.compile(r"^[A-Z][A-Z0-9]{1,9}$")
 ISSUE = re.compile(r"^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$")
+TYPE = re.compile(r"^[A-Za-z][A-Za-z -]{1,29}$")
 _table = None
 
 
@@ -68,6 +72,17 @@ def project(product):
     return key if isinstance(key, str) and PROJECT.match(key) else E.get("JIRA_PROJECT", "TRA")
 
 
+def issue_type(key):
+    """The kind of ticket a project gets. JIRA_ISSUE_TYPES (a JSON object from project key to type) can
+    give a project its own; every other project gets JIRA_ISSUE_TYPE."""
+    try:
+        table = json.loads(E.get("JIRA_ISSUE_TYPES", "") or "{}")
+    except ValueError:
+        table = {}
+    kind = table.get(key) if isinstance(table, dict) else None
+    return kind if isinstance(kind, str) and TYPE.match(kind) else E.get("JIRA_ISSUE_TYPE", "Task")
+
+
 def issue(ticket):
     """Check what came in and shape it for Jira. Raises ValueError when it is not a ticket."""
     summary = " ".join(str(ticket["summary"]).split())[:200]
@@ -75,8 +90,9 @@ def issue(ticket):
     labels = [l for l in (ticket.get("labels") or []) if isinstance(l, str) and LABEL.match(l)][:5]
     if not summary or not description.strip():
         raise ValueError("empty")
-    return {"fields": {"project": {"key": project(ticket.get("product"))},
-                       "issuetype": {"name": E.get("JIRA_ISSUE_TYPE", "Task")},
+    key = project(ticket.get("product"))
+    return {"fields": {"project": {"key": key},
+                       "issuetype": {"name": issue_type(key)},
                        "summary": summary, "description": document(description), "labels": labels}}
 
 
@@ -182,4 +198,4 @@ def handler(e, ctx):
 
 # This last line only pads the file. The function is uploaded as plain text, and a zip file
 # survives that only when its length and checksum happen to be plain characters too.
-# upload: ahaxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# upload: abx
