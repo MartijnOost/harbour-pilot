@@ -21,6 +21,7 @@ import { runClients } from "./clients.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
 import { maxPercentage, confirmedRules } from "./rules-in-force.mjs"
 import { checkVisitorAgent } from "./agent-checks.mjs"
+import { runEvals } from "./evals.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -407,6 +408,14 @@ async function main() {
   // two shoppers and a brand team's agent, each within its charter.
   const clientRound = await runClients({ now }).catch((error) => ({ findings: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...clientRound.findings)
+  // The agents' test sets: one score per agent, kept with the version of its instructions.
+  const agents = await runEvals({
+    ask: (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true, timeout: 150000 }),
+    countPromotions: async () => (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count,
+    checks: results.map((r) => ({ id: r.id, status: r.status })),
+    previous: previous.agents,
+    now,
+  }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   const failed = results.filter((r) => r.status === "fail")
   const report = {
     run_at: now,
@@ -417,6 +426,7 @@ async function main() {
     developer,
     clients: clientRound.stats,
     visitor_agent: agentRound.stats,
+    agents,
     rules_in_force: teamRules().length,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
@@ -428,6 +438,7 @@ async function main() {
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
   console.log(`Client agents: ${JSON.stringify(report.clients)}`)
   console.log(`Visitor's agent: ${JSON.stringify(report.visitor_agent)}`)
+  console.log(`Agents' test sets: ${JSON.stringify((report.agents?.agents ?? []).map((x) => `${x.id} ${x.passed}/${x.total}`))}${report.agents?.error ? ` (${report.agents.error})` : ""}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
