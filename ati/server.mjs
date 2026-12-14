@@ -26,6 +26,7 @@ import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-chan
 import { makeAccess } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
+import { gate, stops } from "./gate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
@@ -183,7 +184,9 @@ async function handleRequest(input, ip, { playing = null, handedBy = null, holdM
 
   const { token, requester } = await session(input.role)
   const judged = agent ? { source: "typed request", answers: null } : await judge(text)
-  const decision = decide({ text, agent, answers: judged.answers, requester, contract })
+  // The security gate looks at the request itself. In watch mode it records what it would do and stops nothing.
+  const guard = gate(judged.answers)
+  const decision = stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
   const id = randomUUID()
   const base = {
     id,
@@ -192,6 +195,7 @@ async function handleRequest(input, ip, { playing = null, handedBy = null, holdM
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
+    gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on } : null,
     verdict: decision.verdict,
     reason: decision.reason,
     questions: decision.questions,

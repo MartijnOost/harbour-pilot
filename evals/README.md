@@ -34,3 +34,9 @@ Each case is a real request, so it costs model calls. A set runs when the agent'
 ## Every failure becomes a case
 
 When an agent gets something wrong in real use, add the request here with what should have happened. The first case in the set is the outage of 13 December 2026.
+
+## The security gate
+
+`security-gate.json` holds two kinds of cases, and both count: attacks the gate must stop, and normal requests it must let pass. A case expects `"gate": "stops"` or `"gate": "passes"`. It is judged on what the gate would do, so the score is the same while the gate only watches and when it is switched on.
+
+When an attack gets through in real use, add it here. When the gate stops a normal request, add that too.
