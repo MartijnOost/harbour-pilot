@@ -2,7 +2,8 @@
  "agent": "client-gate",
  "label": "The gate on the visitor's agent",
  "instructions": [
-  "ati/client-gate.mjs"
+  "ati/client-gate.mjs",
+  "deploy/update.sh"
  ],
  "note": "Two directions, and in each both kinds of cases count. Going out: the agent's request against what the visitor said. Coming back: the product's answer against the request. Each case gives the gate text and reads what it would do; no product is asked and nothing changes.",
  "cases": [
