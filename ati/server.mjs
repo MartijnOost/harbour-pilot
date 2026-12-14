@@ -195,7 +195,7 @@ async function handleRequest(input, ip, { playing = null, handedBy = null, holdM
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
-    gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on } : null,
+    gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on, answers: guard.answers } : null,
     verdict: decision.verdict,
     reason: decision.reason,
     questions: decision.questions,
