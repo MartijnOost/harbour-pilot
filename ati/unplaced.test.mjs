@@ -42,7 +42,7 @@ test("'none of these' is an answer: nothing is asked, and it goes on the list", 
 test("picking a product without an agent: not asked, kept with the product's name", async () => {
   const { out, kept, asked } = await run("orders")
   assert.equal(out.routed.front_door, false); assert.equal(asked, 0)
-  assert.match(out.say, /Orders, picking and delivery\. That product has no agent yet/)
+  assert.match(out.say, /Orders, picking and delivery\. That service has no agent yet/)
   assert.deepEqual([kept[0].kind, kept[0].product], ["no-agent", "orders"])
 })
 
