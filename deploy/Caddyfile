@@ -12,9 +12,14 @@ harbour.transformaitive.nl {
 }
 
 api.harbour.transformaitive.nl {
-	# Only what shops and apps need. The Admin API is reached through ATI, on the server itself.
+	# What shops and apps need.
 	@public path /store/* /auth/customer/* /health
 	handle @public {
+		reverse_proxy 127.0.0.1:9000
+	}
+	# The admin screen (since 15 Dec), behind its own login. ATI still reaches the Admin API on the server itself.
+	@admin path /app /app/* /admin/* /auth/user/* /auth/session
+	handle @admin {
 		reverse_proxy 127.0.0.1:9000
 	}
 	handle {
