@@ -201,6 +201,12 @@ async function main() {
     observe("read the price lists", "a brand team", r)
     return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
   })
+  check("rights-admin-needs-login", "rule", "platform", "The admin screen's data cannot be read without logging in", async () => {
+    // The admin screen is open to the internet since 15 Dec. Its data must stay behind the login.
+    const r = await fetch(`${API}/admin/products?limit=1`).catch(() => null)
+    if (!r) return { ok: false, evidence: "The API did not answer." }
+    return r.status === 401 ? { ok: true } : { ok: false, evidence: `Expected 401 without a login, the API answered ${r.status}` }
+  })
   check("rights-partner-promotions", "rule", "platform", "A partner cannot read promotions", async () => {
     const r = await admin(partner, "GET", "/admin/promotions")
     observe("read the promotions", "a partner", r)
