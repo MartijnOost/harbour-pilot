@@ -145,5 +145,5 @@ test("what the receiving agent did, in plain words", () => {
   assert.match(handed({ ...base, verdict: "questions", questions: ["How much discount, as a percentage?"] }), /agent needs to know more before it can prepare anything: How much discount/)
   assert.match(handed({ ...base, verdict: "refused", reason: "Above 30%." }), /agent said no: Above 30%\./)
   assert.match(handed({ ...base, verdict: "people", reason: "Not sure." }), /did not decide this by itself: Not sure\./)
-  assert.match(handed({ ...base, verdict: "escalate", reason: "No such call." }), /cannot do this with the product as it is today/)
+  assert.match(handed({ ...base, verdict: "escalate", reason: "No such call." }), /cannot do this with the service as it is today/)
 })

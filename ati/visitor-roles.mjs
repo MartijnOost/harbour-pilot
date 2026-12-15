@@ -130,13 +130,13 @@ export function place(role, answers) {
   const p = (id) => a[id] ?? 0
   const always = "A typed role has no login of its own, so a change is never prepared for it. Ask for one and it goes to the team's board as a proposal, with what it would take to give this role its own rights."
   if (p("not_a_role") >= HIGH) {
-    return { base: "partner-agent", nearest: "partner-agent", reading: "not_a_role", feedback: `I could not read "${role}" as a job, a team or a kind of party around a retailer. You can still play it. I treat it as an outside party, which the product trusts least: today it lets outside parties look at nothing. ${always}` }
+    return { base: "partner-agent", nearest: "partner-agent", reading: "not_a_role", feedback: `I could not read "${role}" as a job, a team or a kind of party around a retailer. You can still play it. I treat it as an outside party, which the service trusts least: today it lets outside parties look at nothing. ${always}` }
   }
   if (p("owns_product") >= HIGH) {
-    return { base: "purchasing", nearest: "purchasing", reading: "owner", feedback: `"${role}" sounds like the team that owns the product, or someone with full rights. Nobody gets those rights by typing them. You can play it as a colleague inside the retailer: you may look at promotions, campaigns, prices and products, and propose. ${always}` }
+    return { base: "purchasing", nearest: "purchasing", reading: "owner", feedback: `"${role}" sounds like the team that owns the service, or someone with full rights. Nobody gets those rights by typing them. You can play it as a colleague inside the retailer: you may look at promotions, campaigns, prices and products, and propose. ${always}` }
   }
   if (p("outside_party") >= HIGH && p("inside_retailer") < HIGH) {
-    return { base: "partner-agent", nearest: "partner-agent", reading: "outside", feedback: `I read "${role}" as a party outside the retailer, closest to an outside partner. The product trusts outside parties least: today it lets them look at nothing, so expect "not allowed" on most questions. ${always}` }
+    return { base: "partner-agent", nearest: "partner-agent", reading: "outside", feedback: `I read "${role}" as a party outside the retailer, closest to an outside partner. The service trusts outside parties least: today it lets them look at nothing, so expect "not allowed" on most questions. ${always}` }
   }
   const nearest = p("sells") > p("buys") ? "fresh-marketing" : "purchasing"
   if (p("inside_retailer") >= HIGH) {

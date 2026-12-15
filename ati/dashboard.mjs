@@ -25,7 +25,7 @@ const CACHE = new URL("./dashboards.json", import.meta.url)
 const DAY = 864e5
 
 export const TEAMS = {
-  "promotions-pricing": { label: "Promotions & Pricing team", about: "Owns the promotions and pricing product and its API. Other teams and agents ask it for things in plain language (ATI). It wants to know what is asked of it, what its product does wrong, and what is waiting for its decision." },
+  "promotions-pricing": { label: "Promotions & Pricing team", about: "Owns the promotions and pricing service and its API. Other teams and agents ask it for things in plain language (ATI). It wants to know what is asked of it, what its service does wrong, and what is waiting for its decision." },
   "fresh-marketing": { label: "Harbour Fresh marketing team", brand: "fresh", about: "Runs the offers of the brand Harbour Fresh. It asks Promotions & Pricing for promotions. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
   "market-marketing": { label: "Harbour Market marketing team", brand: "market", about: "Runs the offers of the brand Harbour Market. It asks Promotions & Pricing for promotions. It wants to know which of its offers run, what happened to its requests, and what it is waiting for." },
 }
@@ -108,11 +108,11 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     const ours = (health?.checks ?? []).filter((c) => c.owner === "Promotions & Pricing")
     const open = ours.filter((c) => c.status === "fail")
     if (health) {
-      metric("findings_open", "Open findings on our product", open.length, "What the QA agent, the explorers and the client agents found and is not fixed")
+      metric("findings_open", "Open findings on our service", open.length, "What the QA agent, the explorers and the client agents found and is not fixed")
       metric("checks_holding", "Checks that hold", ours.length - open.length, "Checks on this team's product that pass")
       if (open.length) metric("oldest_finding", "Oldest open finding", Math.max(...open.map((c) => days(c.first_failed, now))), "Days the oldest finding has been open", "days")
       bars("findings_by_kind", "Open findings by kind", count(open, (c) => c.kind), { rule: "Rule", contract: "Contract", flow: "Flow", meaning: "Meaning" }, "Open findings on this team's product by kind")
-      lists.push({ id: "findings_list", label: "Open findings, oldest first", about: "Open findings on this team's product", items: [...open].sort((a, b) => new Date(a.first_failed) - new Date(b.first_failed)).slice(0, 8).map((c) => ({ text: c.title, note: `${c.kind} · open for ${days(c.first_failed, now)} day(s)` })) })
+      lists.push({ id: "findings_list", label: "Open findings, oldest first", about: "Open findings on this team's service", items: [...open].sort((a, b) => new Date(a.first_failed) - new Date(b.first_failed)).slice(0, 8).map((c) => ({ text: c.title, note: `${c.kind} · open for ${days(c.first_failed, now)} day(s)` })) })
     }
     const draft = currentDraft()
     if (draft) {

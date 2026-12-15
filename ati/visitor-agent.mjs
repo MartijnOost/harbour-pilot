@@ -157,7 +157,7 @@ export function route(answers, { proposes = false, chosen = null } = {}) {
   const scored = NODES.map((n) => ({ node: n, p: answers[NODE_QUESTION[n.id]] ?? 0 })).sort((a, b) => b.p - a.p)
   const [first, second] = scored
   if (first.p < HIGH || (second && second.p >= HIGH && first.p - second.p < 0.15)) {
-    return { hold: "unclear", reason: "I could not tell which product this is for. Pick one below, or say that it is none of these." }
+    return { hold: "unclear", reason: "I could not tell which service this is for. Pick one below, or say that it is none of these." }
   }
   return { to: first.node, wants_new: (answers.new_capability ?? 0) >= HIGH, unsure_new: (answers.new_capability ?? 0) > LOW && (answers.new_capability ?? 0) < HIGH }
 }
@@ -308,7 +308,7 @@ export function handed(h) {
     case "questions": return `${them} needs to know more before it can prepare anything: ${(h.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean).join(" ") || clip(h.reason, 300)}`
     case "refused": return `${them} said no: ${clip(h.reason, 300)}`
     case "people": return `${them} did not decide this by itself: ${clip(h.reason, 300)}`
-    case "escalate": return `${them} cannot do this with the product as it is today: ${clip(h.reason, 300)}`
+    case "escalate": return `${them} cannot do this with the service as it is today: ${clip(h.reason, 300)}`
     default: return `${them} gave no answer I can pass on.`
   }
 }
@@ -339,7 +339,7 @@ function plain(front) {
  */
 export async function turn({ role, messages, product = null }, deps) {
   const conversation = (Array.isArray(messages) ? messages : []).slice(-12).map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
-  if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's product, and I will put it to them in your name." }
+  if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's service, and I will put it to them in your name." }
 
   const reply = readJson(await model(AGENT, { represents: role.label, conversation }, { fixture: "VISITOR_AGENT_FIXTURE" }))
   const say = clip(reply.say, 500)
@@ -379,7 +379,7 @@ export async function turn({ role, messages, product = null }, deps) {
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
   if (!routed.to.front_door) {
     keep("no-agent", routed.to)
-    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That product has no agent yet, so I cannot ask it in your name. ${LATER}` }
+    return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That service has no agent yet, so I cannot ask it in your name. ${LATER}` }
   }
 
   // 2. The product's side: the product itself, as for anyone.
