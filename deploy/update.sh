@@ -18,6 +18,10 @@ step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
 cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
 
 ENVB="set -a && . /etc/harbour/backend.env && set +a"
+# The admin screen is on (15 Dec): a person logs in there to show the backend. It has its own login.
+sed -i 's/^DISABLE_MEDUSA_ADMIN=.*/DISABLE_MEDUSA_ADMIN=false/' /etc/harbour/backend.env
+sed -i 's#^ADMIN_CORS=.*#ADMIN_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl#' /etc/harbour/backend.env
+sed -i 's#^AUTH_CORS=.*#AUTH_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl#' /etc/harbour/backend.env
 # The tester's member account needs a password the seed can use.
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env || echo "HARBOUR_PW_MEMBER=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/backend.env || grep "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env >> /etc/harbour/backend.env

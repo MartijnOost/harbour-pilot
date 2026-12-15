@@ -4,7 +4,8 @@ loadEnv(process.env.NODE_ENV || 'development', process.cwd())
 
 module.exports = defineConfig({
   admin: {
-    // The pilot server runs without the admin dashboard.
+    // The admin dashboard is on unless the setting says otherwise. It asks its own server.
+    backendUrl: process.env.ADMIN_BACKEND_URL || '/',
     disable: process.env.DISABLE_MEDUSA_ADMIN === 'true',
   },
   projectConfig: {

@@ -47,12 +47,12 @@ sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='harbour'" | 
 
 cat > /etc/harbour/backend.env <<ENV
 NODE_ENV=production
-DISABLE_MEDUSA_ADMIN=true
+DISABLE_MEDUSA_ADMIN=false
 DATABASE_URL=postgres://harbour:$PG_PASSWORD@localhost:5432/harbour
 REDIS_URL=redis://localhost:6379
 STORE_CORS=https://harbour.transformaitive.nl
-ADMIN_CORS=https://harbour.transformaitive.nl
-AUTH_CORS=https://harbour.transformaitive.nl
+ADMIN_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl
+AUTH_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl
 JWT_SECRET=$JWT_SECRET
 COOKIE_SECRET=$COOKIE_SECRET
 AUTH_MFA_ENCRYPTION_KEY=$AUTH_MFA_ENCRYPTION_KEY
