@@ -118,5 +118,6 @@ test("the mail says it can be replied to only when a reply address is set up", a
     const again = setup(); await again.t.open(body, { role: "fresh-marketing" })
     assert.match(again.mails[0].reply_to, /^reply\+[\w-]{10,40}@reply\.example$/)
     assert.match(again.mails[0].text, /Or reply to this mail in your own words/)
+    assert.match(again.mails[0].text, /If you reply with only "yes", this happens: send it on, reworded, with this text: "Give Harbour Fresh members 20% off next weekend"/)
   } finally { delete process.env.TRIAGE_REPLY_DOMAIN }
 })
