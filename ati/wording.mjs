@@ -131,6 +131,7 @@ export function factsOf(body) {
     ? {
         ...(u.percentage != null ? { percentage: u.percentage } : {}),
         ...(u.audience ? { for: u.audience === "Members" ? "members" : "everyone" } : {}),
+        ...(u.products?.length ? { on: u.products } : {}),
         ...(u.period?.starts_at && u.period?.ends_at ? { period: u.period.label, from: when(u.period.starts_at), until: when(u.period.ends_at) } : {}),
       }
     : null

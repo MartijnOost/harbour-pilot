@@ -30,7 +30,7 @@ import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
 import { makeTriage, needsPerson, page as triagePage } from "./triage.mjs"
-import { translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
+import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
@@ -60,7 +60,7 @@ const ROLES = {
     label: "Purchasing team", kind: "team", email: "purchasing@harbour.test", env: "HARBOUR_PW_PURCHASING", proposes: true,
     about: "The team that buys the stock for both brands and watches the margin. It wants a promotion when there is too much of something, and it wants to know what a promotion costs.",
     can: "It may look at promotions, campaigns, prices and products. It may not start a promotion: what it asks for goes to the team's board as a proposal.",
-    example: "We have too much stock. Propose 20% off for members next weekend",
+    example: "We have too many strawberries. Propose 20% off for members next weekend",
   },
   // The owning team itself, when it states what its own product should do.
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
@@ -152,7 +152,7 @@ function summarise(decision, result, role) {
   if (promotion) {
     const u = decision.understood
     const day = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-    return `Done. Promotion ${promotion.code} is active: ${u.percentage}% off for ${u.audience === "Members" ? "members" : "everyone"}, ${day(u.period.starts_at)} to ${day(u.period.ends_at)}. It is applied automatically at checkout and shows as a banner in the shop.`
+    return `Done. Promotion ${promotion.code} is active: ${u.percentage}% off ${u.products?.length ? `${u.products.join(", ")} ` : ""}for ${u.audience === "Members" ? "members" : "everyone"}, ${day(u.period.starts_at)} to ${day(u.period.ends_at)}. It is applied automatically at checkout and shows as a banner in the shop.`
   }
   const list = Object.values(last.response ?? {}).find(Array.isArray)
   return list ? `${list.length} result(s) from ${last.method} ${last.path.split("?")[0]}.` : "Done."
@@ -250,6 +250,15 @@ async function inCalls(request, id) {
   return t?.passed ? t : null
 }
 
+/** What the shop sells, by title: the list a model may pick from. Read with the requester's own rights. */
+async function catalogue(token) {
+  try {
+    const r = await fetch(`${API}/admin/products?limit=200&fields=id,title`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) })
+    const json = await r.json()
+    return (json.products ?? []).filter((p) => p?.id && typeof p.title === "string").map((p) => ({ id: p.id, title: p.title }))
+  } catch { return [] }
+}
+
 async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
@@ -267,6 +276,14 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   // (AI_TRANSLATION) and the calls passed their checks. Otherwise it is handled as code decided above.
   const translated = stops(guard) ? null : await inCalls({ text, agent, answers: judged.answers, source: input.source, decision }, id)
   if (translated?.plan) decision = { verdict: "accept", capability: "read, translated from the request", plan: translated.plan }
+  // A discount on some products only: a model picks them from the shop's own list, code and the judge check
+  // the picks, and code builds the call. Without checked picks the service still says it cannot do this yet.
+  let picked = null
+  if (decision.verdict === "escalate" && decision.kind === "product" && !agent && !["tester", "agent"].includes(input.source)) {
+    picked = await pickProducts({ text, catalogue: await catalogue(token) }).catch(() => null)
+    if (picked && input.source !== "sandbox") recordTranslation(TRANSLATION_FILE, id, picked)
+    if (picked?.passed) decision = decide({ text, agent, answers: judged.answers, requester, contract, products: picked.products })
+  }
   const base = {
     id,
     requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}), ...(handedBy ? { handed_by: handedBy } : {}) },
@@ -281,7 +298,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     understood: decision.understood,
     capability: decision.capability,
     plan: decision.plan?.map(({ save, ...call }) => call),
-    ...(translated?.plan ? { translation: { by: "model", checked_by: translated.judge?.source ?? null } } : {}),
+    ...(translated?.plan || picked?.passed ? { translation: { by: "model", checked_by: (translated ?? picked).judge?.source ?? null } } : {}),
   }
 
   if (decision.verdict !== "accept") {
