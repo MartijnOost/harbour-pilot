@@ -269,10 +269,10 @@ export const PICK_SYSTEM = `A request asks for a discount on some products only.
 
 You get \`request\` and \`products\`: the titles of the products the shop sells.
 
-Reply with the titles the request means, copied exactly from \`products\`: ten at most. Take only products the request names, by their own name or by a word in their title. If the request names a kind of product the list does not hold, or you cannot tell which ones are meant, give none and say in "cannot" why.
+Reply with the titles the request means, copied exactly from \`products\`: ten at most. Take only products the request names, by their own name or by a word in their title. If the request names a kind of product the list does not hold, or you cannot tell which ones are meant, give none and say in "cannot" why. If the request names products the shop does not sell at all, list them in "missing", in the request's own words.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):
-{"products": ["a title from the list"], "cannot": ""}`
+{"products": ["a title from the list"], "missing": ["a product the request names and the shop does not sell"], "cannot": ""}`
 
 export const PICK_CHECKS = {
   wrong_products: {
@@ -291,6 +291,9 @@ export const PICK_CHECKS = {
 export function checkPicks(reply, { text, catalogue }) {
   const no = (why) => ({ ok: false, why })
   const titles = reply?.products
+  // What the request names and the shop does not sell. Code keeps only words that are in the request and in no title.
+  const missing = [...new Set((Array.isArray(reply?.missing) ? reply.missing : []).map((m) => clip(m, 40).toLowerCase()).filter((m) => m && rooted(m, text) && !catalogue.some((p) => wordsOf(p.title).some((w) => w.length >= 4 && rooted(w, m)))))].slice(0, 5)
+  if (missing.length) return { ok: false, why: `the shop does not sell it (${missing.join(", ")})`, missing }
   if (!Array.isArray(titles) || !titles.length) return no(clip(reply?.cannot, 1) ? `the model cannot tell which products: ${clip(reply.cannot, 120)}` : "no product came back")
   if (titles.length > 10) return no("more than ten products")
   const products = []
@@ -321,7 +324,7 @@ export async function pickProducts({ text, catalogue }, { mode = translationMode
     return left(`no translation: ${clip(error?.message ?? error, 80)}`)
   }
   const exact = checkPicks(reply, { text, catalogue })
-  if (!exact.ok) return left(`code held it: ${exact.why}`)
+  if (!exact.ok) return left(`code held it: ${exact.why}`, exact.missing ? { missing: exact.missing } : {})
   let judged
   try {
     judged = await judge({ request: text, picked: exact.products.map((p) => p.title) }, PICK_CHECKS, "`request` asks a shop for a discount on some products. `picked` are the products of the shop that were chosen for it.")

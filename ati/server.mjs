@@ -12,7 +12,7 @@
  */
 import { createServer } from "node:http"
 import { randomUUID, createHash } from "node:crypto"
-import { appendFileSync, readFileSync, existsSync } from "node:fs"
+import { appendFileSync, readFileSync, existsSync, writeFileSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
@@ -29,7 +29,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
-import { makeTriage, needsPerson, page as triagePage } from "./triage.mjs"
+import { makeTriage, needsPerson, page as triagePage, sendMail } from "./triage.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
@@ -250,6 +250,22 @@ async function inCalls(request, id) {
   return t?.passed ? t : null
 }
 
+const ASKED_FOR_FILE = new URL("./asked-for.json", import.meta.url)
+/** Counts what was asked for and is not sold. The second request for a product sends one mail to the team that owns the products. */
+function askedFor(names) {
+  let seen = {}
+  try { if (existsSync(ASKED_FOR_FILE)) seen = JSON.parse(readFileSync(ASKED_FOR_FILE, "utf8")) } catch { seen = {} }
+  for (const name of names) {
+    const s = (seen[name] ??= { times: 0, mailed: false })
+    s.times += 1
+    if (s.times >= 2 && !s.mailed) {
+      s.mailed = true
+      sendMail({ kind: "triage", subject: `Asked for and not sold: ${name}`, text: [`For the team of Catalogue and stock.`, "", `A discount on "${name}" was asked for ${s.times} times. The shop does not sell it, so nothing was prepared.`, "", "Adding a product is something the catalogue can do today, in the admin screen. So this is yours to decide, and it is not a ticket.", "If it should not be sold, there is nothing to do."].join("\n") }).catch(() => {})
+    }
+  }
+  try { writeFileSync(ASKED_FOR_FILE, JSON.stringify(seen)) } catch { /* a count that cannot be kept must not stop an answer */ }
+}
+
 /** What the shop sells, by title: the list a model may pick from. Read with the requester's own rights. */
 async function catalogue(token) {
   try {
@@ -283,6 +299,13 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     picked = await pickProducts({ text, catalogue: await catalogue(token) }).catch(() => null)
     if (picked && input.source !== "sandbox") recordTranslation(TRANSLATION_FILE, id, picked)
     if (picked?.passed) decision = decide({ text, agent, answers: judged.answers, requester, contract, products: picked.products })
+    // The shop does not sell what was named. That is no gap in this service: the asker hears it, and can ask again.
+    // When it is asked for again, the team that owns the products gets a mail: adding a product is something
+    // their own service can do today, so it is work for a person and not a ticket.
+    else if (picked?.missing?.length) {
+      decision = { verdict: "refused", kind: "not-sold", reason: `The shop does not sell ${picked.missing.join(", ")}, so no discount was prepared. If you meant another product, ask again with its name.` }
+      if (!["sandbox", "tester", "agent"].includes(input.source)) askedFor(picked.missing)
+    }
   }
   const base = {
     id,

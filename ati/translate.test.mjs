@@ -187,3 +187,12 @@ test("with checked picks code limits the discount to those products; without the
   assert.ok(body.rules.some((r) => r.attribute === "sales_channel_id" && r.values[0] === "sc_1"), "the requester's own sales channel is still set by code")
   assert.equal(decide({ text: "Give our members 10% off next weekend", agent: null, answers: { ...answers, names_products: 0.05 }, requester, contract: c }).plan.at(-1).body.application_method.target_rules, undefined)
 })
+
+test("what the request names and the shop does not sell is told apart from what the model could not match", async () => {
+  const none = checkPicks({ products: [], missing: ["Strawberries"], cannot: "No product has strawberries in its title." }, { text: "Give our members 20% off strawberries next weekend", catalogue: [shop[2], shop[3]] })
+  assert.deepEqual([none.ok, none.missing], [false, ["strawberries"]])
+  assert.equal(checkPicks({ products: [], missing: ["mangos"] }, { text: ask, catalogue: shop }).missing, undefined, "a word that is not in the request is not taken from the model")
+  assert.equal(checkPicks({ products: ["Bananas"], missing: ["bananas"] }, { text: "20% off bananas", catalogue: shop }).ok, true, "what the shop does sell is not missing")
+  const t = await pickProducts({ text: "Give our members 20% off strawberries next weekend", catalogue: [shop[2]] }, { mode: "on", model: async () => JSON.stringify({ products: [], missing: ["strawberries"] }), judge: fine })
+  assert.deepEqual([t.passed, t.missing], [false, ["strawberries"]])
+})

@@ -69,7 +69,7 @@ async function askModel(user) {
 }
 
 /** Sends the mail through the mail service, when one is connected. Never throws. */
-async function sendMail(mail) {
+export async function sendMail(mail) {
   if (!process.env.TRIAGE_MAIL_URL) return { sent: false, why: "no mail service is connected" }
   try {
     const response = await fetch(process.env.TRIAGE_MAIL_URL, {
