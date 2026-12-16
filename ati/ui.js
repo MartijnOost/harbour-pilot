@@ -439,7 +439,7 @@
         if (!speaker) return;
         el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
         el('talk').innerHTML = messages.length
-          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
+          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.front_door?.with_person ? `<div class="side">A person on the team got a mail about this. ${m.outcome ? esc(m.outcome) : `<button data-outcome="${esc(m.r.front_door.id)}">What became of it?</button>`}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
           : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
       };
@@ -506,6 +506,11 @@
         if (t.matches('[data-yes]')) decide(t.dataset.yes, true, t);
         if (t.matches('[data-no]')) decide(t.dataset.no, false, t);
         if (t.matches('[data-otherrole]')) { own = null; ownNote = ''; messages = []; el('who').innerHTML = ''; draw(); }
+        if (t.matches('[data-outcome]')) {
+          const m = messages.find((x) => x.r?.front_door?.id === t.dataset.outcome);
+          try { const o = await (await fetch(ATI_URL + '/ati/outcome?id=' + encodeURIComponent(t.dataset.outcome))).json(); if (m) m.outcome = o.outcome || (o.state === 'waiting' ? 'It still waits for a person.' : 'Nothing is known about it.'); } catch { if (m) m.outcome = 'It could not be looked up just now.'; }
+          draw();
+        }
         if (t.matches('[data-confirm]')) {
           const m = messages.find((x) => x.r?.front_door?.id === t.dataset.confirm);
           t.disabled = true; t.textContent = 'Calling the API…';

@@ -27,7 +27,7 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
 {
  "file": "the file to change, exactly as given, or empty when you propose nothing",
  "edits": [{ "find": "text that occurs exactly once in that file, copied exactly, including spaces and line breaks", "replace": "what to put in its place" }],
- "explanation": "for the team, in plain language: what changes and why, at most 3 sentences",
+ "explanation": "for the team, in plain language: what changes and why, at most 3 sentences. If this would be better kept out of code, as a rule the team confirms as data or as a judgement an agent makes, add one more sentence that says so",
  "also_affects": "what else behaves differently after this change, in one plain sentence, or empty",
  "why_not": "only when you propose nothing: why"
 }
