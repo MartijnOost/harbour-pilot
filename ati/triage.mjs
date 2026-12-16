@@ -60,7 +60,7 @@ ${FORMAT}`,
 
 You get \`request\`, \`asked_by\` and \`doubt\` (why this came to the team).
 
-Draft a text for each of the three choices, in plain words, as a short message to the one who asked. Promise no date. Add no number or name that the request does not hold.
+Draft a text for each of the three choices, in plain words, as a short message to the one who asked, one or two sentences. Promise nothing: no date, and no later message. Add no number or name that the request does not hold.
 - "will-add": that the team will add it.
 - "will-not": that the team will not, in one neutral sentence. Give no reason of your own.
 - "ask": the one question the team would most likely need answered first.

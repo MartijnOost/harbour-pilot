@@ -814,7 +814,7 @@ createServer(async (req, res) => {
         if (raw.length > 4000) return send(413, { error: "Request too large" })
       }
       const words = String(JSON.parse(raw || "{}").text ?? "").slice(0, 1000)
-      const back = (line) => sendMail({ kind: "triage", subject: `[${item.ref}] ${line}`.slice(0, 110), text: [`Reference ${item.ref}`, "", `You replied: "${words}"`, "", line, "", `The choices are still open here: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/triage/${key}`].join("\n"), reply_to: process.env.TRIAGE_REPLY_DOMAIN ? `reply+${key}@${process.env.TRIAGE_REPLY_DOMAIN}` : undefined }).catch(() => {})
+      const back = (line) => sendMail({ kind: "triage", subject: `[${item.ref}] ${line}`.slice(0, 110), text: [`Reference ${item.ref}`, "", `You replied: "${words}"`, "", line, "", triage.find(key)?.state === "waiting" ? `The choices are still open here: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/triage/${key}` : `The whole trail: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/ref/${item.ref}`].join("\n"), reply_to: process.env.TRIAGE_REPLY_DOMAIN ? `reply+${key}@${process.env.TRIAGE_REPLY_DOMAIN}` : undefined }).catch(() => {})
       if (item.state !== "waiting") { back(`This was already handled: ${item.outcome ?? item.state}`); return send(200, { handled: false }) }
       const read = await readReply(item, words)
       if (read.unclear) { back(`Nothing was done, because ${read.unclear}. Reply again, or use a link.`); return send(200, { handled: false, why: read.unclear }) }
