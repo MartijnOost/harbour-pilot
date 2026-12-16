@@ -60,7 +60,7 @@ const ROLES = {
     label: "Purchasing team", kind: "team", email: "purchasing@harbour.test", env: "HARBOUR_PW_PURCHASING", proposes: true,
     about: "The team that buys the stock for both brands and watches the margin. It wants a promotion when there is too much of something, and it wants to know what a promotion costs.",
     can: "It may look at promotions, campaigns, prices and products. It may not start a promotion: what it asks for goes to the team's board as a proposal.",
-    example: "We have too many strawberries. Propose 20% off for members next weekend",
+    example: "We have too many bananas. Propose 20% off for members next weekend",
   },
   // The owning team itself, when it states what its own product should do.
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
