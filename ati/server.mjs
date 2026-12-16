@@ -29,7 +29,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
-import { makeTriage, needsPerson, page as triagePage, sendMail } from "./triage.mjs"
+import { makeTriage, needsPerson, page as triagePage, sendMail, readReply } from "./triage.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
@@ -779,6 +779,27 @@ createServer(async (req, res) => {
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
     }
     // The page behind a link in a triage mail, and the person's choice on it. The link carries its own key.
+    // A reply by mail to a triage mail, handed on by the mail service. The key in the reply address is the proof,
+    // as the key in a link is. The reply is read, checked and then handled exactly like a press on a button.
+    if (req.method === "POST" && /^\/ati\/triage\/[\w-]+\/reply$/.test(path)) {
+      const key = path.split("/")[3]
+      const item = triage.find(key)
+      if (!item) return send(404, { error: "Nothing waits under this key." })
+      if (limited(ip, "trr", 30, 10 * 60e3)) return send(429, { error: "Too many." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 4000) return send(413, { error: "Request too large" })
+      }
+      const words = String(JSON.parse(raw || "{}").text ?? "").slice(0, 1000)
+      const back = (line) => sendMail({ kind: "triage", subject: `[${item.ref}] ${line}`.slice(0, 110), text: [`Reference ${item.ref}`, "", `You replied: "${words}"`, "", line, "", `The choices are still open here: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/triage/${key}`].join("\n"), reply_to: process.env.TRIAGE_REPLY_DOMAIN ? `reply+${key}@${process.env.TRIAGE_REPLY_DOMAIN}` : undefined }).catch(() => {})
+      if (item.state !== "waiting") { back(`This was already handled: ${item.outcome ?? item.state}`); return send(200, { handled: false }) }
+      const read = await readReply(item, words)
+      if (read.unclear) { back(`Nothing was done, because ${read.unclear}. Reply again, or use a link.`); return send(200, { handled: false, why: read.unclear }) }
+      const result = await triage.choose(key, read.action, read.text, TRIAGE_ACTS)
+      back(result.status === 200 ? `Done. ${result.message}` : `Nothing was done. ${result.message}`)
+      return send(200, { handled: result.status === 200, action: read.action })
+    }
     if (path.startsWith("/ati/triage/")) {
       const key = path.slice("/ati/triage/".length)
       const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body) }

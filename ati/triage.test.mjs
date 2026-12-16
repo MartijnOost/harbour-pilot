@@ -87,3 +87,36 @@ test("a request for the shop's range goes to the team that owns the products, wi
   assert.deepEqual([done.status, t.outcome("r1").state], [200, "will be added"])
 })
 const keyOf2 = (mails) => mails[0].text.match(/\/ati\/triage\/([\w-]+)\?do=will-add/)[1]
+
+// ---- A reply by mail ----
+import { readReply } from "./triage.mjs"
+const waiting = { kind: "doubt", request: "Give our members 20% off next weekend", drafts }
+const sure = async () => ({ source: "fixture", answers: { misreads: 0.04 } })
+
+test("a plain yes does what was advised; anything else is read, held and checked", async () => {
+  assert.deepEqual(await readReply(waiting, "Yes."), { action: "send-on", text: drafts.texts["send-on"] })
+  assert.match((await readReply({ ...waiting, drafts: { texts: {}, advice: null } }, "yes")).unclear, /no advice/)
+  const reads = (r) => async () => JSON.stringify(r)
+  assert.deepEqual(await readReply(waiting, "Ask them which members they mean", { model: reads({ choice: "answer", text: "Which members do you mean?" }), judge: sure }), { action: "answer", text: "Which members do you mean?" })
+  const unclear = async (reply, o) => (await readReply(waiting, reply, { judge: sure, ...o })).unclear
+  assert.match(await unclear("hmm", { model: reads({ choice: "unclear", text: "" }) }), /not clear which choice/)
+  assert.match(await unclear("approve it", { model: reads({ choice: "approve", text: "ok" }) }), /not clear which choice/)
+  assert.match(await unclear("answer them", { model: reads({ choice: "answer", text: "You get 30% instead." }) }), /a number that the reply did not/)
+  assert.match(await unclear("answer them", { model: reads({ choice: "answer", text: "See https://x.example" }) }), /no text to send/)
+  assert.match(await unclear("answer them", { model: reads({ choice: "answer", text: "No." }), judge: async () => ({ source: "f", answers: { misreads: 0.6 } }) }), /not sure the reply was read right/)
+  assert.match(await unclear("answer them", { model: reads({ choice: "answer", text: "No." }), judge: async () => ({ source: "none", answers: null }) }), /could not be checked/)
+  assert.match(await unclear("answer them", { model: async () => { throw new Error("x") } }), /could not be read/)
+  assert.match(await unclear("send it on", { model: reads({ choice: "send-on", text: "x" }) }) ?? "ok", /ok/)
+  assert.match((await readReply({ ...waiting, sent_on: true }, "send it on", { model: reads({ choice: "send-on", text: "x" }), judge: sure })).unclear, /not clear which choice/, "a choice that is no longer open cannot be replied into")
+})
+
+test("the mail says it can be replied to only when a reply address is set up", async () => {
+  const { t, mails } = setup(); await t.open(body, { role: "fresh-marketing" })
+  assert.equal(mails[0].reply_to, undefined); assert.ok(!mails[0].text.includes("reply to this mail"))
+  process.env.TRIAGE_REPLY_DOMAIN = "reply.example"
+  try {
+    const again = setup(); await again.t.open(body, { role: "fresh-marketing" })
+    assert.match(again.mails[0].reply_to, /^reply\+[\w-]{10,40}@reply\.example$/)
+    assert.match(again.mails[0].text, /Or reply to this mail in your own words/)
+  } finally { delete process.env.TRIAGE_REPLY_DOMAIN }
+})

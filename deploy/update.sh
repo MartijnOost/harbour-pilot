@@ -68,6 +68,7 @@ CLIENT_GATE=on
 WORDED_ANSWERS=on
 AI_TRANSLATION=on
 ATI_PUBLIC_URL=https://ati.harbour.transformaitive.nl
+TRIAGE_REPLY_DOMAIN=reply.transformaitive.com
 TRIAGE_MAIL_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/triage
 ACCESS_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/pg
 TICKET_URL=https://v2jjdzv47leju4pommp52lxdtu0xenzc.lambda-url.eu-west-1.on.aws/
