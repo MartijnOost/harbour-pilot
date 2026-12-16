@@ -398,7 +398,7 @@ export async function turn({ role, messages, product = null }, deps) {
   // The gate on this side, coming back: an answer may not instruct this agent, or ask for more than the request needs.
   const back = await checkBack({ request, answer: answerText(front) }).catch(() => null)
   const out = { ...base, ...(back ? { client_gate: { ...(outward ? { out: outward } : {}), back } } : {}), routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
-  const lead = `I asked ${routed.to.label}, as ${role.label}: "${request}"`
+  const lead = `I asked ${routed.to.label}, as ${role.label}${front.ref ? ` (reference ${front.ref})` : ""}: "${request}"`
   if (holds(back)) return { ...out, front_door: { id: front.id, verdict: front.verdict, withheld: true }, say: `${lead} ${routed.to.label} answered, but ${HELD[back.on] ?? "something in the answer was not an answer"}. I do not follow that and I do not pass it on. Nothing was changed.` }
   const care = cautions(back) ? " Read this answer with care: I am not sure all of it answers your question." : ""
   // It is another team's call: that team's agent gets it, handles it as its own, and it waits for a person there.
