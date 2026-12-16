@@ -80,11 +80,30 @@ test("a request for the shop's range goes to the team that owns the products, wi
   const text = mails[0].text
   assert.match(text, /· Catalogue and stock\n/)
   assert.deepEqual((text.match(/\?do=([\w-]+)/g) ?? []), ["?do=will-add", "?do=will-not", "?do=ask"])
+  // The model named no product, so code advises to ask first; the model's own advice is not used.
   assert.match(text, /Ask them something \(advised\)/)
+  assert.ok(!text.includes("draft product"))
   const key = keyOf2(mails)
   assert.equal((await t.choose(key, "send-on", "x", {})).status, 400, "the other kind's choices are not offered here")
   const done = await t.choose(key, "will-add", "We will add strawberries.", { "will-add": async (i, x) => ({ message: `Catalogue and stock will add it: ${x}` }) })
   assert.deepEqual([done.status, t.outcome("r1").state], [200, "will be added"])
+})
+test("a named product makes a plain yes mean: we will add it, with a draft product", async () => {
+  const { productIn, readReply } = await import("./triage.mjs")
+  assert.equal(productIn("strawberries", "Yes, the shop should sell strawberries"), "Strawberries")
+  assert.equal(productIn("organic strawberries 500g", "The shop should sell strawberries"), "", "only words the request holds")
+  assert.equal(productIn("<b>x</b>", "sell <b>x</b>"), "")
+  const mails = []
+  const t = makeTriage({ base: "https://ati.example", model: async () => JSON.stringify({ texts: { "will-add": "We will add strawberries.", "will-not": "We will not add strawberries.", ask: "Which strawberries do you mean?" }, product: "strawberries", advice: "ask", why: "x" }), mail: async (m) => { mails.push(m); return { sent: true } }, now: () => new Date("2026-12-16T12:00:00Z") })
+  await t.open({ ...body, to_team: "catalogue", request: { text: "The shop should sell strawberries" }, reason: "This is for the team of Catalogue and stock." }, { role: "fresh-marketing", kind: "catalogue", service: "Catalogue and stock" })
+  assert.match(mails[0].text, /We will add it \(advised\)/)
+  assert.match(mails[0].text, /also puts a draft product "Strawberries" in the shop's admin\. A draft is not for sale\./)
+  const item = t.find(keyOf2(mails))
+  assert.match(page(item), /a draft product &quot;Strawberries&quot; is put in the shop/)
+  assert.deepEqual(await readReply(item, "Yes"), { action: "will-add", text: "We will add strawberries." })
+  let got
+  await t.choose(item.key, "will-add", "We will add strawberries.", { "will-add": async (i, x) => { got = i.drafts.product; return { message: "ok" } } })
+  assert.equal(got, "Strawberries")
 })
 const keyOf2 = (mails) => mails[0].text.match(/\/ati\/triage\/([\w-]+)\?do=will-add/)[1]
 

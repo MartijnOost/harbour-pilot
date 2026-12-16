@@ -35,6 +35,7 @@ HARBOUR_PW_FRESH=$(rnd 16)
 HARBOUR_PW_MARKET=$(rnd 16)
 HARBOUR_PW_PARTNER=$(rnd 16)
 HARBOUR_PW_PURCHASING=$(rnd 16)
+HARBOUR_PW_CATALOGUE=$(rnd 16)
 SECRETS
   chown root:harbour /etc/harbour/secrets.env && chmod 640 /etc/harbour/secrets.env
 fi
@@ -61,6 +62,7 @@ HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
 HARBOUR_PW_PURCHASING=$HARBOUR_PW_PURCHASING
+HARBOUR_PW_CATALOGUE=$HARBOUR_PW_CATALOGUE
 ENV
 chown root:harbour /etc/harbour/backend.env && chmod 640 /etc/harbour/backend.env
 
