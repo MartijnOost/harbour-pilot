@@ -334,6 +334,31 @@ async function main() {
     }
   })
 
+  check("rule-product-only", "rule", "platform", "A discount for one product lands on that product only", async () => {
+    const region = (await store("GET", "/store/regions")).json.regions[0]
+    const products = (await store("GET", `/store/products?limit=2&region_id=${region.id}&fields=title,*variants.calculated_price`)).json.products ?? []
+    if (products.length < 2) return { ok: false, evidence: "Not checked: the shop shows fewer than two products" }
+    const [one, other] = products
+    // The same call the service builds for "20% off <product>": the product as the target of the discount.
+    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 20, target_rules: [{ attribute: "items.product.id", operator: "in", values: [one.id] }] }))
+    if (extra.status !== 200) return { ok: false, evidence: `Could not create the promotion for one product: ${extra.status}: ${short(extra.json)}` }
+    try {
+      const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
+      const id = (await store("POST", "/store/carts", { region_id: region.id }, member)).json.cart.id
+      await store("POST", `/store/carts/${id}/line-items`, { variant_id: one.variants[0].id, quantity: 1 }, member)
+      await store("POST", `/store/carts/${id}/line-items`, { variant_id: other.variants[0].id, quantity: 1 }, member)
+      const cart = (await store("GET", `/store/carts/${id}?fields=*items,*items.adjustments`, null, member)).json.cart
+      const from = (productId) => (cart.items ?? []).filter((i) => i.product_id === productId).flatMap((i) => i.adjustments ?? []).filter((a) => a.promotion_id === extra.json.promotion.id || a.code === extra.json.promotion.code).reduce((sum, a) => sum + (a.amount ?? 0), 0)
+      const [onOne, onOther] = [from(one.id), from(other.id)]
+      observations.push({ tried: `run 20% off "${one.title}" only and put it in a member's cart next to "${other.title}"`, as: "a brand team and a member", api: 200, said: `off "${one.title}": ${onOne}; off "${other.title}": ${onOther}` })
+      return onOne > 0 && onOther === 0
+        ? { ok: true }
+        : { ok: false, evidence: onOther > 0 ? `The discount for "${one.title}" also took ${onOther} off "${other.title}"` : `The discount for "${one.title}" took nothing off it in the cart` }
+    } finally {
+      await remove(extra.json.promotion)
+    }
+  })
+
   // -- Promotions & Pricing through ATI --
   const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
