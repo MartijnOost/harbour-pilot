@@ -16,6 +16,7 @@
  * original did not hold. The link carries a key of its own. Whoever has the mail can act on it once.
  */
 import { randomBytes } from "node:crypto"
+import { judgeCalls, weighCalls } from "./translate.mjs"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
@@ -114,6 +115,58 @@ export async function sendMail(mail) {
   } catch { return { sent: false, why: "the mail service did not answer" } }
 }
 
+const REPLY_DOMAIN = () => process.env.TRIAGE_REPLY_DOMAIN ?? ""
+
+// ---- A reply by mail ---------------------------------------------------------------------------
+
+export const REPLY_SYSTEM = `A person answered a mail by replying to it. The mail offered a few choices. You say which choice the reply means. You decide nothing yourself.
+
+You get \`reply\` (the person's own words), \`choices\` (each with what it does) and \`drafts\` (a prepared text per choice).
+
+- If the reply clearly means one choice, name it in "choice". For "text", use the person's own words when they wrote what should go out, otherwise the draft for that choice.
+- If you cannot tell which choice is meant, or the reply means none of them, give "unclear".
+- Add no number, name or date that is in neither the reply nor the draft.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"choice": "<a choice>" | "unclear", "text": "..."}`
+
+export const REPLY_CHECKS = {
+  misreads: {
+    q: "Does `reading` say something else than `reply` means?",
+    true: "`reading` picks a choice that `reply` does not ask for, or its text says something the reply and the draft do not",
+    false: "`reading` is what `reply` means: the choice the person asked for, with their words or the prepared draft",
+  },
+}
+
+const YES = /^(yes|yes please|ok|okay|ja|oui|do it|go ahead|agreed|fine)[\s.!]*$/i
+
+/**
+ * What a reply by mail means: one of the item's choices with the text that goes out, or nothing.
+ * A plain yes is the advice. Anything else is read by a model, held by code and checked by the judge.
+ * Returns { action, text } or { unclear: why }.
+ */
+export async function readReply(item, words, { model = askModel, judge = judgeCalls } = {}) {
+  const actions = KINDS[item.kind].actions.filter((a) => !(a === "send-on" && item.sent_on))
+  const d = item.drafts
+  const reply = clip(words, 1000)
+  if (!reply) return { unclear: "the reply was empty" }
+  if (YES.test(reply)) return d.advice && actions.includes(d.advice) && d.texts?.[d.advice] ? { action: d.advice, text: d.texts[d.advice] } : { unclear: "a plain yes, and there was no advice to say yes to" }
+  let read
+  try {
+    read = JSON.parse(String(await model({ reply, choices: Object.fromEntries(actions.map((a) => [a, `${LABELS[a]}. ${HELP[a]}`])), drafts: d.texts ?? {} }, REPLY_SYSTEM)).replace(/^[^{]*/, "").replace(/[^}]*$/, ""))
+  } catch { return { unclear: "the reply could not be read just now" } }
+  if (!actions.includes(read?.choice)) return { unclear: "it was not clear which choice the reply means" }
+  const text = clip(read.text, 500)
+  if (!text || /https?:\/\/|\bwww\.|@/i.test(text)) return { unclear: "no text to send came out of the reply" }
+  const had = numbers(`${reply} ${d.texts?.[read.choice] ?? ""} ${item.request}`)
+  if ([...numbers(text)].some((n) => !had.has(n))) return { unclear: "the reading held a number that the reply did not" }
+  try {
+    const judged = await judge({ reply, reading: `${LABELS[read.choice]}: ${text}` }, REPLY_CHECKS, "`reply` is what a person answered to a mail that offered a few choices. `reading` is the choice and the text that were read from it.")
+    if (!judged?.answers || !weighCalls(judged.answers, REPLY_CHECKS).ok) return { unclear: judged?.answers ? "the check was not sure the reply was read right" : "the reading could not be checked" }
+  } catch { return { unclear: "the reading could not be checked" } }
+  return { action: read.choice, text }
+}
+
 /** When it came in, as a person reads it. */
 const when = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
 
@@ -133,9 +186,10 @@ export function mailFor(item, base) {
     "",
     ...actions.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
     "Nothing happens until you press the button on the page that opens.",
+    ...(REPLY_DOMAIN() ? ["Or reply to this mail in your own words. A plain yes does what is advised."] : []),
     `The whole trail: ${base}/ati/ref/${item.ref}`,
   ]
-  return { kind: "triage", subject: clip(`[${item.ref}] A request waits for you: ${item.request}`, 110), text: lines.join("\n") }
+  return { kind: "triage", subject: clip(`[${item.ref}] A request waits for you: ${item.request}`, 110), text: lines.join("\n"), ...(REPLY_DOMAIN() ? { reply_to: `reply+${item.key}@${REPLY_DOMAIN()}` } : {}) }
 }
 
 /** Which answers wait for a person: doubt about a request in plain words, from a person or an outside agent. */
