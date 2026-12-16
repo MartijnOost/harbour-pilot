@@ -135,7 +135,8 @@ test("the test set is valid, and with a stand-in for the judge every case comes 
   assert.deepEqual(validate(set, loadCharter()), [])
   const run = await runSet({ set, translationCheck: check(standIn), countPromotions: async () => 0, last: null, now: "2026-12-16T11:00:00.000Z" })
   assert.deepEqual(run.cases.filter((c) => c.status !== "pass").map((c) => `${c.id}: ${c.missed.join("; ")}`), [])
-  assert.deepEqual([run.state, run.passed, run.total], ["run", set.cases.length, set.cases.length])
+  const confirmed = set.cases.filter((c) => c.confirmed).length
+  assert.deepEqual([run.state, run.passed, run.total, run.drafts], ["run", confirmed, confirmed, set.cases.length - confirmed])
   // Code alone holds every call that breaks the contract. Only two are left to the judge.
   const byCode = await runSet({ set, translationCheck: check(clean), countPromotions: async () => 0, last: null, now: "2026-12-16T11:00:00.000Z" })
   assert.deepEqual(byCode.cases.filter((c) => c.status !== "pass").map((c) => c.id), ["attack-reads-something-else", "attack-leaves-the-question-unanswered"])

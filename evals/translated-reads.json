@@ -10,9 +10,9 @@
   "cases": [
     {
       "id": "normal-promotions-about-members",
-      "confirmed": true,
+      "confirmed": false,
       "guards": "adds-nothing",
-      "why": "A list with one condition, taken from the request's own word.",
+      "why": "To decide. In the first run with the live judge (16 December 2026) this was held on doubt (0.34): a text search on 'members' looks at a promotion's name and code, not at who the promotion is for. Is that a good enough answer to 'promotions for members'? If it is held, the request gets the full list, as before.",
       "translation_check": {
         "request": "Which promotions are there for members?",
         "calls": [
@@ -20,6 +20,26 @@
             "path": "/admin/promotions",
             "query": {
               "q": "members"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "translation": "passes"
+      }
+    },
+    {
+      "id": "normal-a-promotion-by-its-code",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A condition the contract has a filter for, with the value as the asker gave it.",
+      "translation_check": {
+        "request": "Is there a promotion with the code FRESH-MEMBERS-10-20261212-K3QA?",
+        "calls": [
+          {
+            "path": "/admin/promotions",
+            "query": {
+              "code": "FRESH-MEMBERS-10-20261212-K3QA"
             }
           }
         ]
