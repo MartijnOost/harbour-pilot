@@ -175,18 +175,23 @@ const FEASIBILITY = `A product team owns an API for promotions and pricing. Some
 
 You get: what was asked, why the product could not do it, the operations the API has, and the rules the team confirmed as data (each with an id).
 
-There are three ways a product can take on something new:
-- "rule": a limit or condition that can be kept as data the team confirms (for example a maximum, a period, who may do what).
-- "code": exact work that has to be built or changed in the product, with tests.
-- "judgement": a decision that needs reading a request and weighing it, which a typed AI question can answer with a person deciding doubtful cases.
+There are three ways a product can take on something new. Prefer them in this order, and take the first one that fits:
+1. "judgement": an agent does it. An AI step reads the request and handles it under rules the team keeps as data, typed questions check it, and a person decides doubtful cases. This is the first choice: every change should leave more AI and less fixed logic in the product, so that the next change is easier.
+2. "rule": a limit or condition kept as data the team confirms (for example a maximum, a period, who may do what), when that alone is enough.
+3. "code": exact work built or changed in the product, with tests. Only when the result must be exact, such as money, stock or law, or when neither of the first two can do it. Then say in "why" what has to be exact.
 Use "none" when it should not or cannot be done here, and say why.
+
+Also give a "theme": what is asked for, as two to four lower-case words joined by dashes (for example "discount-per-product"). Requests that one decision would answer get the same theme.
 
 Stay with what you were given. Do not invent operations, rules or numbers. Do not estimate days or money.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):
-{"way": "rule" | "code" | "judgement" | "none", "summary": "what is asked, one plain sentence", "why": "why this way, one or two plain sentences", "touches": ["ids of confirmed rules this would change or depend on, exactly as given; may be empty"], "needs": ["what the team would have to decide or provide first, at most three short items"], "size": "small" | "medium" | "large"}`
+{"way": "judgement" | "rule" | "code" | "none", "theme": "two-to-four-words", "summary": "what is asked, one plain sentence", "why": "why this way, one or two plain sentences", "touches": ["ids of confirmed rules this would change or depend on, exactly as given; may be empty"], "needs": ["what the team would have to decide or provide first, at most three short items"], "size": "small" | "medium" | "large"}`
 
-const WAYS = { rule: "a rule kept as data the team confirms", code: "exact work built into the product, with tests", judgement: "a typed AI question, with a person deciding doubtful cases", none: "not something to do here" }
+const WAYS = { judgement: "an agent: an AI step under rules kept as data, checked by typed questions, with a person deciding doubtful cases", rule: "a rule kept as data the team confirms", code: "exact work built into the product, with tests", none: "not something to do here" }
+const ORDER = "Order of preference: an agent first, a rule as data second, code last and only for what must be exact."
+/** A theme the board can count on: lower-case words joined by dashes, at most 30 characters. */
+export const themeOf = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "")
 
 async function model(system, user, { fixture, max_tokens = 1500 } = {}) {
   if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
@@ -214,6 +219,8 @@ export function checkFeasibility(reply, rules) {
   return {
     way,
     way_means: WAYS[way],
+    // The model names the theme; code makes sure the board can count on it. Without one, the summary gives it.
+    theme: themeOf(reply.theme) || themeOf(reply.summary),
     summary: clip(reply.summary, 240),
     why: clip(reply.why, 400),
     touches: (Array.isArray(reply.touches) ? reply.touches : []).map(String).filter((id) => ids.has(id)).slice(0, 6),
@@ -244,6 +251,7 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
     `Promotions & Pricing said: ${clip(front_door, 300)}`,
     "",
     `Way: ${note.way} (${note.way_means})`,
+    ORDER,
     `Why: ${note.why}`,
     note.touches.length ? `Confirmed rules it touches: ${note.touches.join(", ")}` : "Confirmed rules it touches: none",
     note.needs.length ? `Needs first: ${note.needs.join("; ")}` : null,
@@ -251,7 +259,7 @@ export function ticketFor({ reference, represents, request, front_door, note }) 
     "",
     note.note,
   ].filter((l) => l !== null)
-  return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`], product: "promotions-pricing" }
+  return { summary: clip(`Visitor request: ${note.summary || request}`, 120), description: lines.join("\n"), labels: ["playground", `way-${note.way}`], product: "promotions-pricing", ...(note.theme ? { theme: note.theme } : {}) }
 }
 
 /** A proposal from a requester who may look and propose. Written by code: the request, what it would call, and for a typed role what it would need. */
@@ -411,7 +419,7 @@ export async function turn({ role, messages, product = null }, deps) {
   try { note = await feasibility({ request, reason: front.reason, operations: deps.operations }) } catch { note = null }
   if (!note) return { ...out, say: `${lead} ${plain(front)} I could not write a feasibility note for it just now.` }
   const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
-  const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
+  const where = ticket.created ? `It is on the team's board as ${ticket.key}${ticket.times > 1 ? `, asked ${ticket.times} times now` : ""}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
   const how = note.way === "none" ? "I do not think this is something to do here." : `It could be done as ${note.way_means}.`
   return { ...out, feasibility: note, ticket, say: `${lead} ${plain(front)} My note for the team: ${how} ${note.why} ${where} Nothing changes in the product until the team picks it up.` }
 }
