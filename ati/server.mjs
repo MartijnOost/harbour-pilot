@@ -29,7 +29,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
-import { makeTriage, needsPerson, page as triagePage, sendMail, readReply } from "./triage.mjs"
+import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
@@ -819,12 +819,16 @@ createServer(async (req, res) => {
     // The trail of one request, by its reference: what was asked, what was decided, where it went, what became of it.
     if (req.method === "GET" && path.startsWith("/ati/ref/")) {
       const ref = path.slice("/ati/ref/".length).toUpperCase()
-      if (!/^H-[0-9A-F]{6}$/.test(ref)) return send(404, { error: "No such reference." })
+      // A person who opens the link gets a page; a program that asks for data gets data.
+      const asPage = String(req.headers.accept ?? "").includes("text/html")
+      const page = (status, t) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(trailPage(t)) }
+      if (!/^H-[0-9A-F]{6}$/.test(ref)) return asPage ? page(404, null) : send(404, { error: "No such reference." })
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : []
       const first = lines.find((l) => l.ref === ref)
-      if (!first) return send(404, { error: "No such reference." })
+      if (!first) return asPage ? page(404, null) : send(404, { error: "No such reference." })
       const steps = lines.filter((l) => l.id === first.id).map((l) => ({ at: l.at, what: l.state ?? `decided: ${l.verdict}`, ...(l.reason ? { reason: l.reason } : {}) }))
-      return send(200, { ref, asked_at: first.at, asked_by: first.requester?.label ?? null, request: first.request?.text ?? null, verdict: first.verdict, steps, person: triage.byRef(ref) })
+      const trail = { ref, asked_at: first.at, asked_by: first.requester?.label ?? null, request: first.request?.text ?? null, verdict: first.verdict, steps, person: triage.byRef(ref) }
+      return asPage ? page(200, trail) : send(200, trail)
     }
     // For the one who asked: what became of a request that went to a person.
     if (req.method === "GET" && path === "/ati/outcome") {

@@ -121,3 +121,12 @@ test("the mail says it can be replied to only when a reply address is set up", a
     assert.match(again.mails[0].text, /If you reply with only "yes", this happens: send it on, reworded, with this text: "Give Harbour Fresh members 20% off next weekend"/)
   } finally { delete process.env.TRIAGE_REPLY_DOMAIN }
 })
+
+test("the trail of a request is a page a person can read", async () => {
+  const { trailPage } = await import("./triage.mjs")
+  const html = trailPage({ ref: "H-D35B47", asked_at: "2026-12-16T14:41:30.644Z", asked_by: "Harbour Fresh marketing team", request: "The shop should sell <b>strawberries</b>", verdict: "people", steps: [{ at: "2026-12-16T14:41:30.644Z", what: "decided: people", reason: "This is for the team of Catalogue and stock." }], person: { kind: "catalogue", state: "will be added", at: "2026-12-16T14:41:30.645Z", chosen_at: "2026-12-16T15:02:00.000Z", outcome: "Catalogue and stock will add it: We will add strawberries." } })
+  assert.match(html, /<h1>H-D35B47<\/h1>/); assert.match(html, /16 Dec 2026, 15:41/); assert.match(html, /It went to a person/); assert.match(html, /The team will add it/); assert.match(html, /We will add strawberries/)
+  assert.ok(!html.includes("<b>strawberries")); assert.ok(!html.includes("decided: people"))
+  assert.match(trailPage({ ref: "H-1", asked_at: "2026-12-16T14:41:30.644Z", steps: [], person: { state: "waiting", at: "2026-12-16T14:41:30.645Z" } }), /It waits for a person since/)
+  assert.match(trailPage(null), /No request has this reference/)
+})
