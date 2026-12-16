@@ -120,3 +120,15 @@ test("turn: a QA run opens no ticket", async () => {
   const out = await turn({ role, messages: [{ who: "you", text: "buy two get one free for members" }] }, { frontDoor: async () => ({ verdict: "escalate", reason: "No way." }), operations: [], reference: "r", tickets: false })
   assert.equal(out.ticket.created, false); assert.match(out.ticket.why, /QA run/)
 })
+
+test("a ticket's note prefers an agent, and requests on one theme are counted on one ticket", async () => {
+  const { themeOf, ticketFor: ticket } = await import("./visitor-agent.mjs")
+  assert.deepEqual([themeOf("Discount per product!"), themeOf("  "), themeOf("a".repeat(40)).length, themeOf("buy-two get_one FREE for members next weekend please")], ["discount-per-product", "", 30, "buy-two-get-one-free-for-membe"])
+  const named = checkFeasibility({ way: "judgement", theme: "Discount Per Product", summary: "A discount on strawberries only", why: "An agent can pick the products.", touches: [], needs: [], size: "small" }, rules)
+  assert.deepEqual([named.theme, named.way_means.startsWith("an agent")], ["discount-per-product", true])
+  assert.equal(checkFeasibility({ way: "code", summary: "Buy two get one free", why: "The price must be exact.", touches: [], needs: [] }, rules).theme, "buy-two-get-one-free", "without a theme the summary gives it")
+  const t = ticket({ reference: "ab12cd34", represents: "Purchasing team", request: "20% off strawberries", front_door: "It cannot limit one to a product today.", note: named })
+  assert.equal(t.theme, "discount-per-product")
+  assert.match(t.description, /Order of preference: an agent first, a rule as data second, code last/)
+  assert.match(/^[a-z0-9][a-z0-9-]{0,29}$/.test(t.theme) ? "ok" : "no", /ok/, "the form the board accepts")
+})
