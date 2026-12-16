@@ -29,6 +29,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
+import { translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
@@ -38,6 +39,9 @@ const ORIGINS = (process.env.ATI_CORS ?? "http://localhost:8000").split(",")
 const AUDIT = new URL("./audit.jsonl", import.meta.url)
 const WORDING_FILE = new URL("./wording.jsonl", import.meta.url)
 const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
+const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
+// The reads a translated call may use, taken from the published contract (translate.mjs).
+const READS = readsOf(JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url))), contract.operations)
 
 /** Preset requesters. Each is a real API user; ATI acts with that user's token. */
 const ROLES = {
@@ -204,6 +208,24 @@ async function inWords(body) {
   return w.skipped ? body : { ...body, wording: { by: "fixed", why: w.why } }
 }
 
+/**
+ * Read calls for a request to see something, translated by a model and checked (translate.mjs).
+ * Returns the checked translation when it may be used, otherwise null. In watch mode nothing is used:
+ * the translation is made and recorded after the request was handled as before.
+ */
+async function inCalls(request, id) {
+  const mode = translationMode()
+  if (mode === "off") return null
+  const note = (t) => { if (request.source !== "sandbox") recordTranslation(TRANSLATION_FILE, id, t) }
+  if (mode === "watch") {
+    if (request.source !== "sandbox") translateRead(request, { reads: READS, mode }).then(note).catch(() => {})
+    return null
+  }
+  const t = await translateRead(request, { reads: READS, mode }).catch(() => null)
+  note(t)
+  return t?.passed ? t : null
+}
+
 async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
@@ -215,8 +237,12 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   const judged = agent ? { source: "typed request", answers: null } : await judge(text)
   // The security gate looks at the request itself. In watch mode it records what it would do and stops nothing.
   const guard = gate(judged.answers)
-  const decision = stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
+  let decision = stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
   const id = randomUUID()
+  // A request to see something may be translated into read calls by a model, when that is switched on
+  // (AI_TRANSLATION) and the calls passed their checks. Otherwise it is handled as code decided above.
+  const translated = stops(guard) ? null : await inCalls({ text, agent, answers: judged.answers, source: input.source, decision }, id)
+  if (translated?.plan) decision = { verdict: "accept", capability: "read, translated from the request", plan: translated.plan }
   const base = {
     id,
     requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}), ...(handedBy ? { handed_by: handedBy } : {}) },
@@ -231,6 +257,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     understood: decision.understood,
     capability: decision.capability,
     plan: decision.plan?.map(({ save, ...call }) => call),
+    ...(translated?.plan ? { translation: { by: "model", checked_by: translated.judge?.source ?? null } } : {}),
   }
 
   if (decision.verdict !== "accept") {
@@ -693,6 +720,26 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/health") {
       const file = new URL("./health.json", import.meta.url)
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
+    }
+    if (req.method === "GET" && path === "/ati/translation") {
+      // How the translated reads do: how many passed their checks, what held the others, and the last few.
+      // It holds calls, never a request or who asked.
+      return send(200, { ...translationSummary(TRANSLATION_FILE), reads: READS.map(({ path, what, filters }) => ({ path, what, filters })) })
+    }
+    // For this server's own QA agent only: put proposed calls for one request to both checks, with the live judge.
+    // It calls no model and no product, and changes nothing.
+    if (req.method === "POST" && path === "/ati/translation/check") {
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own) return send(404, { error: "Not found" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      if (typeof input.request !== "string" || !Array.isArray(input.calls)) return send(400, { error: "Send request and calls" })
+      const { plan, ...result } = await checkTranslation({ calls: input.calls }, { text: input.request.slice(0, 500), reads: READS })
+      return send(200, { translation: result })
     }
     if (req.method === "GET" && path === "/ati/wording") {
       // How the worded answers do: how many passed their checks, what held the others, and the last few.

@@ -421,6 +421,7 @@ async function main() {
     ask: (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true, timeout: 150000 }),
     gateCheck: (body) => call("POST", `${ATI}/ati/agent/gate-check`, { body, internal: true, timeout: 40000 }),
     wordingCheck: (body) => call("POST", `${ATI}/ati/wording/check`, { body, internal: true, timeout: 40000 }),
+    translationCheck: (body) => call("POST", `${ATI}/ati/translation/check`, { body, internal: true, timeout: 40000 }),
     countPromotions: async () => (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count,
     checks: results.map((r) => ({ id: r.id, status: r.status })),
     previous: previous.agents,
