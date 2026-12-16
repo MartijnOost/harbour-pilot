@@ -64,7 +64,11 @@ Draft a text for each of the three choices, in plain words, as a short message t
 - "will-add": that the team will add it.
 - "will-not": that the team will not, in one neutral sentence. Give no reason of your own.
 - "ask": the one question the team would most likely need answered first.
-${FORMAT}`,
+
+Also give "product": the name of the product they want sold, in the request's own words. Leave it empty when the request names none.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"texts": {"<choice>": "the draft for that choice"}, "product": "..."}`,
   },
 }
 export const SYSTEM = KINDS.doubt.system
@@ -84,8 +88,29 @@ export function checkDrafts(reply, { request, kind = "doubt" }) {
     // What goes back into the service, or to the asker in the team's name, holds no number the request did not hold.
     if (added.length && a !== "ticket") { held = `A draft held a number the request did not (${added.join(", ")}), so it was left out.`; texts[a] = "" } else texts[a] = t
   }
+  if (kind === "catalogue") {
+    // Whether the shop sells it is the team's call, so no model advises here. Code says what a plain yes means:
+    // the request names a product, so yes is "we will add it". Without a name, the team asks first.
+    const product = productIn(reply?.product, request)
+    const advice = product && texts["will-add"] ? "will-add" : texts.ask ? "ask" : null
+    const why = advice === "will-add" ? "The request names the product, so a plain yes means the team will add it." : advice ? "The request does not name the product clearly." : ""
+    return { texts, advice, why, ...(product ? { product } : {}), ...(held ? { held } : {}) }
+  }
   return { texts, advice: actions.includes(reply?.advice) ? reply.advice : null, why: clean(reply?.why, 240), ...(held ? { held } : {}) }
 }
+
+/** The product's name, only when every word of it stands in the request itself. Otherwise none. */
+export function productIn(name, request) {
+  const n = clip(name, 60)
+  if (!/^[\p{L}][\p{L}\p{N} '-]{1,59}$/u.test(n)) return ""
+  const said = new Set(String(request).toLowerCase().match(/[\p{L}\p{N}'-]+/gu) ?? [])
+  const words = n.toLowerCase().split(" ")
+  if (words.length > 5 || !words.every((w) => said.has(w))) return ""
+  return n[0].toUpperCase() + n.slice(1)
+}
+
+/** What a choice does, in one line under its button. */
+const helpFor = (item, a) => a === "will-add" && item.drafts?.product ? `The one who asked hears that it will be added, and a draft product "${item.drafts.product}" is put in the shop's admin. A draft is not for sale.` : HELP[a]
 
 async function askModel(user, system = SYSTEM) {
   if (process.env.TRIAGE_FIXTURE) return readFileSync(process.env.TRIAGE_FIXTURE, "utf8")
@@ -185,6 +210,7 @@ export function mailFor(item, base) {
     d.advice ? `Advice: ${LABELS[d.advice].toLowerCase()}. ${d.why}` : "No advice could be drafted. The choices are below.",
     "",
     ...actions.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
+    ...(d.product ? [`"${LABELS["will-add"]}" also puts a draft product "${d.product}" in the shop's admin. A draft is not for sale.`, ""] : []),
     "Nothing happens until you press the button on the page that opens.",
     ...(REPLY_DOMAIN() ? ["", "Or reply to this mail in your own words.", ...(d.advice && d.texts?.[d.advice] ? [`If you reply with only "yes", this happens: ${LABELS[d.advice].toLowerCase()}, with this text: "${d.texts[d.advice]}"`] : [`There is no advice, so a reply with only "yes" does nothing. Say in your reply what should happen.`])] : []),
     `The whole trail: ${base}/ati/ref/${item.ref}`,
@@ -256,7 +282,7 @@ export function page(item, { open = null, message = "" } = {}) {
   const d = item.drafts
   const forms = KINDS[item.kind].actions.filter((a) => !(a === "send-on" && item.sent_on)).map((a) => {
     const draft = d.texts?.[a] || (["send-on", "ticket"].includes(a) ? item.request : "")
-    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${HELP[a]}</div><button>${esc(LABELS[a])}</button></form>`
+    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${esc(helpFor(item, a))}</div><button>${esc(LABELS[a])}</button></form>`
   }).join("")
   return `${head}<h1>A request waits for you</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked ${esc(item.service)}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
 }

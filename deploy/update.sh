@@ -28,6 +28,9 @@ grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/backend.env || grep "^HARBOUR_PW_MEMB
 # The Purchasing team's account, added after the server was first set up: same way.
 grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/secrets.env || echo "HARBOUR_PW_PURCHASING=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/backend.env || grep "^HARBOUR_PW_PURCHASING=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+# The Catalogue and stock team's account: same way.
+grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env || echo "HARBOUR_PW_CATALOGUE=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
+grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/backend.env || grep "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
 
 step "installing dependencies"
 as "cd $ROOT/backend && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
@@ -77,6 +80,7 @@ HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
 HARBOUR_PW_PURCHASING=$HARBOUR_PW_PURCHASING
+HARBOUR_PW_CATALOGUE=$HARBOUR_PW_CATALOGUE
 HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
 TEAM_KEY_SHA256=$(cat "$ROOT/ontology/team-key.sha256" 2>/dev/null | tr -d '[:space:]')
 ENV

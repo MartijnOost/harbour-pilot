@@ -64,6 +64,8 @@ const ROLES = {
   },
   // The owning team itself, when it states what its own product should do.
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
+  // The team that decides what the shop sells. Nobody asks as this team: it acts when its person says "we will add it".
+  "catalogue-team": { label: "Catalogue and stock team", kind: "team", email: "catalogue@harbour.test", env: "HARBOUR_PW_CATALOGUE" },
   "partner-agent": {
     label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER",
     about: "Software of an outside supplier, with no person behind it. It wants to know what happens to the supplier's products, and it would like to arrange promotions by itself.",
@@ -197,6 +199,18 @@ async function handleRequest(input, ip, { words = true, person = true, ...option
 }
 
 /** What each of the person's three choices does. Each returns what happened, in one sentence. */
+/** One draft product, by name, as the Catalogue and stock team. Never a second one with the same name. */
+async function draftProduct(title, ref) {
+  const { token } = await session("catalogue-team")
+  const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" }
+  const have = await fetch(`${API}/admin/products?limit=200&fields=id,title`, { headers, signal: AbortSignal.timeout(8000) })
+  if (!have.ok) throw new Error(`the shop answered ${have.status} to the product list`)
+  if (((await have.json()).products ?? []).some((p) => String(p.title).toLowerCase() === title.toLowerCase())) return { exists: true }
+  const r = await fetch(`${API}/admin/products`, { method: "POST", headers, signal: AbortSignal.timeout(8000), body: JSON.stringify({ title, status: "draft", options: [{ title: "Default", values: ["Default"] }], metadata: { asked_under: ref } }) })
+  if (!r.ok) throw new Error(`the shop answered ${r.status}`)
+  return { id: (await r.json()).product?.id ?? "made" }
+}
+
 const TRIAGE_ACTS = {
   // Back into the service as the same requester, through every check again. It opens no second wait.
   "send-on": async (item, text) => {
@@ -207,7 +221,15 @@ const TRIAGE_ACTS = {
   },
   answer: async (item, text) => ({ message: `Answered: ${text}` }),
   // The catalogue team's three. Each is a message to the one who asked; nothing in the shop changes here.
-  "will-add": async (item, text) => ({ message: `Catalogue and stock will add it: ${text}` }),
+  // "We will add it" is a message to the one who asked and, when the request names the product, a draft product
+  // in the shop, made with the catalogue team's own rights. A draft is not for sale: the team completes and publishes it.
+  "will-add": async (item, text) => {
+    const said = `Catalogue and stock will add it: ${text}`
+    const name = item.drafts?.product
+    if (!name) return { message: said }
+    const made = await draftProduct(name, item.ref).catch((e) => ({ why: e.message }))
+    return { message: `${said} ${made.id ? `A draft product "${name}" now stands in the shop's admin. It is not for sale until the team completes and publishes it.` : made.exists ? `The shop already has a product "${name}", so no draft was made.` : `No draft product was made (${made.why}). The team adds it by hand.`}` }
+  },
   "will-not": async (item, text) => ({ message: `Catalogue and stock will not add it: ${text}` }),
   ask: async (item, text) => ({ message: `Catalogue and stock asks: ${text}` }),
   ticket: async (item, text) => {

@@ -62,6 +62,12 @@ export const TEAM_RIGHTS: Record<string, Rule[]> = {
     ["GET", /^\/admin\/customer-groups(\/[^/]+)?$/],
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
   ],
+  // Decides what the shop sells: it may look at the products and add one.
+  catalogue: [
+    ["GET", /^\/admin\/users\/me$/],
+    ["GET", /^\/admin\/products(\/[^/]+)?$/],
+    ["POST", /^\/admin\/products$/],
+  ],
 }
 
 type Caller = { team?: string; brand?: string; sales_channel_id?: string }
