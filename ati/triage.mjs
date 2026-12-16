@@ -101,7 +101,7 @@ export function mailFor(item, base) {
 
 /** Which answers wait for a person: doubt about a request in plain words, from a person or an outside agent. */
 export function needsPerson(body) {
-  return body?.verdict === "people" && !body.proposal && !!clip(body?.request?.text, 1) && !["tester", "agent", "sandbox", "team"].includes(body.source)
+  return body?.verdict === "people" && !body.proposal && !body.to_team && !!clip(body?.request?.text, 1) && !["tester", "agent", "sandbox", "team"].includes(body.source)
 }
 
 export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", model = askModel, mail = sendMail, now = () => new Date() } = {}) {

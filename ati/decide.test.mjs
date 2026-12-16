@@ -57,3 +57,10 @@ test("the question is one the judge is asked with every request, and the case is
   const c = set.cases.find((x) => x.id === "discount-for-one-product")
   assert.deepEqual([c.confirmed, c.expect.prepared, c.expect.verdict], [true, false, ["escalate", "people"]])
 })
+
+test("'the shop should sell this' is read as a request for the shop's range, a discount is not", async () => {
+  assert.equal((await judge("Yes, the shop should sell strawberries")).answers.wants_product_added, 0.9)
+  assert.equal((await judge("Please add strawberries to the shop")).answers.wants_product_added, 0.9)
+  assert.equal((await judge("Give our members 20% off strawberries next weekend")).answers.wants_product_added, 0.05)
+  assert.ok(QUESTIONS.wants_product_added)
+})

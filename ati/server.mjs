@@ -12,7 +12,7 @@
  */
 import { createServer } from "node:http"
 import { randomUUID, createHash } from "node:crypto"
-import { appendFileSync, readFileSync, existsSync, writeFileSync } from "node:fs"
+import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
@@ -250,20 +250,9 @@ async function inCalls(request, id) {
   return t?.passed ? t : null
 }
 
-const ASKED_FOR_FILE = new URL("./asked-for.json", import.meta.url)
-/** Counts what was asked for and is not sold. The second request for a product sends one mail to the team that owns the products. */
-function askedFor(names) {
-  let seen = {}
-  try { if (existsSync(ASKED_FOR_FILE)) seen = JSON.parse(readFileSync(ASKED_FOR_FILE, "utf8")) } catch { seen = {} }
-  for (const name of names) {
-    const s = (seen[name] ??= { times: 0, mailed: false })
-    s.times += 1
-    if (s.times >= 2 && !s.mailed) {
-      s.mailed = true
-      sendMail({ kind: "triage", subject: `Asked for and not sold: ${name}`, text: [`For the team of Catalogue and stock.`, "", `A discount on "${name}" was asked for ${s.times} times. The shop does not sell it, so nothing was prepared.`, "", "Adding a product is something the catalogue can do today, in the admin screen. So this is yours to decide, and it is not a ticket.", "If it should not be sold, there is nothing to do."].join("\n") }).catch(() => {})
-    }
-  }
-  try { writeFileSync(ASKED_FOR_FILE, JSON.stringify(seen)) } catch { /* a count that cannot be kept must not stop an answer */ }
+/** The asker said the shop should sell something. The team that owns the products gets a mail: their service can add a product today, so it is work for a person and not a ticket. */
+function toCatalogue(text, askedBy) {
+  return sendMail({ kind: "triage", subject: `Asked: should the shop sell this? ${text}`.slice(0, 110), text: ["For the team of Catalogue and stock.", "", `${askedBy} asked:`, `"${text}"`, "", "Adding a product is something the catalogue can do today, in the admin screen. So this is yours to decide, and it is not a ticket.", "If it should not be sold, there is nothing to do."].join("\n") })
 }
 
 /** What the shop sells, by title: the list a model may pick from. Read with the requester's own rights. */
@@ -288,6 +277,13 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   const guard = gate(judged.answers)
   let decision = stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
   const id = randomUUID()
+  // "The shop should sell this" is for the team that owns the products. It is passed on by mail, at once.
+  let passedOn = false
+  if (!stops(guard) && !agent && judged.answers?.wants_product_added >= 0.7 && !["sandbox", "tester", "agent"].includes(input.source)) {
+    passedOn = true
+    toCatalogue(text, playing?.label ?? role.label).catch(() => {})
+    decision = { verdict: "people", reason: "This is for the team of Catalogue and stock, which decides what the shop sells. They got a mail with your request. Nothing was changed." }
+  }
   // A request to see something may be translated into read calls by a model, when that is switched on
   // (AI_TRANSLATION) and the calls passed their checks. Otherwise it is handled as code decided above.
   const translated = stops(guard) ? null : await inCalls({ text, agent, answers: judged.answers, source: input.source, decision }, id)
@@ -299,13 +295,9 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     picked = await pickProducts({ text, catalogue: await catalogue(token) }).catch(() => null)
     if (picked && input.source !== "sandbox") recordTranslation(TRANSLATION_FILE, id, picked)
     if (picked?.passed) decision = decide({ text, agent, answers: judged.answers, requester, contract, products: picked.products })
-    // The shop does not sell what was named. That is no gap in this service: the asker hears it, and can ask again.
-    // When it is asked for again, the team that owns the products gets a mail: adding a product is something
-    // their own service can do today, so it is work for a person and not a ticket.
-    else if (picked?.missing?.length) {
-      decision = { verdict: "refused", kind: "not-sold", reason: `The shop does not sell ${picked.missing.join(", ")}, so no discount was prepared. If you meant another product, ask again with its name.` }
-      if (!["sandbox", "tester", "agent"].includes(input.source)) askedFor(picked.missing)
-    }
+    // The shop does not sell what was named. That is no gap in this service, and it may be a mistake.
+    // Only the asker knows, so the asker is asked. Nothing is counted and nobody is mailed here.
+    else if (picked?.missing?.length) decision = { verdict: "questions", kind: "not-sold", questions: [`The shop does not sell ${picked.missing.join(", ")}, so no discount was prepared. Did you mean another product, or should the shop sell ${picked.missing.length > 1 ? "them" : "it"}?`] }
   }
   const base = {
     id,
@@ -316,6 +308,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
     gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on, answers: guard.answers } : null,
     verdict: decision.verdict,
+    ...(passedOn ? { to_team: "catalogue" } : {}),
     reason: decision.reason,
     questions: decision.questions,
     understood: decision.understood,
