@@ -11,7 +11,6 @@ ati/unplaced.jsonl
 ati/assessed.json
 ati/wording.jsonl
 ati/triage.json
-ati/asked-for.json
 ati/translation.jsonl
 ati/attacker.json
 *.log

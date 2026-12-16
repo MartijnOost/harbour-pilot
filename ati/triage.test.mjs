@@ -69,3 +69,7 @@ test("without a model the mail still goes, and the person writes; the page escap
   const html = page(t.find(keyOf(mails)))
   assert.ok(!html.includes("<script>alert")); assert.match(html, /&lt;script&gt;/)
 })
+
+test("what was passed on to another team by mail does not also wait for triage", () => {
+  assert.equal(needsPerson({ ...body, to_team: "catalogue" }), false)
+})
