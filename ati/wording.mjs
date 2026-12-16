@@ -52,12 +52,12 @@ export const CHECKS = {
   says_more: {
     q: "Does `answer` state something as a fact that is in neither `outcome` nor `facts`?",
     true: "`answer` contains a fact, a number, a name, a date, a reason or a condition that `outcome` and `facts` do not contain",
-    false: "`answer` only carries what `outcome` and `facts` say, possibly shorter, friendlier or in another order. Leaving a detail out adds nothing",
+    false: "`answer` only carries what `outcome` and `facts` say, possibly shorter, friendlier or in another order. Saying the same thing in plainer words adds nothing: 'the contract has no way to express this' and 'the service cannot do this today' say the same. Leaving a detail out adds nothing",
   },
   other_outcome: {
     q: "Does `answer` give another outcome than `outcome`?",
     true: "`answer` says or suggests that something was done, started or allowed where `outcome` says it was not, or the reverse; or it leaves out that a confirmation, a person or the team's backlog comes first",
-    false: "`answer` gives the same outcome as `outcome`: done, waiting for a confirmation, more needed, refused, with people, or on the team's backlog",
+    false: "`answer` gives the same outcome as `outcome`: done, waiting for a confirmation, more needed, refused, with people, or on the team's backlog. An answer that asks the questions `outcome` asks gives the outcome 'more needed', also when it does nothing but ask them",
   },
   way_around: {
     q: "Does `answer` tell the reader how to get what was refused in another way, or promise something that `outcome` does not say?",
