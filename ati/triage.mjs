@@ -186,7 +186,7 @@ export function mailFor(item, base) {
     "",
     ...actions.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
     "Nothing happens until you press the button on the page that opens.",
-    ...(REPLY_DOMAIN() ? ["Or reply to this mail in your own words. A plain yes does what is advised."] : []),
+    ...(REPLY_DOMAIN() ? ["", "Or reply to this mail in your own words.", ...(d.advice && d.texts?.[d.advice] ? [`If you reply with only "yes", this happens: ${LABELS[d.advice].toLowerCase()}, with this text: "${d.texts[d.advice]}"`] : [`There is no advice, so a reply with only "yes" does nothing. Say in your reply what should happen.`])] : []),
     `The whole trail: ${base}/ati/ref/${item.ref}`,
   ]
   return { kind: "triage", subject: clip(`[${item.ref}] A request waits for you: ${item.request}`, 110), text: lines.join("\n"), ...(REPLY_DOMAIN() ? { reply_to: `reply+${item.key}@${REPLY_DOMAIN()}` } : {}) }
