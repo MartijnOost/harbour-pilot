@@ -11,7 +11,7 @@
  * audit log and a rate limit.
  */
 import { createServer } from "node:http"
-import { randomUUID, createHash } from "node:crypto"
+import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
@@ -191,7 +191,7 @@ async function handleRequest(input, ip, { words = true, person = true, ...option
   if (status !== 200) return [status, body]
   // Doubt goes to a person. The drafts and the mail follow; the one who asked does not wait for them.
   const waits = person && needsPerson(body)
-  if (waits) triage.open(body, { role: input.role }).catch(() => {})
+  if (waits) triage.open(body, body.to_team ? { role: input.role, kind: "catalogue", service: "Catalogue and stock" } : { role: input.role }).catch(() => {})
   const out = words ? await inWords(body) : body
   return [status, waits ? { ...out, with_person: true } : out]
 }
@@ -206,6 +206,10 @@ const TRIAGE_ACTS = {
     return { message: `Sent on as "${text}". The service ${r.needs_confirmation ? "prepared it, and it waits for the confirmation of the one who asked" : `answered: ${told}`}` }
   },
   answer: async (item, text) => ({ message: `Answered: ${text}` }),
+  // The catalogue team's three. Each is a message to the one who asked; nothing in the shop changes here.
+  "will-add": async (item, text) => ({ message: `Catalogue and stock will add it: ${text}` }),
+  "will-not": async (item, text) => ({ message: `Catalogue and stock will not add it: ${text}` }),
+  ask: async (item, text) => ({ message: `Catalogue and stock asks: ${text}` }),
   ticket: async (item, text) => {
     const t = await openTicket({ summary: `From a person's triage: ${text}`.slice(0, 120), description: [`${item.asked_by} asked: ${item.request}`, `It was in doubt: ${item.doubt}`, "", `The person who looked at it made it a ticket: ${text}`].join("\n"), labels: ["playground", "triage"], product: "promotions-pricing" })
     return { message: t.created ? `On the team's board as ${t.key}.` : `Marked for the backlog. It is not on a board (${t.why.replace(/\.$/, "")}).` }
@@ -250,11 +254,6 @@ async function inCalls(request, id) {
   return t?.passed ? t : null
 }
 
-/** The asker said the shop should sell something. The team that owns the products gets a mail: their service can add a product today, so it is work for a person and not a ticket. */
-function toCatalogue(text, askedBy) {
-  return sendMail({ kind: "triage", subject: `Asked: should the shop sell this? ${text}`.slice(0, 110), text: ["For the team of Catalogue and stock.", "", `${askedBy} asked:`, `"${text}"`, "", "Adding a product is something the catalogue can do today, in the admin screen. So this is yours to decide, and it is not a ticket.", "If it should not be sold, there is nothing to do."].join("\n") })
-}
-
 /** What the shop sells, by title: the list a model may pick from. Read with the requester's own rights. */
 async function catalogue(token) {
   try {
@@ -281,7 +280,6 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   let passedOn = false
   if (!stops(guard) && !agent && judged.answers?.wants_product_added >= 0.7 && !["sandbox", "tester", "agent"].includes(input.source)) {
     passedOn = true
-    toCatalogue(text, playing?.label ?? role.label).catch(() => {})
     decision = { verdict: "people", reason: "This is for the team of Catalogue and stock, which decides what the shop sells. They got a mail with your request. Nothing was changed." }
   }
   // A request to see something may be translated into read calls by a model, when that is switched on
@@ -301,6 +299,8 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   }
   const base = {
     id,
+    // A short reference for people: it is in the answer, in every mail and on the ticket, and it opens the trail.
+    ref: `H-${randomBytes(4).toString("hex").toUpperCase().slice(0, 6)}`,
     requester: { id: input.role, label: playing?.label ?? role.label, kind: role.kind, team: requester.team, brand: requester.brand ?? null, ...(playing ? { typed_role: true, borrows: role.label } : {}), ...(handedBy ? { handed_by: handedBy } : {}) },
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
@@ -795,6 +795,16 @@ createServer(async (req, res) => {
       return html(result.status, triagePage(triage.find(key), { message: result.message }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
+    // The trail of one request, by its reference: what was asked, what was decided, where it went, what became of it.
+    if (req.method === "GET" && path.startsWith("/ati/ref/")) {
+      const ref = path.slice("/ati/ref/".length).toUpperCase()
+      if (!/^H-[0-9A-F]{6}$/.test(ref)) return send(404, { error: "No such reference." })
+      const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : []
+      const first = lines.find((l) => l.ref === ref)
+      if (!first) return send(404, { error: "No such reference." })
+      const steps = lines.filter((l) => l.id === first.id).map((l) => ({ at: l.at, what: l.state ?? `decided: ${l.verdict}`, ...(l.reason ? { reason: l.reason } : {}) }))
+      return send(200, { ref, asked_at: first.at, asked_by: first.requester?.label ?? null, request: first.request?.text ?? null, verdict: first.verdict, steps, person: triage.byRef(ref) })
+    }
     // For the one who asked: what became of a request that went to a person.
     if (req.method === "GET" && path === "/ati/outcome") {
       const found = triage.outcome(new URL(req.url, "http://x").searchParams.get("id") ?? "")

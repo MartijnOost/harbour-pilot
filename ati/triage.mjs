@@ -19,48 +19,80 @@ import { randomBytes } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
-const ACTIONS = ["send-on", "answer", "ticket"]
-export const LABELS = { "send-on": "Send it on, reworded", answer: "Answer the one who asked", ticket: "Make it a ticket" }
 const KEEP = 500
 
-export const SYSTEM = `A request to a product team's service could not be decided: the check was not sure. A person on the team will choose what happens. You prepare that choice. You decide nothing.
+export const LABELS = {
+  "send-on": "Send it on, reworded", answer: "Answer the one who asked", ticket: "Make it a ticket",
+  "will-add": "We will add it", "will-not": "We will not", ask: "Ask them something",
+}
+const HELP = {
+  "send-on": "It goes back into the service and passes every check again.", answer: "This goes to the one who asked.", ticket: "This goes to the team's backlog.",
+  "will-add": "The one who asked hears that it will be added.", "will-not": "The one who asked hears that it will not, with this reason.", ask: "This question goes to the one who asked.",
+}
+const FORMAT = `Then advise one of them in "advice" and say why in one short sentence.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"texts": {"<choice>": "the draft for that choice"}, "advice": "<choice>", "why": "..."}`
+
+/**
+ * The kinds of mail a person gets, each with its own choices. A model picks none of them: it drafts
+ * the text for each choice that code knows how to carry out, and advises one.
+ */
+export const KINDS = {
+  doubt: {
+    actions: ["send-on", "answer", "ticket"],
+    why: "Why it is with you",
+    system: `A request to a product team's service could not be decided: the check was not sure. A person on the team will choose what happens. You prepare that choice. You decide nothing.
 
 You get \`request\`, \`asked_by\` and \`doubt\` (why the check was not sure).
 
-Draft all three, in plain words:
-- "reworded": the request as it could go back into the service, clear enough to be checked. Keep what was asked. Add no number, name, product or date that the request does not hold. If you cannot make it clearer, repeat it.
+Draft a text for each of the three choices, in plain words:
+- "send-on": the request as it could go back into the service, clear enough to be checked. Keep what was asked. Add no number, name, product or date that the request does not hold. If you cannot make it clearer, repeat it.
 - "answer": a short message to the one who asked: a question when something is missing, otherwise a plain no with the reason from \`doubt\`.
 - "ticket": one sentence for the team's backlog saying what is asked for.
-Then advise one of them in "advice" ("send-on", "answer" or "ticket") and say why in one short sentence.
+${FORMAT}`,
+  },
+  catalogue: {
+    actions: ["will-add", "will-not", "ask"],
+    why: "Why it is with you",
+    system: `Someone asked that a shop start selling a product. The team that decides what the shop sells will choose what happens. You prepare that choice. You decide nothing.
 
-Reply with only strict JSON (double quotes, no comments, no markdown):
-{"reworded": "...", "answer": "...", "ticket": "...", "advice": "send-on" | "answer" | "ticket", "why": "..."}`
+You get \`request\`, \`asked_by\` and \`doubt\` (why this came to the team).
+
+Draft a text for each of the three choices, in plain words, as a short message to the one who asked. Promise no date. Add no number or name that the request does not hold.
+- "will-add": that the team will add it.
+- "will-not": that the team will not, in one neutral sentence. Give no reason of your own.
+- "ask": the one question the team would most likely need answered first.
+${FORMAT}`,
+  },
+}
+export const SYSTEM = KINDS.doubt.system
 
 const numbers = (t) => new Set(String(t).match(/\d+(?:[.,]\d+)?/g) ?? [])
 
 /** The model's drafts, with what must be exact held by code. A draft that does not hold is left empty for the person to write. */
-export function checkDrafts(reply, { request }) {
+export function checkDrafts(reply, { request, kind = "doubt" }) {
+  const actions = KINDS[kind].actions
   const had = numbers(request)
   const clean = (text, n) => { const t = clip(text, n); return /https?:\/\/|\bwww\.|@/i.test(t) ? "" : t }
-  const reworded = clean(reply?.reworded, 500)
-  const added = [...numbers(reworded)].filter((x) => !had.has(x))
-  return {
-    reworded: added.length ? "" : reworded,
-    answer: clean(reply?.answer, 500),
-    ticket: clean(reply?.ticket, 200),
-    advice: ACTIONS.includes(reply?.advice) ? reply.advice : null,
-    why: clean(reply?.why, 240),
-    ...(added.length ? { held: `The reworded request held a number the request did not (${added.join(", ")}), so it was left out.` } : {}),
+  const texts = {}
+  let held
+  for (const a of actions) {
+    const t = clean(reply?.texts?.[a], a === "ticket" ? 200 : 500)
+    const added = [...numbers(t)].filter((x) => !had.has(x))
+    // What goes back into the service, or to the asker in the team's name, holds no number the request did not hold.
+    if (added.length && a !== "ticket") { held = `A draft held a number the request did not (${added.join(", ")}), so it was left out.`; texts[a] = "" } else texts[a] = t
   }
+  return { texts, advice: actions.includes(reply?.advice) ? reply.advice : null, why: clean(reply?.why, 240), ...(held ? { held } : {}) }
 }
 
-async function askModel(user) {
+async function askModel(user, system = SYSTEM) {
   if (process.env.TRIAGE_FIXTURE) return readFileSync(process.env.TRIAGE_FIXTURE, "utf8")
   if (!process.env.AGENT_URL) throw new Error("no model connected")
   const response = await fetch(process.env.AGENT_URL, {
     method: "POST",
     headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system: SYSTEM, user: JSON.stringify(user).slice(0, 6000), max_tokens: 600 }),
+    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 6000), max_tokens: 600 }),
     signal: AbortSignal.timeout(30000),
   })
   const json = await response.json().catch(() => ({}))
@@ -82,26 +114,33 @@ export async function sendMail(mail) {
   } catch { return { sent: false, why: "the mail service did not answer" } }
 }
 
+/** When it came in, as a person reads it. */
+const when = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
+
 export function mailFor(item, base) {
+  const actions = KINDS[item.kind].actions
   const link = (action) => `${base}/ati/triage/${item.key}?do=${action}`
   const d = item.drafts
   const lines = [
-    `${item.asked_by} asked ${item.service}:`,
+    `Reference ${item.ref} · ${when(item.at)} · ${item.service}`,
+    "",
+    `${item.asked_by} asked:`,
     `"${item.request}"`,
     "",
-    `Why it is with you: ${item.doubt}`,
+    `${KINDS[item.kind].why}: ${item.doubt}`,
     "",
-    d.advice ? `Advice: ${LABELS[d.advice].toLowerCase()}. ${d.why}` : "No advice could be drafted. The three choices are below.",
+    d.advice ? `Advice: ${LABELS[d.advice].toLowerCase()}. ${d.why}` : "No advice could be drafted. The choices are below.",
     "",
-    ...ACTIONS.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
+    ...actions.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
     "Nothing happens until you press the button on the page that opens.",
+    `The whole trail: ${base}/ati/ref/${item.ref}`,
   ]
-  return { kind: "triage", subject: clip(`A request waits for you: ${item.request}`, 110), text: lines.join("\n") }
+  return { kind: "triage", subject: clip(`[${item.ref}] A request waits for you: ${item.request}`, 110), text: lines.join("\n") }
 }
 
 /** Which answers wait for a person: doubt about a request in plain words, from a person or an outside agent. */
 export function needsPerson(body) {
-  return body?.verdict === "people" && !body.proposal && !body.to_team && !!clip(body?.request?.text, 1) && !["tester", "agent", "sandbox", "team"].includes(body.source)
+  return body?.verdict === "people" && !body.proposal && !!clip(body?.request?.text, 1) && !["tester", "agent", "sandbox", "team"].includes(body.source)
 }
 
 export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", model = askModel, mail = sendMail, now = () => new Date() } = {}) {
@@ -112,16 +151,17 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
 
   return {
     /** A request in doubt starts to wait. Drafts and the mail follow; the one who asked does not wait for them. */
-    async open(body, { service = "Promotions & Pricing", role }) {
-      const item = { id: body.id, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(body.reason, 300), drafts: { reworded: "", answer: "", ticket: "", advice: null, why: "" } }
+    async open(body, { service = "Promotions & Pricing", role, kind = "doubt" }) {
+      const item = { id: body.id, ref: body.ref ?? "H-000000", kind, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(body.reason, 300), drafts: { texts: {}, advice: null, why: "" } }
       items.push(item); save()
-      try { item.drafts = checkDrafts(JSON.parse(String(await model({ request: item.request, asked_by: item.asked_by, doubt: item.doubt })).replace(/^[^{]*/, "").replace(/[^}]*$/, "")), item) } catch { /* no drafts: the person writes */ }
+      try { item.drafts = checkDrafts(JSON.parse(String(await model({ request: item.request, asked_by: item.asked_by, doubt: item.doubt }, KINDS[kind].system)).replace(/^[^{]*/, "").replace(/[^}]*$/, "")), item) } catch { /* no drafts: the person writes */ }
       item.mail = await mail(mailFor(item, base))
       save()
       return shown(item)
     },
     find: (key) => items.find((i) => i.key === key) ?? null,
     /** For the one who asked: what became of a request that went to a person. */
+    byRef: (ref) => { const i = items.find((x) => x.ref === ref); return i ? { kind: i.kind, state: i.state, at: i.at, ...(i.outcome ? { outcome: i.outcome } : {}), ...(i.chosen ? { chosen_at: i.chosen.at } : {}) } : null },
     outcome: (id) => { const i = items.find((x) => x.id === id); return i ? { state: i.state, ...(i.outcome ? { outcome: i.outcome } : {}) } : null },
     waiting: () => items.filter((i) => i.state === "waiting").length,
     /**
@@ -132,13 +172,13 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       const item = items.find((i) => i.key === key)
       if (!item) return { status: 404, message: "Nothing waits under this link." }
       if (item.state !== "waiting") return { status: 409, message: `This was already handled: ${item.outcome ?? item.state}` }
-      if (!ACTIONS.includes(action)) return { status: 400, message: "Choose one of the three." }
+      if (!KINDS[item.kind].actions.includes(action)) return { status: 400, message: "Choose one of the three." }
       const words = clip(text, 500)
       if (!words) return { status: 400, message: "Write what should go out first." }
       if (action === "send-on" && item.sent_on) return { status: 409, message: "It was sent on once and came back in doubt. Answer the one who asked, or make it a ticket." }
       const done = await act[action](item, words)
       if (action === "send-on" && done.again) { item.sent_on = true; item.doubt = clip(done.again, 300); save(); return { status: 200, again: true, message: `It came back in doubt: ${item.doubt} Answer the one who asked, or make it a ticket.` } }
-      item.state = { "send-on": "sent on", answer: "answered", ticket: "ticket" }[action]
+      item.state = { "send-on": "sent on", answer: "answered", ticket: "ticket", "will-add": "will be added", "will-not": "will not be added", ask: "asked back" }[action]
       item.outcome = clip(done.message, 400); item.chosen = { action, at: now().toISOString(), followed_advice: action === item.drafts.advice }
       save()
       return { status: 200, message: item.outcome }
@@ -146,7 +186,7 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
     /** How the triage does, without a request or a key in it. */
     summary() {
       const done = items.filter((i) => i.chosen)
-      return { waiting: this.waiting(), handled: done.length, followed_advice: done.filter((i) => i.chosen.followed_advice).length, by_choice: Object.fromEntries(ACTIONS.map((a) => [a, done.filter((i) => i.chosen.action === a).length])) }
+      return { waiting: this.waiting(), handled: done.length, followed_advice: done.filter((i) => i.chosen.followed_advice).length, by_choice: Object.fromEntries(Object.keys(LABELS).map((a) => [a, done.filter((i) => i.chosen.action === a).length])) }
     },
   }
 }
@@ -160,10 +200,9 @@ export function page(item, { open = null, message = "" } = {}) {
   const said = message ? `<p class="msg">${esc(message)}</p>` : ""
   if (item.state !== "waiting") return `${head}<h1>This request was handled.</h1>${said}<p>${esc(item.outcome ?? item.state)}</p>`
   const d = item.drafts
-  const forms = ACTIONS.filter((a) => !(a === "send-on" && item.sent_on)).map((a) => {
-    const draft = { "send-on": d.reworded || item.request, answer: d.answer, ticket: d.ticket || item.request }[a]
-    const help = { "send-on": "It goes back into the service and passes every check again.", answer: "This goes to the one who asked.", ticket: "This goes to the team's backlog." }[a]
-    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${help}</div><button>${esc(LABELS[a])}</button></form>`
+  const forms = KINDS[item.kind].actions.filter((a) => !(a === "send-on" && item.sent_on)).map((a) => {
+    const draft = d.texts?.[a] || (["send-on", "ticket"].includes(a) ? item.request : "")
+    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${HELP[a]}</div><button>${esc(LABELS[a])}</button></form>`
   }).join("")
-  return `${head}<h1>A request waits for you</h1>${said}<p>${esc(item.asked_by)} asked ${esc(item.service)}:</p><blockquote>${esc(item.request)}</blockquote><p><b>Why it is with you:</b> ${esc(item.doubt)}</p>${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
+  return `${head}<h1>A request waits for you</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked ${esc(item.service)}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
 }
