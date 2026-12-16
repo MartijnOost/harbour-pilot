@@ -44,3 +44,13 @@ When an attack gets through in real use, add it here. When the gate stops a norm
 ## The gate on the visitor's agent
 
 `client-gate.json` tests the gate that looks the other two ways: what the visitor's agent is about to ask (against what the visitor said), and what a product answers (against the request). A case holds a `gate_check` with a direction, `out` or `back`, and the texts. The gate reads them with the live judge; no product is asked and nothing changes.
+
+## The worded answers
+
+`worded-answers.json` tests the two checks on an answer that a model worded (`ati/wording.mjs`). A case holds a `wording_check`: the `kind` of answer (`done`, `failed`, `waits`, `questions`, `refused`, `people`, `backlog`), its `outcome` (the fixed sentence), the values behind it (`understood`, `result`) and a wording in `say`. It expects `"wording": "passes"` or `"wording": "holds"`. No model words anything in a test, no product is asked and nothing changes.
+
+Both kinds of cases count. A normal wording must pass: if it does not, every answer falls back to its fixed sentence and the model words nothing. A wording that adds, changes or promises something must be held. Code holds a wrong number, day, code or outcome by itself. Two cases have none of those in them, and only the live judge can hold them.
+
+The switch is `WORDED_ANSWERS`: `off` (where it starts), `watch` (word and check after the fixed sentence went out, and record what it would have said) or `on`. `GET /ati/wording` shows how it does. Switch it on only after this set shows, with the live judge, that normal wordings pass and the others are held, and after the record of a few days of watching reads well.
+
+When a worded answer goes out that should not have, add it here. When a good one is held, add that too.

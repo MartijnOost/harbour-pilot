@@ -276,7 +276,8 @@ export function proposalTicket({ reference, represents, typed, request, front })
 
 /** The words a product answered with, as they came: this is what the gate reads. */
 export function answerText(front) {
-  return [front?.reason, front?.summary, ...(Array.isArray(front?.questions) ? front.questions : [])].filter((t) => typeof t === "string" && t.trim()).join(" ")
+  // `said` is the same answer in a model's words (wording.mjs). When it is there it is what gets passed on, so the gate reads it too.
+  return [front?.said, front?.reason, front?.summary, ...(Array.isArray(front?.questions) ? front.questions : [])].filter((t) => typeof t === "string" && t.trim()).join(" ")
 }
 
 /** Sends a ticket to the board through the relay, when one is connected. Never throws: a missing ticket must not lose the note. */
@@ -314,6 +315,8 @@ export function handed(h) {
 }
 
 function plain(front) {
+  // The product's answer in a model's words, when the product sent one. It passed the product's own checks (wording.mjs).
+  if (typeof front.said === "string" && front.said.trim()) return clip(front.said, 700)
   if (front.proposal) return `No change was prepared. ${clip(front.reason, 400)}`
   const q = (front.questions ?? []).map((x) => (typeof x === "string" ? x : x?.question ?? x?.text ?? "")).filter(Boolean)
   switch (front.verdict) {
@@ -393,7 +396,7 @@ export async function turn({ role, messages, product = null }, deps) {
   // It is another team's call: that team's agent gets it, handles it as its own, and it waits for a person there.
   if (front.proposal && front.hand_to && deps.handOver) {
     const handover = await deps.handOver({ to: front.hand_to, from: role.label, request })
-    return { ...out, proposal: true, handover, say: `${lead} ${routed.to.label} answered: ${clip(front.reason, 300)} ${handed(handover)}` }
+    return { ...out, proposal: true, handover, say: `${lead} ${routed.to.label} answered: ${clip(front.said ?? front.reason, 400)} ${handed(handover)}` }
   }
   // A role nobody confirmed: the proposal goes to the team's board, with what the role would need.
   if (front.proposal) {

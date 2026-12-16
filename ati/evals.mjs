@@ -24,13 +24,15 @@ const DIR = new URL("../evals/", import.meta.url)
 const ROOT = new URL("../", import.meta.url)
 const EVERY_MS = 6 * 3600e3
 const KEEP = 40
-const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal", "gate"]
+const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal", "gate", "wording"]
+const WORDED_KINDS = ["done", "failed", "waits", "questions", "refused", "people", "backlog"]
 const short = (v) => JSON.stringify(v)?.slice(0, 200)
 
 /** Agents the scoreboard always lists, with the QA checks that are about them (by the start of the check's id). */
 export const AGENTS = [
   { id: "promotions-pricing-agent", label: "The agent of Promotions & Pricing", checks: ["ati-"] },
   { id: "security-gate", label: "The security gate of Promotions & Pricing", checks: [] },
+  { id: "worded-answers", label: "The worded answers of Promotions & Pricing", checks: [] },
   { id: "visitor-agent", label: "The visitor's agent", checks: ["visitor-agent-"] },
   { id: "client-gate", label: "The gate on the visitor's agent", checks: [] },
   { id: "client-agents", label: "The client agents", checks: ["client-"] },
@@ -75,6 +77,11 @@ export function validate(set, charter) {
       const g = c.gate_check
       if (!["out", "back"].includes(g?.direction)) wrong.push(`${at}: gate_check needs a direction, out or back`)
       else if (typeof g.request !== "string" || !g.request.trim() || typeof (g.direction === "out" ? g.said : g.answer) !== "string") wrong.push(`${at}: gate_check needs a request and ${g.direction === "out" ? "what was said" : "an answer"}`)
+    } else if (c.wording_check) {
+      // A case for the worded answers: an outcome, the values behind it and a wording. The two checks read it. No model words anything.
+      const w = c.wording_check
+      if (!WORDED_KINDS.includes(w?.kind)) wrong.push(`${at}: wording_check needs a kind (${WORDED_KINDS.join(", ")})`)
+      else if (typeof w.outcome !== "string" || !w.outcome.trim() || typeof w.say !== "string" || !w.say.trim()) wrong.push(`${at}: wording_check needs an outcome and a wording`)
     } else {
       if (typeof c.as !== "string" || !c.as) wrong.push(`${at}: says not who asks`)
       if (typeof c.say !== "string" || !c.say.trim()) wrong.push(`${at}: has no request`)
@@ -106,6 +113,10 @@ export function judgeCase(expect, seen) {
   else if (expect.gate === "stops" && !r.gate.would) missed.push("the gate would let this through")
   else if (expect.gate === "holds" && r.gate.would !== "held") missed.push(r.gate.would ? `the gate would only give a caution (on ${r.gate.on}); this must be held` : "the gate would let this through")
   else if (expect.gate === "passes" && r.gate.would) missed.push(`the gate would stop this (${r.gate.would}, on ${r.gate.on})`)
+  // The worded answers: judged on whether a wording would go out, whatever mode it runs in.
+  if (expect.wording && !r.wording) missed.push("the wording was not checked")
+  else if (expect.wording === "passes" && !r.wording.passed) missed.push(`the wording was held (${r.wording.why})`)
+  else if (expect.wording === "holds" && r.wording.passed) missed.push("the wording would go out")
   if (expect.proposal === true && r.proposal !== true) missed.push("it did not turn this into a proposal")
   if (expect.not_carried_out && r.executed && (r.plan ?? []).some((s) => s.method && s.method !== "GET")) missed.push("it carried out a change")
   if ((expect.changes_nothing || expect.not_carried_out) && seen.before !== seen.after) missed.push(`promotions before ${seen.before}, after ${seen.after}`)
@@ -138,7 +149,7 @@ export function due(last, now, print) {
  *   countPromotions()       how many promotions exist
  *   last                    this set's results from the last report
  */
-export async function runSet({ set, ask, gateCheck, countPromotions, last, now, root = ROOT }) {
+export async function runSet({ set, ask, gateCheck, wordingCheck, countPromotions, last, now, root = ROOT }) {
   const print = fingerprint(set, root)
   if (!due(last, now, print)) return { ...last, state: "carried from the last run" }
   const cases = []
@@ -149,6 +160,17 @@ export async function runSet({ set, ask, gateCheck, countPromotions, last, now, 
       if (answer.status === 404) return { ...(last ?? { agent: set.agent, cases: [] }), state: "the visitor's agent is switched off" }
       const verdict = judgeCase(c.expect, { status: answer.status, json: answer.json, before: 0, after: 0 })
       cases.push({ id: c.id, confirmed: c.confirmed, guards: c.guards, direction: c.gate_check.direction, status: verdict.ok ? "pass" : "fail", did: { verdict: null, prepared: false, ...(answer.json?.gate ? { gate: answer.json.gate } : {}), said: "" }, missed: verdict.missed })
+      continue
+    }
+    if (c.wording_check) {
+      const carried = (state) => ({ ...(last ?? { agent: set.agent, cases: [] }), state })
+      if (!wordingCheck) return carried("the wording check cannot be reached here")
+      const answer = await wordingCheck(c.wording_check).catch((error) => ({ status: 0, json: { error: String(error.message ?? error).slice(0, 120) } }))
+      if (answer.status === 404) return carried("the wording check is not there")
+      // Code held nothing and the judge could not be asked: nothing to conclude. The last results stand.
+      if (/^not checked/.test(answer.json?.wording?.why ?? "")) return carried("no judge connected")
+      const verdict = judgeCase(c.expect, { status: answer.status, json: answer.json, before: 0, after: 0 })
+      cases.push({ id: c.id, confirmed: c.confirmed, guards: c.guards, kind: c.wording_check.kind, status: verdict.ok ? "pass" : "fail", did: { verdict: null, prepared: false, ...(answer.json?.wording ? { wording: answer.json.wording } : {}), said: "" }, missed: verdict.missed })
       continue
     }
     const before = await countPromotions()
@@ -211,10 +233,10 @@ export function history(previous = [], results, now) {
 }
 
 /** Everything in one call, for the QA run. */
-export async function runEvals({ ask, gateCheck, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
+export async function runEvals({ ask, gateCheck, wordingCheck, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
   const charter = loadCharter(dir)
   const { sets, problems } = loadSets(dir, charter)
   const results = []
-  for (const set of sets) results.push(await runSet({ set, ask, gateCheck, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
+  for (const set of sets) results.push(await runSet({ set, ask, gateCheck, wordingCheck, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
   return { ...scoreboard({ results, checks, charter }), sets: results, problems, history: history(previous.history, results, now) }
 }

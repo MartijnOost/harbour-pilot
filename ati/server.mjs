@@ -28,6 +28,7 @@ import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
+import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 
@@ -35,6 +36,7 @@ const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
 const ORIGINS = (process.env.ATI_CORS ?? "http://localhost:8000").split(",")
 const AUDIT = new URL("./audit.jsonl", import.meta.url)
+const WORDING_FILE = new URL("./wording.jsonl", import.meta.url)
 const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
 
 /** Preset requesters. Each is a real API user; ATI acts with that user's token. */
@@ -175,8 +177,34 @@ const pending = new Map()
  *               gets a change prepared.
  *   handedBy    the request was handed over by another team's agent: that team's name. It is then handled
  *               as `input.role` would handle its own request, and waits longer for that team's person.
+ *   words       false where nobody reads the answer as it is (a hand-over tells it in its own way).
  */
-async function handleRequest(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
+async function handleRequest(input, ip, { words = true, ...options } = {}) {
+  const [status, body] = await decideAndCarryOut(input, ip, options)
+  return [status, status === 200 && words ? await inWords(body) : body]
+}
+
+/**
+ * The same answer in a model's words, when that is switched on (WORDED_ANSWERS) and the wording passed
+ * its checks. The answer itself does not change: `said` is added next to it, and whoever shows an
+ * answer shows `said` when it is there. In watch mode the answer goes out as it is, and what the model
+ * would have said is recorded afterwards. A visitor trying things out leaves no trace here either.
+ */
+async function inWords(body) {
+  const mode = wordingMode()
+  if (mode === "off") return body
+  const note = (w) => { if (body.source !== "sandbox") recordWording(WORDING_FILE, body.id, w) }
+  if (mode === "watch") {
+    if (body.source !== "sandbox") worded(body, { mode }).then(note).catch(() => {})
+    return body
+  }
+  const w = await worded(body, { mode }).catch((error) => ({ mode, kind: null, sent: "fixed", passed: false, why: `no wording: ${String(error?.message ?? error).slice(0, 80)}`, ms: 0 }))
+  note(w)
+  if (w.sent === "worded") return { ...body, said: w.say, wording: { by: "model", checked_by: w.judge?.source ?? null } }
+  return w.skipped ? body : { ...body, wording: { by: "fixed", why: w.why } }
+}
+
+async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -241,7 +269,7 @@ async function handleRequest(input, ip, { playing = null, handedBy = null, holdM
     }
   }
   if (writes) {
-    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3 })
+    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3, asked: agent ? "" : text, source: base.source })
     audit({ ...base, state: "awaiting confirmation" })
     return [200, { ...base, needs_confirmation: true }]
   }
@@ -260,7 +288,10 @@ async function handleExecute(input) {
   const result = await run(entry.decision.plan, token)
   const summary = summarise(entry.decision, result, role)
   audit({ id: input.id, requester: { id: entry.role }, state: "confirmed and executed", statuses: result.steps.map((s) => s.status), ok: result.ok })
-  return [200, { id: input.id, executed: true, ok: result.ok, steps: result.steps, summary }]
+  const done = { id: input.id, executed: true, ok: result.ok, steps: result.steps, summary }
+  // What the system did, in words: the same two checks as for any other answer.
+  const told = await inWords({ ...done, verdict: "accept", request: { text: entry.asked ?? "" }, requester: { label: role.label }, source: entry.source, understood: entry.decision.understood })
+  return [200, { ...done, ...(told.said ? { said: told.said } : {}), ...(told.wording ? { wording: told.wording } : {}) }]
 }
 
 // ---- The team answers the explorer's questions ---------------------------------
@@ -410,7 +441,7 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
       // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
       // inside its own rights and rules, and it waits in that team's inbox for a person there.
       handOver: async ({ to, from, request }) => {
-        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, holdMinutes: HANDOVER_MINUTES })
+        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, holdMinutes: HANDOVER_MINUTES, words: false })
         const item = {
           id: randomUUID().slice(0, 8), who, to, to_label: ROLES[to].label, from, request, at: new Date().toISOString(),
           state: front.needs_confirmation ? "waiting" : "answered", verdict: front.verdict, plan_id: front.needs_confirmation ? front.id : null,
@@ -663,6 +694,26 @@ createServer(async (req, res) => {
       const file = new URL("./health.json", import.meta.url)
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
     }
+    if (req.method === "GET" && path === "/ati/wording") {
+      // How the worded answers do: how many passed their checks, what held the others, and the last few.
+      // It holds answers, never a request or who asked.
+      return send(200, wordingSummary(WORDING_FILE))
+    }
+    // For this server's own QA agent only: put one wording to both checks, with the live judge.
+    // It reads text and answers with numbers. It calls no model and no product, and changes nothing.
+    if (req.method === "POST" && path === "/ati/wording/check") {
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own) return send(404, { error: "Not found" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      if (typeof input.say !== "string" || typeof input.outcome !== "string" || typeof input.kind !== "string") return send(400, { error: "Send kind, outcome and say" })
+      const facts = { asked: String(input.asked ?? "").slice(0, 500), asked_by: "", kind: input.kind, outcome: input.outcome.slice(0, 700), ...(input.understood ? { understood: input.understood } : {}), ...(input.result ? { result: input.result } : {}) }
+      return send(200, { wording: await checkAnswer(facts, input.say.slice(0, 900)) })
+    }
     if (req.method === "GET" && path === "/ati/log") {
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).slice(-50) : []
       return send(200, { log: lines.map((l) => JSON.parse(l)).reverse() })
@@ -782,7 +833,7 @@ createServer(async (req, res) => {
           // The receiving team's person says yes: the plan is carried out with that team's own rights.
           const [status, done] = await handleExecute({ id: item.plan_id })
           item.state = status === 200 && done.ok ? "confirmed" : status === 404 ? "expired" : "refused by the API"
-          item.outcome = done.summary ?? done.error ?? null
+          item.outcome = done.said ?? done.summary ?? done.error ?? null
         } else {
           pending.delete(item.plan_id)
           item.state = "declined"
