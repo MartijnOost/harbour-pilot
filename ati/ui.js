@@ -509,7 +509,7 @@
         if (t.matches('[data-confirm]')) {
           const m = messages.find((x) => x.r?.front_door?.id === t.dataset.confirm);
           t.disabled = true; t.textContent = 'Calling the API…';
-          try { const done = await post('/ati/execute', { id: t.dataset.confirm }); if (m) { m.done = done.summary || 'Done.'; m.r.front_door.needs_confirmation = false; } }
+          try { const done = await post('/ati/execute', { id: t.dataset.confirm }); if (m) { m.done = done.said || done.summary || 'Done.'; m.r.front_door.needs_confirmation = false; } }
           catch (e) { if (m) m.done = e.message; }
           draw();
         }
