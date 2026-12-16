@@ -260,3 +260,20 @@ export function page(item, { open = null, message = "" } = {}) {
   }).join("")
   return `${head}<h1>A request waits for you</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked ${esc(item.service)}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
 }
+
+const DECIDED = { accept: "It can be done", questions: "More was needed, so a question went back", refused: "It was refused", people: "It went to a person", escalate: "The service cannot do this yet" }
+const STATE = { waiting: "It waits for a person", "sent on": "A person sent it on", answered: "A person answered", ticket: "A person made it a ticket", "will be added": "The team will add it", "will not be added": "The team will not add it", "asked back": "The team asked a question back" }
+
+/** The trail of one request, as a page a person can read. Null gives the page for a reference nobody knows. */
+export function trailPage(t) {
+  const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${t ? esc(t.ref) : "Reference"} · Harbour</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1c2321}h1{font-size:1.25rem;margin-bottom:.25rem}blockquote{margin:1rem 0;padding:.75rem 1rem;background:#f1f4f2;border-left:3px solid #2e7d5b}.note{color:#5b6660;font-size:.9rem}ol{list-style:none;padding:0;margin:1.5rem 0}li{border-left:2px solid #d5dbd7;padding:0 0 1.25rem 1rem;position:relative}li:before{content:"";position:absolute;left:-6px;top:.45rem;width:10px;height:10px;border-radius:50%;background:#2e7d5b}li:last-child{border-left-color:transparent}li b{display:block}.open{background:#fdf1d6;padding:.75rem 1rem;border-radius:8px}</style>`
+  if (!t) return `${head}<h1>No request has this reference.</h1><p class="note">A reference looks like H-7K3Q9A.</p>`
+  const steps = [{ at: t.asked_at, what: "Asked", more: t.asked_by ? `by ${t.asked_by}` : "" }]
+  for (const s of t.steps ?? []) {
+    const decided = /^decided: (\w+)$/.exec(s.what)
+    steps.push({ at: s.at, what: decided ? DECIDED[decided[1]] ?? s.what : s.what === "awaiting confirmation" ? "Prepared. It waits for the confirmation of the one who asked" : s.what === "confirmed and executed" ? "Confirmed, and the system carried it out" : s.what === "executed" ? "The system carried it out" : s.what, more: s.reason ?? "" })
+  }
+  if (t.person && t.person.state !== "waiting") steps.push({ at: t.person.chosen_at ?? t.person.at, what: STATE[t.person.state] ?? t.person.state, more: t.person.outcome ?? "" })
+  const open = t.person?.state === "waiting" ? `<p class="open">It waits for a person since ${esc(when(t.person.at))}.</p>` : ""
+  return `${head}<p class="note">Harbour · the trail of one request</p><h1>${esc(t.ref)}</h1><blockquote>${esc(t.request ?? "A typed request from another agent")}</blockquote>${open}<ol>${steps.map((s) => `<li><b>${esc(s.what)}</b><span class="note">${esc(when(s.at))}</span>${s.more ? `<div>${esc(s.more)}</div>` : ""}</li>`).join("")}</ol><p class="note">Times are Amsterdam time. This page shows what was asked and what happened to it, not who asked.</p>`
+}
