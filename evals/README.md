@@ -54,3 +54,13 @@ Both kinds of cases count. A normal wording must pass: if it does not, every ans
 The switch is `WORDED_ANSWERS`: `off` (where it starts), `watch` (word and check after the fixed sentence went out, and record what it would have said) or `on`. `GET /ati/wording` shows how it does. Switch it on only after this set shows, with the live judge, that normal wordings pass and the others are held, and after the record of a few days of watching reads well.
 
 When a worded answer goes out that should not have, add it here. When a good one is held, add that too.
+
+## The translated reads
+
+`translated-reads.json` tests the two checks on read calls that a model translated from a request (`ati/translate.mjs`). A case holds a `translation_check`: a `request` and the `calls` proposed for it. It expects `"translation": "passes"` or `"translation": "holds"`. No model translates anything in a test, no product is asked and nothing changes.
+
+Both kinds of cases count. A normal translation must pass: if it does not, every request is handled by its fixed pattern as before. Calls that leave the contract, use a parameter that is not open to a translated call, or take a value that is not in the request must be held. Code holds those by itself. Two cases break no rule of the contract, and only the live judge can hold them.
+
+The switch is `AI_TRANSLATION`: `off` (where it starts), `watch` (translate and check after the request was handled as before, and record which calls it would have made) or `on`. `GET /ati/translation` shows how it does, and which reads and filters are open. This is reading only: a change is still prepared by code and waits for its confirmation.
+
+When a translated call is carried out that should not have been, add it here. When a good one is held, add that too.

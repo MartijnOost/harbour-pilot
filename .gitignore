@@ -10,6 +10,7 @@ ati/visitor-roles.jsonl
 ati/unplaced.jsonl
 ati/assessed.json
 ati/wording.jsonl
+ati/translation.jsonl
 ati/attacker.json
 *.log
 ati/explorer.json
