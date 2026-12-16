@@ -94,6 +94,8 @@ const READS = [
   [/\b(products?|catalogue)\b/i, "/admin/products", "products"],
 ]
 
+const ONLY_EVERYTHING = "This asks for a discount on particular products only. The service can give a discount on everything a brand sells, and it cannot limit one to a product today. It goes to the Promotions & Pricing backlog, with this request as evidence."
+
 export function decide({ text, agent, answers, requester, contract }) {
   const intent = agent?.intent
   const a = answers ?? {}
@@ -112,6 +114,11 @@ export function decide({ text, agent, answers, requester, contract }) {
   }
 
   if (intent === "create_discount" || (!agent && a.asks_discount >= HIGH)) {
+    // A discount on some products only is something this service cannot give yet: it can only discount
+    // everything a brand sells. It says so. It does not quietly prepare the wider discount instead.
+    const some = agent ? [agent.products, agent.product, agent.product_group].some((v) => (Array.isArray(v) ? v.length > 0 : !!v)) : a.names_products >= HIGH
+    if (some) return { verdict: "escalate", kind: "product", reason: ONLY_EVERYTHING }
+    if (!agent && unsure(a.names_products)) return { verdict: "people", reason: "The judge is not sure whether this discount is meant for particular products only (an answer between 0.30 and 0.70). The service can only give a discount on everything a brand sells." }
     const p = agent ? fromAgent(agent) : fromText(text)
     const questions = []
     if (p.percentage == null) questions.push("How much discount, as a percentage?")
