@@ -352,7 +352,9 @@ export async function turn({ role, messages, product = null }, deps) {
   const conversation = (Array.isArray(messages) ? messages : []).slice(-12).map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
   if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's service, and I will put it to them in your name." }
 
-  const reply = readJson(await model(AGENT, { represents: role.label, conversation }, { fixture: "VISITOR_AGENT_FIXTURE" }))
+  // A model sometimes answers in a form that cannot be read. One more try, then it is an error.
+  const once = async () => readJson(await model(AGENT, { represents: role.label, conversation }, { fixture: "VISITOR_AGENT_FIXTURE" }))
+  const reply = await once().catch((error) => { if (!error.unreadable) throw error; return once() })
   const say = clip(reply.say, 500)
   const request = clip(withoutAddresses(reply.request), 500)
   if (!request) return { say: say || "What exactly would you like me to ask?" }
