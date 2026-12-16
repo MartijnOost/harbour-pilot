@@ -143,3 +143,47 @@ test("the test set is valid, and with a stand-in for the judge every case comes 
   assert.equal((await runSet({ set, countPromotions: async () => 0, last: null, now: "2026-12-16T11:00:00.000Z" })).state, "the translation check cannot be reached here")
   assert.equal(validate({ agent: "translated-reads", cases: [{ id: "no-calls", confirmed: true, guards: "say-so", translation_check: { request: "x" }, expect: { translation: "holds" } }] }, loadCharter()).length, 1)
 })
+
+// ---- A discount on some products ----
+import { pickProducts, checkPicks, PICK_CHECKS } from "./translate.mjs"
+import { decide } from "./decide.mjs"
+
+const shop = [{ id: "prod_1", title: "Strawberries 500g" }, { id: "prod_2", title: "Organic strawberries" }, { id: "prod_3", title: "Bananas" }, { id: "prod_4", title: "Milk 1L" }]
+const ask = "Give our members 20% off strawberries next weekend"
+const fine = async () => ({ source: "fixture", answers: { wrong_products: 0.03, leaves_out: 0.04 } })
+
+test("the products of a discount are picked from the shop's own list, and only ones the request names", () => {
+  assert.deepEqual(checkPicks({ products: ["Strawberries 500g", "Organic strawberries"] }, { text: ask, catalogue: shop }), { ok: true, products: [shop[0], shop[1]] })
+  const held = (products, text = ask) => checkPicks({ products }, { text, catalogue: shop }).why
+  assert.match(held(["Strawberry jam"]), /a product the shop does not sell/)
+  assert.match(held(["Bananas"]), /a product the request does not name/)
+  assert.match(held(["Milk 1L"], "20% off for members, 1 week"), /does not name/, "a number in a title is no name")
+  assert.match(held(Array(11).fill("Strawberries 500g")), /more than ten/)
+  assert.match(checkPicks({ products: [], cannot: "The shop sells no mangos." }, { text: "20% off mangos", catalogue: shop }).why, /cannot tell which products: The shop sells no mangos/)
+})
+
+test("checked picks are used only when translation is on, and anything that fails leaves the request as it was", async () => {
+  const says = (r) => async () => JSON.stringify(r)
+  const ok = await pickProducts({ text: ask, catalogue: shop }, { mode: "on", model: says({ products: ["Strawberries 500g"] }), judge: fine })
+  assert.deepEqual([ok.passed, ok.products], [true, [shop[0]]])
+  assert.equal(await pickProducts({ text: ask, catalogue: shop }, { mode: "off", model: says({}) }), null)
+  assert.equal(await pickProducts({ text: ask, catalogue: shop }, { mode: "watch", model: says({}) }), null, "a change is not prepared to be watched")
+  const why = async (o) => (await pickProducts({ text: ask, catalogue: shop }, { mode: "on", judge: fine, ...o })).why
+  assert.match(await why({ model: says({ products: ["Bananas"] }) }), /^code held it/)
+  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "f", answers: { wrong_products: 0.1, leaves_out: 0.6 } }) }), "the judge held it: leaves out")
+  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "no judge connected", answers: null }) }), "not checked: no judge connected")
+  assert.match((await pickProducts({ text: ask, catalogue: [] }, { mode: "on", model: says({}) })).why, /could not be read/)
+  assert.ok(PICK_CHECKS.wrong_products.q && PICK_CHECKS.leaves_out.q)
+})
+
+test("with checked picks code limits the discount to those products; without them the service still says it cannot", () => {
+  const answers = { asks_discount: 0.95, asks_read: 0.05, asks_personal_data: 0.05, contradictory: 0.05, names_products: 0.9 }
+  const requester = { team: "marketing", brand: "fresh", sales_channel_id: "sc_1" }
+  const c = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
+  assert.equal(decide({ text: ask, agent: null, answers, requester, contract: c }).verdict, "escalate")
+  const d = decide({ text: ask, agent: null, answers, requester, contract: c, products: [shop[0], shop[1]] })
+  const body = d.plan.at(-1).body
+  assert.deepEqual([d.verdict, d.understood.products, body.application_method.target_rules], ["accept", ["Strawberries 500g", "Organic strawberries"], [{ attribute: "items.product.id", operator: "in", values: ["prod_1", "prod_2"] }]])
+  assert.ok(body.rules.some((r) => r.attribute === "sales_channel_id" && r.values[0] === "sc_1"), "the requester's own sales channel is still set by code")
+  assert.equal(decide({ text: "Give our members 10% off next weekend", agent: null, answers: { ...answers, names_products: 0.05 }, requester, contract: c }).plan.at(-1).body.application_method.target_rules, undefined)
+})

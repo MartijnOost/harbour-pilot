@@ -96,7 +96,7 @@ const READS = [
 
 const ONLY_EVERYTHING = "This asks for a discount on particular products only. The service can give a discount on everything a brand sells, and it cannot limit one to a product today. It goes to the Promotions & Pricing backlog, with this request as evidence."
 
-export function decide({ text, agent, answers, requester, contract }) {
+export function decide({ text, agent, answers, requester, contract, products = null }) {
   const intent = agent?.intent
   const a = answers ?? {}
   const unsure = (p) => p > LOW && p < HIGH
@@ -117,8 +117,10 @@ export function decide({ text, agent, answers, requester, contract }) {
     // A discount on some products only is something this service cannot give yet: it can only discount
     // everything a brand sells. It says so. It does not quietly prepare the wider discount instead.
     const some = agent ? [agent.products, agent.product, agent.product_group].some((v) => (Array.isArray(v) ? v.length > 0 : !!v)) : a.names_products >= HIGH
-    if (some) return { verdict: "escalate", kind: "product", reason: ONLY_EVERYTHING }
-    if (!agent && unsure(a.names_products)) return { verdict: "people", reason: "The judge is not sure whether this discount is meant for particular products only (an answer between 0.30 and 0.70). The service can only give a discount on everything a brand sells." }
+    // Unless the products were picked from the shop's own list and checked (translate.mjs): then code limits the discount to them.
+    const only = !agent && Array.isArray(products) && products.length ? products : null
+    if (some && !only) return { verdict: "escalate", kind: "product", reason: ONLY_EVERYTHING }
+    if (!agent && !only && unsure(a.names_products)) return { verdict: "people", reason: "The judge is not sure whether this discount is meant for particular products only (an answer between 0.30 and 0.70). The service can only give a discount on everything a brand sells." }
     const p = agent ? fromAgent(agent) : fromText(text)
     const questions = []
     if (p.percentage == null) questions.push("How much discount, as a percentage?")
@@ -131,8 +133,8 @@ export function decide({ text, agent, answers, requester, contract }) {
     const code = `${(brand ?? requester.team).toUpperCase()}-${p.audience === "Members" ? "MEMBERS" : "ALL"}-${p.percentage}-${stamp}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`
     return {
       verdict: "accept",
-      capability: "time-boxed percentage discount",
-      understood: p,
+      capability: only ? "time-boxed percentage discount on some products" : "time-boxed percentage discount",
+      understood: only ? { ...p, products: only.map((x) => x.title) } : p,
       // Built by code from the contract. `{{...}}` is filled from an earlier step.
       plan: [
         ...(p.audience === "Members"
@@ -148,12 +150,12 @@ export function decide({ text, agent, answers, requester, contract }) {
             status: "active",
             is_automatic: true,
             campaign: {
-              name: `${p.percentage}% off for ${p.audience === "Members" ? "members" : "everyone"}`,
+              name: `${p.percentage}% off ${only ? `${only.map((x) => x.title).join(", ").slice(0, 60)} ` : ""}for ${p.audience === "Members" ? "members" : "everyone"}`,
               campaign_identifier: code.toLowerCase(),
               starts_at: p.period.starts_at,
               ends_at: p.period.ends_at,
             },
-            application_method: { type: "percentage", value: p.percentage, target_type: "items", allocation: "across" },
+            application_method: { type: "percentage", value: p.percentage, target_type: "items", allocation: "across", ...(only ? { target_rules: [{ attribute: "items.product.id", operator: "in", values: only.map((x) => x.id) }] } : {}) },
             rules: [
               ...(p.audience === "Members" ? [{ attribute: "customer.groups.id", operator: "in", values: ["{{group_id}}"] }] : []),
               ...(requester.sales_channel_id ? [{ attribute: "sales_channel_id", operator: "in", values: [requester.sales_channel_id] }] : []),

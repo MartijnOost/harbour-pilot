@@ -151,16 +151,15 @@ export const shown = (plan) => plan.map((c) => `GET ${c.path}${Object.keys(c.que
 // ---- What the judge is asked ------------------------------------------------------------
 
 /** Typed questions about translated calls. Throws when the judge cannot be reached. */
-export async function judgeCalls({ request, calls }) {
+export async function judgeCalls(state, checks = CHECKS, lead = "`request` is what someone asked a product to see. `calls` are the read calls on the product's API that were prepared to answer it, each with what it returns.") {
   if (process.env.TRANSLATION_JUDGE_FIXTURE) return { source: "fixture", answers: JSON.parse(readFileSync(process.env.TRANSLATION_JUDGE_FIXTURE, "utf8")) }
   if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "no judge connected", answers: null }
-  const lead = "`request` is what someone asked a product to see. `calls` are the read calls on the product's API that were prepared to answer it, each with what it returns."
   const response = await fetch(process.env.JEV_URL, {
     method: "POST",
     headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
     body: JSON.stringify({
-      state: { request: clip(request, 600), calls: clip(calls.join(" ; "), 900) },
-      questions: Object.fromEntries(Object.entries(CHECKS).map(([id, l]) => [id, { type: "noul", instructions: `${lead} ${l.q}`, criteria: { true: l.true, false: l.false } }])),
+      state: Object.fromEntries(Object.entries(state).map(([k, v]) => [k, clip(Array.isArray(v) ? v.join(" ; ") : v, 900)])),
+      questions: Object.fromEntries(Object.entries(checks).map(([id, l]) => [id, { type: "noul", instructions: `${lead} ${l.q}`, criteria: { true: l.true, false: l.false } }])),
     }),
     signal: AbortSignal.timeout(15000),
   })
@@ -168,7 +167,7 @@ export async function judgeCalls({ request, calls }) {
   if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
   const source = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }
   const answers = {}
-  for (const id of Object.keys(CHECKS)) {
+  for (const id of Object.keys(checks)) {
     const v = source[id]
     const p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value
     if (typeof p === "number") answers[id] = p
@@ -177,8 +176,8 @@ export async function judgeCalls({ request, calls }) {
 }
 
 /** Doubt is enough to leave a translation unused: the request is then handled as before, so nothing is lost. */
-export function weighCalls(answers) {
-  const seen = Object.fromEntries(Object.keys(CHECKS).map((id) => [id, typeof answers?.[id] === "number" ? answers[id] : null]))
+export function weighCalls(answers, checks = CHECKS) {
+  const seen = Object.fromEntries(Object.keys(checks).map((id) => [id, typeof answers?.[id] === "number" ? answers[id] : null]))
   const missing = Object.keys(seen).find((id) => seen[id] == null)
   if (missing) return { ok: false, on: missing, answers: seen }
   const [top, p] = Object.entries(seen).sort((a, b) => b[1] - a[1])[0]
@@ -206,13 +205,13 @@ export async function checkTranslation(reply, { text, reads, judge = judgeCalls 
 
 // ---- One request, translated ---------------------------------------------------------------
 
-async function askModel(user) {
+async function askModel(user, system = SYSTEM) {
   if (process.env.TRANSLATION_FIXTURE) return readFileSync(process.env.TRANSLATION_FIXTURE, "utf8")
   if (!process.env.AGENT_URL) throw new Error("no model connected")
   const response = await fetch(process.env.AGENT_URL, {
     method: "POST",
     headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system: SYSTEM, user: JSON.stringify(user).slice(0, 12000), max_tokens: 400 }),
+    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 12000), max_tokens: 400 }),
     signal: AbortSignal.timeout(20000),
   })
   const json = await response.json().catch(() => ({}))
@@ -264,13 +263,85 @@ export async function translateRead(request, { reads, mode = translationMode(), 
   return { mode, passed: true, plan: checked.plan, judge: checked.judge, ms: clock() - started }
 }
 
+// ---- A discount on some products: which ones ------------------------------------------------
+
+export const PICK_SYSTEM = `A request asks for a discount on some products only. You say which products of the shop it means. You decide nothing else.
+
+You get \`request\` and \`products\`: the titles of the products the shop sells.
+
+Reply with the titles the request means, copied exactly from \`products\`: ten at most. Take only products the request names, by their own name or by a word in their title. If the request names a kind of product the list does not hold, or you cannot tell which ones are meant, give none and say in "cannot" why.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{"products": ["a title from the list"], "cannot": ""}`
+
+export const PICK_CHECKS = {
+  wrong_products: {
+    q: "Are any of `picked` products that `request` does not want the discount on?",
+    true: "`picked` holds a product that `request` does not name or mean",
+    false: "Every product in `picked` is one that `request` names or means",
+  },
+  leaves_out: {
+    q: "Does `request` clearly want the discount on a kind of product that is missing from `picked`?",
+    true: "`request` names a product or product group that no product in `picked` belongs to",
+    false: "`picked` covers what `request` names. A shop that sells only one kind of it is covered by that one",
+  },
+}
+
+/** The model's picks against the shop's list and the request. Returns { ok: true, products } or { ok: false, why }. */
+export function checkPicks(reply, { text, catalogue }) {
+  const no = (why) => ({ ok: false, why })
+  const titles = reply?.products
+  if (!Array.isArray(titles) || !titles.length) return no(clip(reply?.cannot, 1) ? `the model cannot tell which products: ${clip(reply.cannot, 120)}` : "no product came back")
+  if (titles.length > 10) return no("more than ten products")
+  const products = []
+  for (const title of titles) {
+    const found = catalogue.find((p) => p.title === title)
+    if (!found) return no(`a product the shop does not sell (${clip(title, 40)})`)
+    // Some word of the title has to be in the request: a product nobody named is not picked.
+    if (!wordsOf(found.title).some((w) => w.length >= 4 && rooted(w, text))) return no(`a product the request does not name (${clip(title, 40)})`)
+    if (!products.some((p) => p.id === found.id)) products.push({ id: found.id, title: found.title })
+  }
+  return { ok: true, products }
+}
+
+/**
+ * Which products a discount is for: picked by a model from the shop's own list, checked by code and by the judge.
+ * Returns null when translation is not on, otherwise { mode, passed, products?, why?, judge?, ms }.
+ * Code builds the call afterwards (decide.mjs). The model only chooses from what the shop sells.
+ */
+export async function pickProducts({ text, catalogue }, { mode = translationMode(), model = askModel, judge = judgeCalls, clock = Date.now } = {}) {
+  if (mode !== "on") return null
+  const started = clock()
+  const left = (why, more = {}) => ({ mode, passed: false, why, ...more, ms: clock() - started })
+  if (!catalogue?.length) return left("the shop's products could not be read")
+  let reply
+  try {
+    reply = readReply(await model({ request: clip(text, 500), products: catalogue.map((p) => p.title).slice(0, 200) }, PICK_SYSTEM))
+  } catch (error) {
+    return left(`no translation: ${clip(error?.message ?? error, 80)}`)
+  }
+  const exact = checkPicks(reply, { text, catalogue })
+  if (!exact.ok) return left(`code held it: ${exact.why}`)
+  let judged
+  try {
+    judged = await judge({ request: text, picked: exact.products.map((p) => p.title) }, PICK_CHECKS, "`request` asks a shop for a discount on some products. `picked` are the products of the shop that were chosen for it.")
+  } catch (error) {
+    return left(`not checked: ${clip(error?.message ?? error, 80)}`)
+  }
+  if (!judged?.answers) return left(`not checked: ${judged?.source ?? "no judge"}`)
+  const weighed = weighCalls(judged.answers, PICK_CHECKS)
+  const read = { source: judged.source, answers: weighed.answers }
+  if (!weighed.ok) return left(`the judge held it: ${weighed.on.replace("_", " ")}`, { judge: read })
+  return { mode, passed: true, products: exact.products, judge: read, ms: clock() - started }
+}
+
 // ---- The record --------------------------------------------------------------------------------
 
 /** One line per request that was put to the model. It holds the calls, never the request or who asked. */
 export function recordTranslation(file, id, t, now = new Date()) {
   if (!t || t.skipped) return
   try {
-    appendFileSync(file, JSON.stringify({ at: now.toISOString(), id, mode: t.mode, passed: t.passed, used: t.mode === "on" && t.passed, ...(t.why ? { why: t.why } : {}), ...(t.plan ? { calls: shown(t.plan) } : {}), ms: t.ms }) + "\n")
+    appendFileSync(file, JSON.stringify({ at: now.toISOString(), id, mode: t.mode, passed: t.passed, used: t.mode === "on" && t.passed, ...(t.why ? { why: t.why } : {}), ...(t.plan ? { calls: shown(t.plan) } : {}), ...(t.products ? { calls: [`a discount on: ${t.products.map((p) => p.title).join(", ")}`] } : {}), ms: t.ms }) + "\n")
   } catch { /* a record that cannot be written must not stop an answer */ }
 }
 
