@@ -29,6 +29,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
+import { makeTriage, needsPerson, page as triagePage } from "./triage.mjs"
 import { translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
@@ -40,6 +41,8 @@ const AUDIT = new URL("./audit.jsonl", import.meta.url)
 const WORDING_FILE = new URL("./wording.jsonl", import.meta.url)
 const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
+// Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
+const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
 // The reads a translated call may use, taken from the published contract (translate.mjs).
 const READS = readsOf(JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url))), contract.operations)
 
@@ -183,9 +186,30 @@ const pending = new Map()
  *               as `input.role` would handle its own request, and waits longer for that team's person.
  *   words       false where nobody reads the answer as it is (a hand-over tells it in its own way).
  */
-async function handleRequest(input, ip, { words = true, ...options } = {}) {
+async function handleRequest(input, ip, { words = true, person = true, ...options } = {}) {
   const [status, body] = await decideAndCarryOut(input, ip, options)
-  return [status, status === 200 && words ? await inWords(body) : body]
+  if (status !== 200) return [status, body]
+  // Doubt goes to a person. The drafts and the mail follow; the one who asked does not wait for them.
+  const waits = person && needsPerson(body)
+  if (waits) triage.open(body, { role: input.role }).catch(() => {})
+  const out = words ? await inWords(body) : body
+  return [status, waits ? { ...out, with_person: true } : out]
+}
+
+/** What each of the person's three choices does. Each returns what happened, in one sentence. */
+const TRIAGE_ACTS = {
+  // Back into the service as the same requester, through every check again. It opens no second wait.
+  "send-on": async (item, text) => {
+    const [, r] = await handleRequest({ role: item.role, text, source: "team" }, "triage", { person: false })
+    if (r.verdict === "people") return { again: r.reason }
+    const told = r.said ?? r.summary ?? r.reason ?? (r.questions ?? []).join(" ")
+    return { message: `Sent on as "${text}". The service ${r.needs_confirmation ? "prepared it, and it waits for the confirmation of the one who asked" : `answered: ${told}`}` }
+  },
+  answer: async (item, text) => ({ message: `Answered: ${text}` }),
+  ticket: async (item, text) => {
+    const t = await openTicket({ summary: `From a person's triage: ${text}`.slice(0, 120), description: [`${item.asked_by} asked: ${item.request}`, `It was in doubt: ${item.doubt}`, "", `The person who looked at it made it a ticket: ${text}`].join("\n"), labels: ["playground", "triage"], product: "promotions-pricing" })
+    return { message: t.created ? `On the team's board as ${t.key}.` : `Marked for the backlog. It is not on a board (${t.why.replace(/\.$/, "")}).` }
+  },
 }
 
 /**
@@ -720,6 +744,28 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/health") {
       const file = new URL("./health.json", import.meta.url)
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
+    }
+    // The page behind a link in a triage mail, and the person's choice on it. The link carries its own key.
+    if (path.startsWith("/ati/triage/")) {
+      const key = path.slice("/ati/triage/".length)
+      const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body) }
+      if (req.method === "GET") return html(triage.find(key) ? 200 : 404, triagePage(triage.find(key), { open: new URL(req.url, "http://x").searchParams.get("do") }))
+      if (req.method !== "POST") return send(405, { error: "Not allowed" })
+      if (limited(ip, "tri", 20, 10 * 60e3)) return html(429, triagePage(triage.find(key), { message: "Too many tries. Wait a few minutes." }))
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 4000) return send(413, { error: "Request too large" })
+      }
+      const form = new URLSearchParams(raw)
+      const result = await triage.choose(key, form.get("do"), form.get("text"), TRIAGE_ACTS)
+      return html(result.status, triagePage(triage.find(key), { message: result.message }))
+    }
+    if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
+    // For the one who asked: what became of a request that went to a person.
+    if (req.method === "GET" && path === "/ati/outcome") {
+      const found = triage.outcome(new URL(req.url, "http://x").searchParams.get("id") ?? "")
+      return found ? send(200, found) : send(404, { error: "Nothing known under this id." })
     }
     if (req.method === "GET" && path === "/ati/translation") {
       // How the translated reads do: how many passed their checks, what held the others, and the last few.
