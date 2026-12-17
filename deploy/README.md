@@ -16,9 +16,9 @@ A copy is a second server with the same code and its own shop, its own data and 
 
 To make one:
 
-1. Start an Ubuntu 24.04 server with 4 GB and give it `launch.sh` as its launch script, with the copy's own address filled in.
+1. Start an Ubuntu 24.04 server with 4 GB and give it `launch.sh` as its launch script, with the copy's own address filled in. Open only the web ports, 80 and 443.
 2. Give the server a fixed IP address and point three names at it: the address, `api.` the address and `ati.` the address. Do this right away: the shop is built about eight minutes after the start and needs them.
-3. Wait for `https://<address>/_status.txt` to say `DONE`. A first start takes about twelve minutes.
+3. Wait for `https://<address>/_status.txt` to say `DONE`. A first start takes about twelve minutes. The probe workflow reads it from outside: give it the copy's name in the field `harbour`.
 4. Let the outside services recognise the new server. Each recognises a server by the fingerprint of a key that only that server holds. The server shows its fingerprint at `https://ati.<address>/ati/relay-key-hash`. Add it, after a comma, to the setting `ATI_KEY_SHA256` of:
    - `evalution-jev-relay`, the relay to TypeSafe;
    - `harbour-agent-relay`, the relay to the model;
@@ -34,6 +34,8 @@ A copy differs from the first Harbour in four things:
 - Its QA agent runs once a day and after each deploy, not every hour.
 
 Each copy has daily totals of its own at the two relays, so a busy copy cannot use up the first Harbour's day.
+
+The guest copy made on 17 December 2026 is `guest.harbour.transformaitive.nl`, on the server `harbour-guest`.
 
 ## Starting a guest copy again from nothing
 
