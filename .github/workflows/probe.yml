@@ -1,5 +1,6 @@
 name: Probe the pilot
 # Reads one public address of the pilot's front door and prints the answer. Used to check a deploy from outside.
+# It reads the first Harbour, or a copy of it by name.
 on:
   workflow_dispatch:
     inputs:
@@ -11,6 +12,10 @@ on:
         description: "Optional JSON to POST (for example for dashboard)"
         required: false
         default: ""
+      harbour:
+        description: "Which Harbour: leave empty for the first one, or give the name of a copy, for example guest"
+        required: false
+        default: ""
 permissions: {}
 jobs:
   probe:
@@ -20,12 +25,16 @@ jobs:
         env:
           P: ${{ inputs.path }}
           B: ${{ inputs.body }}
+          H: ${{ inputs.harbour }}
         run: |
           set -euo pipefail
           if ! printf '%s' "$P" | grep -Eq '^[a-z][a-z/-]{0,40}$'; then echo "Not a path this probe reads."; exit 1; fi
-          url="https://ati.harbour.transformaitive.nl/ati/$P"
+          # A copy lives under its own name: guest means guest.harbour.transformaitive.nl. Nothing else can be reached.
+          if [ -n "$H" ] && ! printf '%s' "$H" | grep -Eq '^[a-z][a-z0-9-]{0,20}$'; then echo "Not the name of a copy."; exit 1; fi
+          host="harbour.transformaitive.nl"; if [ -n "$H" ]; then host="$H.harbour.transformaitive.nl"; fi
+          url="https://ati.$host/ati/$P"
           if [ -n "$B" ]; then curl -sS -m 120 -X POST "$url" -H 'content-type: application/json' --data "$B" | head -c 12000
           else curl -sS -m 60 "$url" | head -c 12000; fi
           echo
           echo "--- deploy status"
-          curl -sS -m 30 https://harbour.transformaitive.nl/_status.txt | tail -n 8
+          curl -sS -m 30 "https://$host/_status.txt" | tail -n 8
