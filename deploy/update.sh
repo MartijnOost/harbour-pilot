@@ -60,7 +60,8 @@ as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa db:migrate"
 if [ "$(sudo -u postgres psql -d harbour -tAc "SELECT count(*) FROM region")" = "0" ]; then
   as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa exec ./src/migration-scripts/initial-data-seed.ts"
 fi
-SEED=$(as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa exec ./src/scripts/seed-harbour.ts" | grep "^HARBOUR_SEED " | sed 's/^HARBOUR_SEED //')
+# The seed is told which Harbour this is: a guest copy counts stock and starts with one promotion.
+SEED=$(as "cd $ROOT/backend/apps/backend && $ENVB && HARBOUR_KIND=$HARBOUR_KIND npx medusa exec ./src/scripts/seed-harbour.ts" | grep "^HARBOUR_SEED " | sed 's/^HARBOUR_SEED //')
 SHOP_KEY=$(echo "$SEED" | jq -r .publishable_keys.fresh)
 [ -n "$SHOP_KEY" ] && [ "$SHOP_KEY" != "null" ]
 echo "$SEED" > "$ROOT/ati/seed.json" && chown harbour:harbour "$ROOT/ati/seed.json"

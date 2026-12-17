@@ -1,5 +1,68 @@
 {
   "id": "catalogue-stock",
   "name": "Catalogue and stock",
-  "about": "Catalogue and stock decides what the shop sells and knows what is in stock: products and their variants, categories and collections, stock levels and where the stock lies."
+  "about": "Catalogue and stock decides what the shop sells and knows what is in stock: products and their variants, categories and collections, stock levels and where the stock lies.",
+  "found_how": "Tried on 17 December 2026 on a copy of this shop: the same software and the same starting data.",
+  "choices": [
+    {
+      "id": "sold-out",
+      "title": "Sold out",
+      "tried": "The shop had 320 kg of Fairtrade bananas. We ordered 10,000 kg.",
+      "happened": "The order went through. The stock record then said: 320 in stock, 10,000 promised to orders. All ten products are set to be sold when none are left.",
+      "question": "When we have none left, may customers still order it?",
+      "today": "Today every product can still be ordered when none are left. An order for 10,000 kg of bananas went through with 320 in stock.",
+      "answers": [
+        { "id": "stop", "label": "Stop selling it", "rule": "A product that is sold out cannot be ordered." },
+        { "id": "wait", "label": "Keep selling it, and let them wait", "rule": "A product that is sold out can still be ordered. The customer waits for it." }
+      ]
+    },
+    {
+      "id": "stock-numbers",
+      "title": "Our stock",
+      "tried": "We asked the shop how many of each product it has, with the public key that every visitor's browser gets.",
+      "happened": "It gave the exact number for all ten products in one answer: 24 sourdough loaves, 85 bottles of olive oil, and so on. The key of Harbour Market gave the same numbers.",
+      "question": "Who may hear how many we have?",
+      "today": "Today the shop gives the exact number of every product to anyone who asks.",
+      "answers": [
+        { "id": "anyone", "label": "Anyone", "rule": "Anyone may hear the exact stock of a product." },
+        { "id": "own-teams", "label": "Only our own teams", "rule": "Only our own teams hear the exact stock of a product. Anyone else hears whether it is in stock." }
+      ]
+    },
+    {
+      "id": "new-product",
+      "title": "A new product",
+      "tried": "With the login of the Catalogue and stock team we made a new product, Strawberries 500g, and put it on sale in the same step.",
+      "happened": "It was accepted, and Harbour Fresh listed it at once. Nobody else saw it first. The same login could not take it off sale again.",
+      "question": "Another team wants strawberries in the shop tomorrow. On sale at once, or after Catalogue has looked?",
+      "today": "Today one login puts a new product on sale in one step. Nobody else sees it first.",
+      "answers": [
+        { "id": "at-once", "label": "On sale at once", "rule": "A new product goes on sale at once." },
+        { "id": "look-first", "label": "After Catalogue has looked", "rule": "A new product waits as a draft until Catalogue and stock puts it on sale." }
+      ]
+    },
+    {
+      "id": "promotion",
+      "title": "Promotion against catalogue",
+      "tried": "Harbour Market runs Olive oil weeks: 20% off Extra virgin olive oil 500ml. We took the olive oil off sale.",
+      "happened": "It was accepted. Harbour Market no longer lists the olive oil. The promotion is still active, and the shop still advertises 20% off.",
+      "question": "A promotion runs for a product that has to go off sale. Which wins?",
+      "today": "Today the product goes, and the promotion runs on for a product nobody can buy.",
+      "answers": [
+        { "id": "promotion", "label": "The promotion", "rule": "A product stays on sale while a promotion runs for it." },
+        { "id": "catalogue", "label": "The catalogue", "rule": "A product can go off sale while a promotion runs for it. Promotions & Pricing is told." }
+      ]
+    },
+    {
+      "id": "shops",
+      "title": "Three shops",
+      "tried": "We put one new product on sale without naming a shop, and another for Harbour Fresh only.",
+      "happened": "Both were accepted. The first counts as on sale, and none of the three shops lists it. The second is in Harbour Fresh, and not in Harbour Market or Harbour Express.",
+      "question": "Does a new product go into all three shops, or only the one that asked?",
+      "today": "Today a new product goes where the request happens to put it. That can be no shop at all.",
+      "answers": [
+        { "id": "all", "label": "All three shops", "rule": "A new product goes into all three shops." },
+        { "id": "asked", "label": "Only the shop that asked", "rule": "A new product goes into the shop that asked for it, and into no other." }
+      ]
+    }
+  ]
 }

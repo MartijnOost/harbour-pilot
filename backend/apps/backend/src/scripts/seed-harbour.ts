@@ -7,6 +7,10 @@
  * "Members" customer group, a small grocery catalogue, and one user per team.
  * Team passwords come from the environment (HARBOUR_PW_<TEAM>), never from
  * this file. Safe to run again: existing records are reused.
+ *
+ * In a guest copy (HARBOUR_KIND=guest) stock is counted and one brand runs a
+ * promotion for one product, because that is where a guest wraps Catalogue and
+ * stock in the workshop. The first Harbour counts no stock.
  */
 import type { ExecArgs } from "@medusajs/framework/types"
 import {
@@ -19,11 +23,15 @@ import {
   createApiKeysWorkflow,
   createCustomerAccountWorkflow,
   createCustomerGroupsWorkflow,
+  createInventoryLevelsWorkflow,
   linkCustomersToCustomerGroupWorkflow,
   createProductsWorkflow,
+  createPromotionsWorkflow,
   createSalesChannelsWorkflow,
   createUserAccountWorkflow,
+  deleteCampaignsWorkflow,
   deleteProductsWorkflow,
+  deletePromotionsWorkflow,
   linkSalesChannelsToApiKeyWorkflow,
   linkSalesChannelsToStockLocationWorkflow,
 } from "@medusajs/medusa/core-flows"
@@ -46,6 +54,39 @@ const PRODUCTS: [string, string, string, number][] = [
   ["Greek yoghurt 500g", "yoghurt-500g", "Dairy", 2.59],
   ["Dark chocolate 72% 100g", "chocolate-100g", "Pantry", 2.19],
 ]
+
+/** The products a fresh Medusa install comes with. They are removed; nothing else is. */
+const DEMO_HANDLES = ["t-shirt", "sweatshirt", "sweatpants", "shorts"]
+
+/** A guest copy is where the workshop runs: a guest wraps Catalogue and stock there. */
+const GUEST = process.env.HARBOUR_KIND === "guest"
+
+/** Stock on the first day of a guest copy, by product. */
+const STOCK: Record<string, number> = {
+  "milk-1l": 180,
+  "eggs-10": 96,
+  "sourdough": 24,
+  "bananas-1kg": 320,
+  "tomatoes-500g": 150,
+  "coffee-250g": 210,
+  "spaghetti-500g": 400,
+  "olive-oil-500ml": 85,
+  "yoghurt-500g": 130,
+  "chocolate-100g": 260,
+}
+
+/**
+ * The one promotion a guest copy starts with. It is Harbour Market's, so it shows in that shop only
+ * and the shoppers of the QA agent, who shop at Harbour Fresh, do not meet it. It keeps to the
+ * promotion guardrails: a percentage under the limit, in a campaign of at most 31 days.
+ */
+const OFFER = {
+  code: "MARKET-OLIVE-OIL",
+  name: "Olive oil weeks",
+  handle: "olive-oil-500ml",
+  percent: 20,
+  days: 29,
+}
 
 /** One user per team. `team` drives what the API lets the caller do. */
 const TEAMS = [
@@ -149,9 +190,11 @@ export default async function seedHarbour({ container }: ExecArgs) {
     entity: "product",
     fields: ["id", "handle"],
   })
-  const stale = products.filter((p) => !PRODUCTS.some(([, handle]) => handle === p.handle))
-  if (stale.length) {
-    await deleteProductsWorkflow(container).run({ input: { ids: stale.map((p) => p.id) } })
+  // Only the products Medusa itself came with are removed. Until 17 Dec every product that was not on
+  // the list above went at each deploy, and with it any product a team had added since.
+  const demo = products.filter((p) => DEMO_HANDLES.includes(p.handle))
+  if (demo.length) {
+    await deleteProductsWorkflow(container).run({ input: { ids: demo.map((p) => p.id) } })
   }
   const missing = PRODUCTS.filter(([, handle]) => !products.some((p) => p.handle === handle))
   if (missing.length) {
@@ -169,7 +212,10 @@ export default async function seedHarbour({ container }: ExecArgs) {
             {
               title: "Standard",
               sku: handle.toUpperCase(),
-              manage_inventory: false,
+              // In a guest copy stock is counted, and an order is still taken when a product has run
+              // out, as it was before stock was counted. Stopping that is a business decision.
+              manage_inventory: GUEST,
+              allow_backorder: GUEST,
               options: { Pack: "Standard" },
               prices: [{ amount: price, currency_code: "eur" }],
             },
@@ -180,6 +226,85 @@ export default async function seedHarbour({ container }: ExecArgs) {
     })
   }
   logger.info(`Catalogue ready: ${PRODUCTS.length} products`)
+
+  // ---- A guest copy: counted stock and one running promotion ----------------
+  if (GUEST) {
+    const warehouse = locations[0].id
+    const { data: items } = await query.graph({
+      entity: "inventory_item",
+      fields: ["id", "sku", "location_levels.location_id"],
+    })
+    const stockOf = (handle: string) => items.find((i) => i.sku === handle.toUpperCase())
+    const levels = PRODUCTS.flatMap(([, handle]) => {
+      const item = stockOf(handle)
+      const counted = (item?.location_levels ?? []).some((l) => l?.location_id === warehouse)
+      return item && !counted
+        ? [{ inventory_item_id: item.id, location_id: warehouse, stocked_quantity: STOCK[handle] ?? 100 }]
+        : []
+    })
+    if (levels.length) {
+      await createInventoryLevelsWorkflow(container).run({ input: { inventory_levels: levels } })
+    }
+    const uncounted = PRODUCTS.filter(([, handle]) => !stockOf(handle))
+    if (uncounted.length) {
+      // Products made before stock was counted have no stock record. A reset makes them again.
+      logger.warn(`Stock is not counted for ${uncounted.length} products: reset the copy (deploy/guest-reset.txt)`)
+    }
+    logger.info(`Stock ready: ${levels.length} set, ${PRODUCTS.length - uncounted.length} counted`)
+
+    const { data: offers } = await query.graph({
+      entity: "promotion",
+      fields: ["id", "code", "campaign.id", "campaign.ends_at"],
+      filters: { code: OFFER.code },
+    })
+    const inAWeek = Date.now() + 7 * 864e5
+    const running = offers.some((p) => p.campaign?.ends_at && new Date(p.campaign.ends_at).getTime() > inAWeek)
+    if (!running) {
+      // An offer that has ended, or ends within a week, makes way for a new one.
+      if (offers.length) {
+        await deletePromotionsWorkflow(container).run({ input: { ids: offers.map((p) => p.id) } })
+        const campaigns = offers.map((p) => p.campaign?.id).filter((id): id is string => !!id)
+        if (campaigns.length) {
+          await deleteCampaignsWorkflow(container).run({ input: { ids: campaigns } })
+        }
+      }
+      const { data: targets } = await query.graph({
+        entity: "product",
+        fields: ["id"],
+        filters: { handle: OFFER.handle },
+      })
+      if (targets[0]) {
+        const day = new Date().toISOString().slice(0, 10)
+        await createPromotionsWorkflow(container).run({
+          input: {
+            promotionsData: [
+              {
+                code: OFFER.code,
+                type: "standard",
+                status: "active",
+                is_automatic: true,
+                campaign: {
+                  name: OFFER.name,
+                  campaign_identifier: `market-olive-oil-${day}`,
+                  starts_at: new Date(Date.now() - 864e5),
+                  ends_at: new Date(Date.now() + OFFER.days * 864e5),
+                },
+                application_method: {
+                  type: "percentage",
+                  value: OFFER.percent,
+                  target_type: "items",
+                  allocation: "across",
+                  target_rules: [{ attribute: "items.product.id", operator: "in", values: [targets[0].id] }],
+                },
+                rules: [{ attribute: "sales_channel_id", operator: "in", values: [channels.market] }],
+              },
+            ] as never,
+          },
+        })
+      }
+    }
+    logger.info(`Offer ready: ${OFFER.code}`)
+  }
 
   // ---- Team users ---------------------------------------------------------
   for (const team of TEAMS) {

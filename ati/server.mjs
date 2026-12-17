@@ -849,7 +849,7 @@ createServer(async (req, res) => {
       const [, , , wid, act] = path.split("/")
       if (req.method === "GET" && !wid) return send(200, workshops.summary())
       if (req.method === "GET" && wid && !act) { const w = workshops.view(wid); return w ? send(200, w) : send(404, { error: "No workshop under this link." }) }
-      if (req.method !== "POST" || (wid && !["ask", "confirm"].includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
+      if (req.method !== "POST" || (wid && !["ask", "confirm", "found", "choose"].includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
       if (limited(ip, wid ? "wsa" : "wss", wid ? 90 : 8, wid ? 10 * 60e3 : 60 * 60e3)) return send(429, { error: wid ? "Too many questions in a short time. Wait a few minutes." : "Too many workshops started from here. Try again in an hour." })
       let raw = ""
       for await (const chunk of req) {
@@ -858,7 +858,8 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const [status, body] = !wid ? await workshops.start(input) : act === "ask" ? await workshops.ask(wid, input.text) : await workshops.confirm(wid, input.key)
+      const [status, body] = !wid ? await workshops.start(input) : act === "ask" ? await workshops.ask(wid, input.text)
+        : act === "found" ? workshops.seen(wid) : act === "choose" ? workshops.choose(wid, input) : await workshops.confirm(wid, input.key)
       return send(status, body)
     }
     // The trail of one request, by its reference: what was asked, what was decided, where it went, what became of it.
