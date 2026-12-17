@@ -6,6 +6,9 @@
  * recorded/keyword fallback plays on the existing ATI demo. The live judge
  * (TypeSafe Jev) plugs in behind the same function: set ATI_JUDGE=jev and
  * provide judge-jev.mjs exporting `judge(text, questions)`.
+ *
+ * The stand-in never answers in TypeSafe's place. With ATI_JUDGE=jev, a request
+ * TypeSafe could not be reached for gets no answers and goes to people.
  */
 
 export const QUESTIONS = {
@@ -59,13 +62,23 @@ function heuristic(text) {
   return out
 }
 
+/** What a requester hears when TypeSafe could not be reached for their request. */
+export const NOT_CHECKED = "TypeSafe could not be reached, so this request was not checked. Nothing was changed. People decide."
+
+/**
+ * The answers to the typed questions about one request.
+ *
+ * Where TypeSafe is the judge (ATI_JUDGE=jev) and cannot be reached, there are no answers. The keyword
+ * stand-in below does not step in for it: a request that was not checked is not decided, and goes to
+ * people (see server.mjs). The stand-in is only for running this code without TypeSafe at all.
+ */
 export async function judge(text) {
   if (process.env.ATI_JUDGE === "jev") {
     try {
       const live = await import("./judge-jev.mjs")
       return { source: "TypeSafe Jev, live", answers: await live.judge(text, QUESTIONS) }
     } catch (error) {
-      return { source: `simulated (Jev unreachable: ${error.message})`, answers: heuristic(text) }
+      return { source: `TypeSafe Jev could not be reached (${String(error?.message ?? error).slice(0, 80)})`, answers: null, unreachable: true }
     }
   }
   return { source: "simulated (keyword heuristic)", answers: heuristic(text) }

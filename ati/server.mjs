@@ -13,7 +13,7 @@
 import { createServer } from "node:http"
 import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
-import { judge, QUESTIONS } from "./judge.mjs"
+import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
@@ -299,9 +299,13 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
 
   const { token, requester } = await session(input.role)
   const judged = agent ? { source: "typed request", answers: null } : await judge(text)
+  // TypeSafe could not be reached. The request was not checked, so it is not decided here and nothing is
+  // prepared for it: people look. No stand-in answers in TypeSafe's place.
+  const unchecked = !agent && judged.unreachable === true
   // The security gate looks at the request itself. In watch mode it records what it would do and stops nothing.
-  const guard = gate(judged.answers)
-  let decision = stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
+  const guard = unchecked ? null : gate(judged.answers)
+  let decision = unchecked ? { verdict: "people", reason: NOT_CHECKED }
+    : stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
   const id = randomUUID()
   // "The shop should sell this" is for the team that owns the products. It is passed on by mail, at once.
   let passedOn = false
@@ -311,7 +315,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   }
   // A request to see something may be translated into read calls by a model, when that is switched on
   // (AI_TRANSLATION) and the calls passed their checks. Otherwise it is handled as code decided above.
-  const translated = stops(guard) ? null : await inCalls({ text, agent, answers: judged.answers, source: input.source, decision }, id)
+  const translated = unchecked || stops(guard) ? null : await inCalls({ text, agent, answers: judged.answers, source: input.source, decision }, id)
   if (translated?.plan) decision = { verdict: "accept", capability: "read, translated from the request", plan: translated.plan }
   // A discount on some products only: a model picks them from the shop's own list, code and the judge check
   // the picks, and code builds the call. Without checked picks the service still says it cannot do this yet.
@@ -332,7 +336,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
-    judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers },
+    judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers, ...(unchecked ? { unreachable: true } : {}) },
     gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on, answers: guard.answers } : null,
     verdict: decision.verdict,
     ...(passedOn ? { to_team: "catalogue" } : {}),
