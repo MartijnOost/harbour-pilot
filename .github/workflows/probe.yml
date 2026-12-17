@@ -33,8 +33,9 @@ jobs:
           if [ -n "$H" ] && ! printf '%s' "$H" | grep -Eq '^[a-z][a-z0-9-]{0,20}$'; then echo "Not the name of a copy."; exit 1; fi
           host="harbour.transformaitive.nl"; if [ -n "$H" ]; then host="$H.harbour.transformaitive.nl"; fi
           url="https://ati.$host/ati/$P"
-          if [ -n "$B" ]; then curl -sS -m 120 -X POST "$url" -H 'content-type: application/json' --data "$B" | head -c 12000
-          else curl -sS -m 60 "$url" | head -c 12000; fi
+          # No answer is said, not hidden: the deploy status below is then what tells why.
+          if [ -n "$B" ]; then curl -sS -m 120 -X POST "$url" -H 'content-type: application/json' --data "$B" | head -c 12000 || echo "(no answer from $url)"
+          else curl -sS -m 60 "$url" | head -c 12000 || echo "(no answer from $url)"; fi
           echo
           echo "--- deploy status"
-          curl -sS -m 30 "https://$host/_status.txt" | tail -n 8
+          curl -sS -m 30 "https://$host/_status.txt" | tail -n 8 || echo "(no status page at $host yet)"
