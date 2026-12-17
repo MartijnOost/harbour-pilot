@@ -13,4 +13,4 @@ Run: Postgres + Redis, `npm run dev` in backend and storefront, `node server.mjs
 (team passwords in `ati/.env` as HARBOUR_PW_PLATFORM / FRESH / MARKET / PARTNER, not included).
 
 ## Server
-`deploy/bootstrap.sh` sets up a fresh Ubuntu server once; `deploy/update.sh` deploys what is on `main` (a timer on the server runs it every five minutes). Progress: https://harbour.transformaitive.nl/_status.txt
+`deploy/bootstrap.sh` sets up a fresh Ubuntu server once; `deploy/update.sh` deploys what is on `main` (a timer on the server runs it every five minutes). The same scripts set up a copy under its own address: see `deploy/README.md`. Progress: https://harbour.transformaitive.nl/_status.txt

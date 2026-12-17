@@ -4,6 +4,7 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 ROOT=/opt/harbour
+. "$ROOT/deploy/names.sh"
 STATUS=/var/www/harbour-status/status.txt
 mkdir -p /var/www/harbour-status /etc/harbour
 step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
@@ -51,9 +52,9 @@ NODE_ENV=production
 DISABLE_MEDUSA_ADMIN=false
 DATABASE_URL=postgres://harbour:$PG_PASSWORD@localhost:5432/harbour
 REDIS_URL=redis://localhost:6379
-STORE_CORS=https://harbour.transformaitive.nl
-ADMIN_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl
-AUTH_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl
+STORE_CORS=https://$HARBOUR_HOST
+ADMIN_CORS=https://$HARBOUR_HOST,https://api.$HARBOUR_HOST
+AUTH_CORS=https://$HARBOUR_HOST,https://api.$HARBOUR_HOST
 JWT_SECRET=$JWT_SECRET
 COOKIE_SECRET=$COOKIE_SECRET
 AUTH_MFA_ENCRYPTION_KEY=$AUTH_MFA_ENCRYPTION_KEY
@@ -67,7 +68,7 @@ ENV
 chown root:harbour /etc/harbour/backend.env && chmod 640 /etc/harbour/backend.env
 
 # The shop talks to the API by its public name; keep that traffic on the server.
-grep -q "api.harbour.transformaitive.nl" /etc/hosts || echo "127.0.0.1 api.harbour.transformaitive.nl" >> /etc/hosts
+grep -q "api.$HARBOUR_HOST" /etc/hosts || echo "127.0.0.1 api.$HARBOUR_HOST" >> /etc/hosts
 
 unit() { # name, working dir, command, env file
   cat > "/etc/systemd/system/$1.service" <<UNIT
@@ -94,13 +95,17 @@ systemctl daemon-reload
 systemctl enable harbour-api harbour-shop harbour-ati >/dev/null
 
 step "starting the web server"
-cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile
+# The Caddyfile is written for the first Harbour; a copy gets its own address in it.
+sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile
 systemctl enable caddy >/dev/null && systemctl restart caddy
 
 cat > /etc/cron.d/harbour <<CRON
 # New commits on main are deployed within five minutes.
 */5 * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
 CRON
+
+# A new server is already empty: the first deploy must not start it again from nothing.
+cp "$ROOT/deploy/guest-reset.txt" /etc/harbour/reset.done
 
 step "bootstrap done, deploying"
 flock /run/harbour-update.lock bash "$ROOT/deploy/update.sh"
