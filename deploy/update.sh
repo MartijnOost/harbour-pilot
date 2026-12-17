@@ -14,14 +14,16 @@ if [ "${1:-}" != "--deploy" ]; then
   # Continue with the version of this script that was just fetched.
   exec bash "$ROOT/deploy/update.sh" --deploy
 fi
+. "$ROOT/deploy/names.sh"
 step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
-cp "$ROOT/deploy/Caddyfile" /etc/caddy/Caddyfile && systemctl reload caddy
+# The Caddyfile is written for the first Harbour; a copy gets its own address in it.
+sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile && systemctl reload caddy
 
 ENVB="set -a && . /etc/harbour/backend.env && set +a"
 # The admin screen is on (15 Dec): a person logs in there to show the backend. It has its own login.
 sed -i 's/^DISABLE_MEDUSA_ADMIN=.*/DISABLE_MEDUSA_ADMIN=false/' /etc/harbour/backend.env
-sed -i 's#^ADMIN_CORS=.*#ADMIN_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl#' /etc/harbour/backend.env
-sed -i 's#^AUTH_CORS=.*#AUTH_CORS=https://harbour.transformaitive.nl,https://api.harbour.transformaitive.nl#' /etc/harbour/backend.env
+sed -i "s#^ADMIN_CORS=.*#ADMIN_CORS=https://$HARBOUR_HOST,https://api.$HARBOUR_HOST#" /etc/harbour/backend.env
+sed -i "s#^AUTH_CORS=.*#AUTH_CORS=https://$HARBOUR_HOST,https://api.$HARBOUR_HOST#" /etc/harbour/backend.env
 # The tester's member account needs a password the seed can use.
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env || echo "HARBOUR_PW_MEMBER=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_MEMBER=" /etc/harbour/backend.env || grep "^HARBOUR_PW_MEMBER=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
@@ -31,6 +33,24 @@ grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/backend.env || grep "^HARBOUR_PW_
 # The Catalogue and stock team's account: same way.
 grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env || echo "HARBOUR_PW_CATALOGUE=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/backend.env || grep "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+
+# A guest copy starts again from nothing when deploy/guest-reset.txt changes: an empty shop, seeded as on the first day,
+# and nothing left of what the wrap wrote. The first Harbour never does this.
+if [ "$HARBOUR_KIND" = guest ] && [ "$(cat "$ROOT/deploy/guest-reset.txt" 2>/dev/null)" != "$(cat /etc/harbour/reset.done 2>/dev/null)" ]; then
+  step "guest copy: starting again from nothing"
+  systemctl stop harbour-tester.timer harbour-tester.service harbour-ati harbour-api 2>/dev/null || true
+  sudo -u postgres dropdb --force --if-exists harbour
+  sudo -u postgres createdb -O harbour harbour
+  redis-cli flushall >/dev/null 2>&1 || true
+  # What the wrap wrote on this server (its log, what waits for a person, its findings; the list is the one in .gitignore)
+  # is set aside, not thrown away: what a guest tried may become a test case. It stays on this server for 90 days.
+  KEPT="/var/lib/harbour/kept/$(date -u +%Y%m%d-%H%M%S)"
+  mkdir -p "$KEPT"
+  (grep -E '^ati/[A-Za-z0-9._-]+$' "$ROOT/.gitignore" || true) | while read -r f; do if [ -f "$ROOT/$f" ]; then mv -- "$ROOT/$f" "$KEPT/" || true; fi; done
+  chmod -R go-rwx /var/lib/harbour/kept
+  find /var/lib/harbour/kept -mindepth 1 -maxdepth 1 -type d -mtime +90 -exec rm -rf {} + 2>/dev/null || true
+  cp "$ROOT/deploy/guest-reset.txt" /etc/harbour/reset.done
+fi
 
 step "installing dependencies"
 as "cd $ROOT/backend && (npm ci --no-audit --no-fund || npm install --no-audit --no-fund)"
@@ -56,11 +76,13 @@ grep -q "^JEV_KEY=" /etc/harbour/secrets.env || echo "JEV_KEY=$(openssl rand -he
 . /etc/harbour/secrets.env
 # VISITOR_AGENT switches the visitor's own agent on. ACCESS_URL is the mail service that hands out its keys
 # (the skill funnel); without it the agent stays closed to visitors. TICKET_URL is the relay to the Jira board.
+# A guest copy opens no tickets on the real board and takes no replies by mail: both belong to the first Harbour.
+if [ "$HARBOUR_KIND" = guest ]; then TICKETS=""; REPLIES=""; else TICKETS=https://v2jjdzv47leju4pommp52lxdtu0xenzc.lambda-url.eu-west-1.on.aws/; REPLIES=reply.transformaitive.com; fi
 cat > /etc/harbour/ati.env <<ENV
 JEV_KEY=$JEV_KEY
 HARBOUR_API=http://127.0.0.1:9000
 ATI_PORT=9100
-ATI_CORS=https://transformaitive.nl,https://www.transformaitive.nl,https://transformaitive.com,https://www.transformaitive.com
+ATI_CORS=$SITE_ORIGINS
 HARBOUR_SHOP_KEY=$SHOP_KEY
 ATI_JUDGE=jev
 JEV_URL=https://lk6pqbzy6uq5viwdeje4m4thm40eaotp.lambda-url.eu-west-1.on.aws/
@@ -70,11 +92,11 @@ SECURITY_GATE=on
 CLIENT_GATE=on
 WORDED_ANSWERS=on
 AI_TRANSLATION=on
-ATI_PUBLIC_URL=https://ati.harbour.transformaitive.nl
-TRIAGE_REPLY_DOMAIN=reply.transformaitive.com
+ATI_PUBLIC_URL=https://ati.$HARBOUR_HOST
+TRIAGE_REPLY_DOMAIN=$REPLIES
 TRIAGE_MAIL_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/triage
 ACCESS_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/pg
-TICKET_URL=https://v2jjdzv47leju4pommp52lxdtu0xenzc.lambda-url.eu-west-1.on.aws/
+TICKET_URL=$TICKETS
 HARBOUR_PW_PLATFORM=$HARBOUR_PW_PLATFORM
 HARBOUR_PW_FRESH=$HARBOUR_PW_FRESH
 HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
@@ -95,19 +117,19 @@ step "ATI is up"
 step "building the shop"
 cat > "$ROOT/backend/apps/storefront/.env.local" <<ENV
 NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$SHOP_KEY
-NEXT_PUBLIC_MEDUSA_BACKEND_URL=https://api.harbour.transformaitive.nl
+NEXT_PUBLIC_MEDUSA_BACKEND_URL=https://api.$HARBOUR_HOST
 NEXT_PUBLIC_DEFAULT_REGION=fr
-NEXT_PUBLIC_BASE_URL=https://harbour.transformaitive.nl
+NEXT_PUBLIC_BASE_URL=https://$HARBOUR_HOST
 ENV
 chown harbour:harbour "$ROOT/backend/apps/storefront/.env.local"
 # The build reads from the API over HTTPS, so wait for the certificate.
-for i in $(seq 1 60); do curl -fs https://api.harbour.transformaitive.nl/health >/dev/null && break; sleep 5; done
-curl -fs https://api.harbour.transformaitive.nl/health >/dev/null
+for i in $(seq 1 60); do curl -fs "https://api.$HARBOUR_HOST/health" >/dev/null && break; sleep 5; done
+curl -fs "https://api.$HARBOUR_HOST/health" >/dev/null
 as "cd $ROOT/backend/apps/storefront && npx next build"
 systemctl restart harbour-shop
 step "DONE: shop, API and ATI are running"
 
-# The tester: after every deploy and once an hour. Promotions end with their campaign, so there is no nightly reset.
+# The tester: after every deploy and once an hour. A guest copy stands idle most days, so there it runs once a day. Promotions end with their campaign, so there is no nightly reset.
 cat > /etc/systemd/system/harbour-tester.service <<UNIT
 [Unit]
 Description=Harbour tester
@@ -119,11 +141,12 @@ WorkingDirectory=$ROOT/ati
 EnvironmentFile=/etc/harbour/ati.env
 ExecStart=/usr/bin/node tester.mjs
 UNIT
+if [ "$HARBOUR_KIND" = guest ]; then TESTER_EVERY=daily; else TESTER_EVERY=hourly; fi
 cat > /etc/systemd/system/harbour-tester.timer <<UNIT
 [Unit]
-Description=Run the Harbour tester every hour
+Description=Run the Harbour tester
 [Timer]
-OnCalendar=hourly
+OnCalendar=$TESTER_EVERY
 RandomizedDelaySec=120
 [Install]
 WantedBy=timers.target

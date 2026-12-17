@@ -7,5 +7,7 @@ Settings such as API keys live in each function's configuration, never in this f
 - `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps.
 - `evalution-brief` — writes a sample brief for the first demo (Bedrock), with usage caps.
 - `evalution-phrase` — rewrites the intake's drafted questions for the first demo (Bedrock), with usage caps.
-- `harbour-agent-relay` — model relay (Bedrock) for the Harbour agents; only the Harbour server gets in; daily cap.
+- `harbour-agent-relay` — model relay (Bedrock) for the Harbour agents; only a Harbour server gets in; daily cap per server.
 - `harbour-ticket-relay` — writes tickets from the Harbour playground into Jira; only the Harbour server gets in; daily cap. Each product has its own Jira project: `JIRA_PROJECTS` is a JSON object from product to project key (`{"promotions-pricing":"PP","catalogue":"CAT","orders":"ORD","accounts":"ACC"}`), and what has no product goes to `JIRA_PROJECT` (`TRA`). A project can have its own kind of ticket: `JIRA_ISSUE_TYPES` (`{"TRA":"Epic"}`) opens what goes to TRA as an Epic, the rest as `JIRA_ISSUE_TYPE` (Task). A ticket with a theme is one ticket per theme and project: later requests become a comment and raise the count in its title. The Jira key is in the function's settings (`JIRA_TOKEN`).
+
+A Harbour server is recognised by the fingerprint of its key, in the setting `ATI_KEY_SHA256`. The setting may hold several fingerprints with commas between them: the first Harbour first, then its copies. A copy counts against daily totals of its own. `python3 lambdas/test_servers.py` checks this for the relay to TypeSafe and the relay to the model.
