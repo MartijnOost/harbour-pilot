@@ -17,10 +17,10 @@ const setup = (over = {}) => {
   return { w, sent, file }
 }
 
-test("seven steps, two of them built", () => {
+test("seven steps, four of them built", () => {
   assert.equal(STEPS.length, 7)
   assert.deepEqual(STEPS.map((s) => s.title), ["Your email", "The service today", "What we found", "Your rules", "Switch it on", "Try to get past it", "Take it home"])
-  assert.equal(BUILT, 2)
+  assert.equal(BUILT, 4)
 })
 
 test("step 1: the address goes to the mail service and is not kept here", async () => {
@@ -32,7 +32,7 @@ test("step 1: the address goes to the mail service and is not kept here", async 
   assert.equal(view.open, 2, "step 1 is done, step 2 is open")
   assert.equal(view.steps[0].done, true)
   assert.match(view.steps[0].result, /on its way/)
-  assert.deepEqual(view.steps.map((s) => s.built), [true, true, false, false, false, false, false])
+  assert.deepEqual(view.steps.map((s) => s.built), [true, true, true, true, false, false, false])
   const kept = readFileSync(file, "utf8")
   assert.ok(!/example\.com/i.test(kept), "no address in the file")
   assert.ok(!/example\.com/i.test(JSON.stringify(view)), "no address in what the page gets")
@@ -141,7 +141,7 @@ test("a workshop is found again after a restart, and the oldest makes room", asy
   await again.start({ email: "b@example.com" })
   await again.start({ email: "c@example.com" })
   assert.equal(again.view(a.id), null, "the oldest made room")
-  assert.deepEqual(again.summary(), { service: "Catalogue and stock", workshops: 2, confirmed: 0, reached_step_2: 0, questions: 0 })
+  assert.deepEqual(again.summary(), { service: "Catalogue and stock", workshops: 2, confirmed: 0, reached_step_2: 0, rules_set: 0, questions: 0 })
 })
 
 test("the mail service is asked with this server's key, and its answers are read plainly", async () => {
@@ -163,4 +163,115 @@ test("the mail service is asked with this server's key, and its answers are read
   const none = mailService({ url: "", key: "k", fetchFn })
   assert.equal(none.connected, false)
   assert.equal(await none.start({ email: "g@example.com", workshop: "W" }), "not connected")
+})
+
+// ---- Steps 3 and 4: what we found, and the guest's rules ------------------------------
+
+const real = JSON.parse(readFileSync(new URL("../services/catalogue-stock.json", import.meta.url), "utf8"))
+const setupReal = (over = {}) => {
+  const file = join(mkdtempSync(join(tmpdir(), "ws-")), "workshops.json")
+  let n = 0
+  const mail = { connected: true, start: async () => "asked", check: async () => true }
+  const w = makeWorkshops({ file, service: real, judge: over.judge ?? judgeSays(0.95), mail, now: at, id: () => `WORKSHOP000${++n}`.slice(-12) })
+  return { w, file }
+}
+const pickAll = (w, id, which = 0) => real.choices.map((c) => w.choose(id, { choice: c.id, answer: c.answers[which].id }))
+
+test("the service file: five business choices, each with what was found and two answers", () => {
+  assert.equal(real.choices.length, 5)
+  assert.equal(new Set(real.choices.map((c) => c.id)).size, 5, "every choice has its own id")
+  assert.match(real.found_how, /17 December 2026/)
+  for (const c of real.choices) {
+    for (const k of ["id", "title", "tried", "happened", "question", "today"]) assert.ok(typeof c[k] === "string" && c[k].length > 3, `${c.id}.${k}`)
+    assert.match(c.id, /^[a-z-]+$/)
+    assert.match(c.question, /\?$/, `${c.id}: the question is a question`)
+    assert.match(c.today, /^Today /, `${c.id}: says what happens today`)
+    assert.equal(c.answers.length, 2, `${c.id}: two answers`)
+    assert.notEqual(c.answers[0].id, c.answers[1].id)
+    for (const a of c.answers) for (const k of ["id", "label", "rule"]) assert.ok(typeof a[k] === "string" && a[k].length > 2, `${c.id}.${a.id}.${k}`)
+  }
+  // Words the site does not use.
+  assert.ok(!/front door|rigid|\bjudge|fictional|reference system|\bnode\b|one by one/i.test(JSON.stringify(real)))
+})
+
+test("step 3: the findings are on the page from the start, and the step is done when the guest goes on", async () => {
+  const { w, file } = setupReal()
+  const [, v0] = await w.start({ email: "guest@example.com" })
+  assert.equal(v0.found.items.length, 5)
+  assert.deepEqual(Object.keys(v0.found.items[0]).sort(), ["happened", "id", "title", "tried"])
+  assert.match(v0.found.how, /copy of this shop/)
+  assert.deepEqual(w.seen(v0.id), [409, { error: "Ask the service something first. That is step 2." }], "not before step 2")
+  await w.ask(v0.id, "How many bananas do we have?")
+  assert.equal(w.view(v0.id).open, 3)
+  const [status, v] = w.seen(v0.id)
+  assert.equal(status, 200)
+  assert.equal(v.steps[2].done, true)
+  assert.equal(v.steps[2].result, "What Catalogue and stock does today: 5 findings.")
+  assert.equal(v.open, 4)
+  assert.equal(w.seen(v0.id)[0], 200, "a second time changes nothing")
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).workshops[v0.id].found_at, at().toISOString())
+  assert.equal(w.seen("NOSUCHWORKSH")[0], 404)
+})
+
+test("step 4: each choice has two answers, and the answer the guest picks is their rule", async () => {
+  const { w } = setupReal()
+  const [, v0] = await w.start({ email: "guest@example.com" })
+  await w.ask(v0.id, "How many bananas do we have?")
+  assert.deepEqual(w.choose(v0.id, { choice: "sold-out", answer: "stop" }), [409, { error: "Look at what we found first. That is step 3." }], "not before step 3")
+  w.seen(v0.id)
+  const before = w.view(v0.id)
+  assert.equal(before.choices.length, 5)
+  assert.deepEqual(before.choices[0], { id: "sold-out", title: "Sold out", question: "When we have none left, may customers still order it?", today: real.choices[0].today, answers: [{ id: "stop", label: "Stop selling it" }, { id: "wait", label: "Keep selling it, and let them wait" }], picked: null })
+  assert.ok(!JSON.stringify(before.choices).includes("cannot be ordered"), "a rule is shown only once it is picked")
+  assert.deepEqual(before.rules, [])
+
+  const [status, v1] = w.choose(v0.id, { choice: "sold-out", answer: "stop" })
+  assert.equal(status, 200)
+  assert.equal(v1.choices[0].picked, "stop")
+  assert.deepEqual(v1.rules, [{ choice: "sold-out", title: "Sold out", rule: "A product that is sold out cannot be ordered." }])
+  assert.equal(v1.steps[3].done, false, "one of five is not done")
+  assert.equal(v1.open, 4)
+
+  const results = pickAll(w, v0.id, 1)
+  assert.ok(results.every(([s]) => s === 200))
+  const v2 = w.view(v0.id)
+  assert.equal(v2.steps[3].done, true)
+  assert.equal(v2.steps[3].result, "Your 5 rules for Catalogue and stock:")
+  assert.equal(v2.open, 5)
+  assert.equal(v2.rules.length, 5)
+  assert.equal(v2.rules[0].rule, "A product that is sold out can still be ordered. The customer waits for it.", "the last answer counts")
+  assert.deepEqual(v2.choices.map((c) => c.picked), ["wait", "own-teams", "look-first", "catalogue", "asked"])
+  assert.equal(w.summary().rules_set, 1)
+})
+
+test("step 4: what is not one of the answers changes nothing", async () => {
+  const { w } = setupReal()
+  const [, v0] = await w.start({ email: "guest@example.com" })
+  await w.ask(v0.id, "How many bananas do we have?")
+  w.seen(v0.id)
+  for (const input of [{}, undefined, { choice: "sold-out" }, { choice: "sold-out", answer: "maybe" }, { choice: "nothing", answer: "stop" }, { choice: "__proto__", answer: "stop" }, { choice: "constructor", answer: "stop" }, { choice: ["sold-out"], answer: "stop" }, { choice: "sold-out", answer: { id: "stop" } }, { choice: "stock-numbers", answer: "stop" }])
+    assert.deepEqual(w.choose(v0.id, input), [400, { error: "That is not one of the answers." }], JSON.stringify(input))
+  assert.deepEqual(w.view(v0.id).rules, [])
+  assert.equal(w.choose("NOSUCHWORKSH", { choice: "sold-out", answer: "stop" })[0], 404)
+  assert.equal(({}).stop, undefined, "nothing was written where it does not belong")
+})
+
+test("steps 3 and 4 are still there after a restart, and a service without choices has no step 4 to finish", async () => {
+  const { w, file } = setupReal()
+  const [, v0] = await w.start({ email: "guest@example.com" })
+  await w.ask(v0.id, "How many bananas do we have?")
+  w.seen(v0.id)
+  pickAll(w, v0.id, 0)
+  const again = makeWorkshops({ file, service: real, judge: judgeSays(0.95), mail: { start: async () => "asked", check: async () => true }, now: at })
+  const v = again.view(v0.id)
+  assert.equal(v.open, 5)
+  assert.deepEqual(v.rules.map((r) => r.rule), real.choices.map((c) => c.answers[0].rule))
+  assert.ok(!/example\.com/i.test(readFileSync(file, "utf8")), "still no address in the file")
+
+  const { w: bare } = setup()
+  const [, b0] = await bare.start({ email: "guest@example.com" })
+  await bare.ask(b0.id, "How many bananas do we have?")
+  bare.seen(b0.id)
+  const b = bare.view(b0.id)
+  assert.deepEqual([b.found.items.length, b.choices.length, b.steps[3].done, b.open], [0, 0, false, 4])
 })

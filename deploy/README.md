@@ -32,6 +32,8 @@ A copy differs from the first Harbour in four things:
 - It opens no tickets on the Jira board.
 - It takes no replies by mail. The links in a mail work.
 - Its QA agent runs once a day and after each deploy, not every hour.
+- The workshop runs there (`WORKSHOP=on`).
+- Its shop counts stock, and it starts with one running promotion: Harbour Market gives 20% off the olive oil. An order is still taken when a product has run out, as on the first Harbour, where no stock is counted. Whether that stops is one of the choices a guest makes in the workshop.
 
 Each copy has daily totals of its own at the two relays, so a busy copy cannot use up the first Harbour's day.
 
