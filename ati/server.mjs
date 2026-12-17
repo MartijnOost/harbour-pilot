@@ -30,6 +30,7 @@ import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
+import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
@@ -43,6 +44,10 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
 // Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
 const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
+// The workshop runs in a guest copy only (WORKSHOP=on). Elsewhere its addresses answer that there is none.
+const workshops = process.env.WORKSHOP === "on"
+  ? makeWorkshops({ file: new URL("./workshops.json", import.meta.url), service: JSON.parse(readFileSync(new URL("../services/catalogue-stock.json", import.meta.url), "utf8")) })
+  : null
 // The reads a translated call may use, taken from the published contract (translate.mjs).
 const READS = readsOf(JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url))), contract.operations)
 
@@ -838,6 +843,24 @@ createServer(async (req, res) => {
       return html(result.status, triagePage(triage.find(key), { message: result.message }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
+    // The workshop: a guest wraps a service, step by step. Only in a guest copy.
+    if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
+      if (!workshops) return send(404, { error: "No workshop runs here." })
+      const [, , , wid, act] = path.split("/")
+      if (req.method === "GET" && !wid) return send(200, workshops.summary())
+      if (req.method === "GET" && wid && !act) { const w = workshops.view(wid); return w ? send(200, w) : send(404, { error: "No workshop under this link." }) }
+      if (req.method !== "POST" || (wid && !["ask", "confirm"].includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
+      if (limited(ip, wid ? "wsa" : "wss", wid ? 90 : 8, wid ? 10 * 60e3 : 60 * 60e3)) return send(429, { error: wid ? "Too many questions in a short time. Wait a few minutes." : "Too many workshops started from here. Try again in an hour." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const [status, body] = !wid ? await workshops.start(input) : act === "ask" ? await workshops.ask(wid, input.text) : await workshops.confirm(wid, input.key)
+      return send(status, body)
+    }
     // The trail of one request, by its reference: what was asked, what was decided, where it went, what became of it.
     if (req.method === "GET" && path.startsWith("/ati/ref/")) {
       const ref = path.slice("/ati/ref/".length).toUpperCase()
