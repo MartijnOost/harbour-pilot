@@ -254,7 +254,7 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
       if (shown > 4) lines.push(`(and ${plural(shown - 4, "more edit")}: see the draft pull request)`)
       if (p.also_affects) lines.push("", `Also affects: ${p.also_affects}`)
       if (p.still_needed) lines.push("", `Still needed besides this: ${p.still_needed}`)
-      lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(themeOf(ref))}`)}`,
+      lines.push("", `A draft pull request with this change follows within about ten minutes and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(themeOf(ref))}`)}`,
         "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
     } else lines.push("The developer agent has no suggested change:", cut(part.no_draft, 600) || "It found no safe change.", "", "There is no pull request for this ticket.")
   }
@@ -362,7 +362,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
         return false // in order: the next part's ticket names this one
       }
       p.key = made.key; p.linked = Array.isArray(made.linked) ? made.linked : []
-      step(r, `On the board of ${labelOf(p)} as ${p.key}`, p.way === "data" ? (p.steps ? `With ${plural(p.steps.length, "prepared step")}.` : "Without prepared steps.") : p.way === "code" ? (p.proposal ? "With a suggested change. A draft pull request follows within the hour and names this ticket." : "Without a suggested change.") : "")
+      step(r, `On the board of ${labelOf(p)} as ${p.key}`, p.way === "data" ? (p.steps ? `With ${plural(p.steps.length, "prepared step")}.` : "Without prepared steps.") : p.way === "code" ? (p.proposal ? "With a suggested change. A draft pull request follows within about ten minutes and names this ticket." : "Without a suggested change.") : "")
     }
     const [one, two] = r.parts
     // The first ticket was written before the second existed. Where the board did not link them itself, a line on the first names the second.

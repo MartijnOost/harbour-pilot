@@ -81,7 +81,7 @@ export function findingTicket({ id, title, seen, proposal, why_not }) {
     lines.push("Suggested change, drafted by the developer agent:", cut(proposal.explanation, 600) || "(no explanation given)", `File: ${proposal.file}`)
     for (const e of proposal.edits) lines.push("Replace:", cut(e.find, 500), "With:", cut(e.replace, 500))
     if (proposal.also_affects) lines.push("", `Also affects: ${cut(proposal.also_affects, 300)}`)
-    lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(id)}`)}`,
+    lines.push("", `A draft pull request with this change follows within about ten minutes and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(id)}`)}`,
       "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
   } else {
     lines.push("The developer agent has no suggested change:", cut(why_not, 600) || "It found no safe change in this code.", "", "There is no pull request for this ticket.")
