@@ -228,3 +228,12 @@ test("the trail of a change request says what a person decided", async () => {
   assert.match(html, /A person on the team said yes, and the change was made/); assert.match(html, /Made the collection &quot;Dairy&quot;\./)
   assert.match(trailPage({ ref: "H-1", asked_at: "2026-12-19T20:40:00Z", steps: [], person: { kind: "change", state: "not changed", at: "2026-12-19T20:41:00Z", outcome: "x" } }), /A person on the team said no/)
 })
+
+test("on the trail a ticket's key is a link to the ticket, and nothing else becomes one", async () => {
+  const { trailPage } = await import("./triage.mjs")
+  const html = trailPage({ ref: "H-7K3Q9A", asked_at: "2026-12-19T20:40:00Z", request: "x", steps: [{ at: "2026-12-19T20:40:30Z", what: "On the board of Catalogue and stock as CAT-4", reason: "See CAT-4, not CAT-40 or <b>SHOP-6</b>." }],
+    parts: [{ team: "Catalogue and stock", way: "data", ticket: "CAT-4", url: "https://transformaitive.atlassian.net/browse/CAT-4" }, { team: "Shop front", way: "code", ticket: "SHOP-6", url: "javascript:alert(1)" }, { team: "x", way: "none" }] })
+  assert.match(html, /On the board of Catalogue and stock as <a href="https:\/\/transformaitive\.atlassian\.net\/browse\/CAT-4">CAT-4<\/a>/)
+  assert.match(html, /See <a href="[^"]+">CAT-4<\/a>, not CAT-40 or &lt;b&gt;SHOP-6&lt;\/b&gt;\./)
+  assert.ok(!html.includes("javascript:"))
+})

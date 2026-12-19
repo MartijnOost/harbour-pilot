@@ -171,7 +171,7 @@ test("a request that needs two teams: two tickets that name each other, the data
       "A person of Catalogue and stock got a mail with the prepared change",
     ])
     assert.equal(trail.steps[0].reason, "24 pages of the shop front and the code behind them, and what the shop holds: no collections, no locales, 4 product categories, 10 products, 1 region.")
-    assert.deepEqual(trail.parts, [{ team: "Catalogue and stock", way: "data", ticket: "CAT-1" }, { team: "Shop front", way: "code", ticket: "SHOP-1" }])
+    assert.deepEqual(trail.parts, [{ team: "Catalogue and stock", way: "data", ticket: "CAT-1", url: "https://transformaitive.atlassian.net/browse/CAT-1" }, { team: "Shop front", way: "code", ticket: "SHOP-1", url: "https://transformaitive.atlassian.net/browse/SHOP-1" }])
     assert.equal(w.changes.trail("H-000000"), null)
   } finally { await w.close() }
 })

@@ -32,6 +32,8 @@ import { look as lookNow, inLines, wordsOf, inCode, inData, shopFrontFiles, SHOP
 import { MOVES, checkPlan } from "./catalogue-change.mjs"
 
 const PULLS = "https://github.com/MartijnOost/harbour-pilot/pulls"
+/** Where a ticket can be opened on the board, by its key. */
+const BROWSE = process.env.TICKET_BROWSE_URL ?? "https://transformaitive.atlassian.net/browse/"
 export const SERVICES = { catalogue: "Catalogue and stock", shop: "Shop front" }
 const KEEP = 100
 const KEEP_DAYS = 30
@@ -457,7 +459,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     trail(ref) {
       const r = requests.find((x) => x.ref === ref)
       if (!r) return null
-      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
+      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key, url: BROWSE + p.key } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
     },
     find: (ref) => requests.find((x) => x.ref === ref) ?? null,
     /** How it goes, without a request's words: for the page that shows the system at work. */
