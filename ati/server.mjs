@@ -891,7 +891,8 @@ createServer(async (req, res) => {
     // One decision: the two rules it can become, and where it stands.
     if (req.method === "GET" && path.startsWith("/ati/desk/decision/")) {
       const id = decodeURIComponent(path.slice("/ati/desk/decision/".length)).slice(0, 40)
-      const item = (await deskData()).waiting.find((w) => w.id === id && w.if_yes) ?? null
+      const view = await deskData()
+      const item = view.waiting.find((w) => w.id === id && w.if_yes) ?? null
       const done = !item && choices.get(id)?.state === "in force" ? choices.get(id) : null
       if (!String(req.headers.accept ?? "").includes("text/html")) return item ? send(200, item) : send(404, { error: "No decision waits under this address." })
       const nonce = randomBytes(16).toString("base64")
@@ -899,7 +900,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(decisionPage(item, { done, nonce }))
+      return res.end(decisionPage(item, { done, nonce, people: view.people }))
     }
     // A named person chooses a rule; a second named person approves it or sends it back. Only then is it in force.
     if (req.method === "POST" && ["/ati/desk/choose", "/ati/desk/review"].includes(path)) {
