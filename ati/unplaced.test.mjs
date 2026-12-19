@@ -26,8 +26,8 @@ const run = async (product, lintAnswers = VAGUE) => {
 test("not clear which product: the visitor gets choices to pick from, and the request is kept", async () => {
   const { out, kept, asked } = await run(null)
   assert.equal(out.routed.hold, "unclear"); assert.equal(asked, 0)
-  assert.deepEqual(out.choices.map((c) => c.id), ["promotions-pricing", "catalogue", "orders", "accounts", "none"])
-  assert.deepEqual(out.choices.map((c) => c.agent), [true, false, false, false, undefined])
+  assert.deepEqual(out.choices.map((c) => c.id), ["promotions-pricing", "catalogue", "orders", "accounts", "shop", "none"])
+  assert.deepEqual(out.choices.map((c) => c.agent), [true, false, false, false, false, undefined])
   assert.match(out.say, /Pick one below/)
   assert.equal(kept.length, 1); assert.equal(kept[0].kind, "unclear"); assert.equal(kept[0].as, role.label)
 })
