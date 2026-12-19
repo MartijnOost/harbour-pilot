@@ -61,6 +61,14 @@ export function apply(text, edits) {
   return out === text ? null : out
 }
 
+/** A reason, cut at the end of a sentence rather than mid-word. */
+export function sentences(text, n = 600) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim()
+  if (t.length <= n) return t
+  const cut = t.slice(0, n)
+  const end = Math.max(cut.lastIndexOf(". "), cut.lastIndexOf("! "), cut.lastIndexOf("? "))
+  return end > n * 0.4 ? cut.slice(0, end + 1) : `${cut.slice(0, n - 1).replace(/\s+\S*$/, "")}…`
+}
 const slug = (id) => String(id).toLowerCase().replace(/[^a-z0-9-]/g, "-")
 const short = (text) => createHash("sha1").update(String(text)).digest("hex").slice(0, 8)
 /** The branch a proposal gets. The workflow that opens the pull request uses the same name. */
@@ -79,9 +87,9 @@ export function findingTicket({ id, title, seen, proposal, why_not }) {
     lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(id)}`)}`,
       "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
   } else {
-    lines.push("The developer agent has no suggested change:", cut(why_not, 300) || "It found no safe change in this code.", "", "There is no pull request for this ticket.")
+    lines.push("The developer agent has no suggested change:", cut(why_not, 600) || "It found no safe change in this code.", "", "There is no pull request for this ticket.")
   }
-  return { summary: `Finding: ${title}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["finding", "developer-agent"], product: "promotions-pricing", theme: themeOf(id) }
+  return { summary: `Finding: ${title}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["finding", "developer-agent"], product: "promotions-pricing", theme: themeOf(id), count: false }
 }
 
 // What a change request may touch: the shop's own pages, and the script that sets up its data.
@@ -148,9 +156,9 @@ export function requestTicket({ reference, request, as, product, product_label, 
     lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(`req-${reference}`)}`)}`,
       "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
   } else {
-    lines.push("The developer agent has no suggested change:", cut(why_not, 300) || "It found no safe change.", "", "There is no pull request for this ticket.")
+    lines.push("The developer agent has no suggested change:", cut(why_not, 600) || "It found no safe change.", "", "There is no pull request for this ticket.")
   }
-  return { summary: `Change request: ${cut(request, 100)}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product, theme: `req-${String(reference).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}` }
+  return { summary: `Change request: ${cut(request, 100)}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product, count: false, theme: `req-${String(reference).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}` }
 }
 
 /**
@@ -167,7 +175,7 @@ export async function changeRequest({ reference, request, as, product, product_l
     const name = String(pick.file ?? "")
     const file = name ? list.find((f) => f === name || f === `${SHOP}/${name}`) : null
     also_needed = String(pick.also_needed ?? "").slice(0, 300)
-    if (!file) why_not = String(pick.why_not || "It found no file for this change.").slice(0, 300)
+    if (!file) why_not = sentences(pick.why_not || "It found no file for this change.")
     else {
       const text = readFileSync(join(repo, file), "utf8")
       if (text.length > 30000) why_not = "The file is too long to draft a change in safely."
@@ -175,7 +183,7 @@ export async function changeRequest({ reference, request, as, product, product_l
         const d = parsed(await ask(DRAFT, { request, file, text }, "DEVELOPER_FIXTURE"))
         const edits = (Array.isArray(d.edits) ? d.edits : []).slice(0, 4).map((e) => ({ find: String(e?.find ?? ""), replace: String(e?.replace ?? "").slice(0, 2000) }))
         if (edits.length && apply(text, edits)) proposal = { finding_id: id, finding: `Change request: ${String(request).slice(0, 90)}`, seen: `${as} asked: ${String(request).slice(0, 500)}`, file, edits, explanation: String(d.explanation ?? "").slice(0, 600), also_affects: String(d.also_affects ?? "").slice(0, 300), drafted_at: now, request: true }
-        else why_not = String(d.why_not || "The drafted change did not apply to the code.").slice(0, 300)
+        else why_not = sentences(d.why_not || "The drafted change did not apply to the code.")
       }
     }
   } catch (error) { why_not = `The developer agent could not draft a change (${String(error.message ?? error).slice(0, 100)}).` }
@@ -273,7 +281,7 @@ export async function develop({ findings, rules, now, ticket = board }) {
       stats.drafted = next.id
     } else {
       stats.drafted = `nothing for ${next.id}`
-      state.declined = { ...(state.declined ?? {}), [next.id]: String(d.why_not ?? "The proposed change did not apply to the code.").slice(0, 300) }
+      state.declined = { ...(state.declined ?? {}), [next.id]: sentences(d.why_not ?? "The proposed change did not apply to the code.") }
     }
     stats.proposed = state.proposals.length
     await file()

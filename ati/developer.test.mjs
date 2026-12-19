@@ -33,3 +33,17 @@ test("a theme is one the board accepts, and differs per finding", () => {
 test("the branch name is the one the workflow uses", () => {
   assert.equal(branchOf("Rights:Other Brand"), "agent-fix/rights-other-brand")
 })
+
+test("a reason is cut at the end of a sentence, not mid-word", async () => {
+  const { sentences } = await import("./developer.mjs")
+  const first = "The first sentence is long enough to be most of what is kept here, as it should be."
+  assert.equal(sentences(first + " Then a second one that goes on and on and on.", 100), first)
+  assert.equal(sentences("Short.", 100), "Short.")
+  const one = "word ".repeat(200)
+  const cut = sentences(one, 100)
+  assert.ok(cut.endsWith("…") && cut.length <= 100 && !cut.includes("wor…"))
+})
+
+test("tickets from the developer agent ask the board not to count them", () => {
+  assert.equal(findingTicket({ id: "x", title: "t", seen: "", why_not: "no" }).count, false)
+})
