@@ -282,6 +282,20 @@ test("the agent can ask to read the code of a part before it says where the chan
   } finally { await w.close() }
 })
 
+test("an answer that cannot be read is asked for once more", async () => {
+  const shop = await standInShop()
+  try {
+    let n = 0
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-1` }), open: async () => ({ mail: { sent: true } }),
+      // The first answer to each question is cut off half-way; the second is whole. The steps use "name" where "title" was asked.
+      model: async (system) => { n++; const whole = JSON.stringify(system === LAND ? { ...LANDED, code: { ...LANDED.code, files: ["./src/lib/data/collections.ts"] }, data: { ...LANDED.data, steps: LANDED.data.steps.map(({ title, ...step }) => ({ ...step, name: title })) } } : DRAFTED); return n % 2 ? whole.slice(0, whole.length / 2) : whole } })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.equal(n, 4)
+    assert.deepEqual(changes.find(taken.ref).parts.map((p) => [p.way, p.key, p.steps?.length ?? p.proposal?.changes.length]), [["data", "CAT-1", 4], ["code", "SHOP-1", 1]])
+  } finally { await shop.close() }
+})
+
 test("the backlog comes first: without a ticket no mail goes out and no pull request is opened", async () => {
   const w = await world({ board: "down" })
   try {

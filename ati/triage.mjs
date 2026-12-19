@@ -183,7 +183,7 @@ export async function readReply(item, words, { model = askModel, judge = judgeCa
   if (YES.test(reply)) return d.advice && actions.includes(d.advice) && d.texts?.[d.advice] ? { action: d.advice, text: d.texts[d.advice] } : { unclear: "a plain yes, and there was no advice to say yes to" }
   let read
   try {
-    read = JSON.parse(String(await model({ reply, choices: Object.fromEntries(actions.map((a) => [a, `${LABELS[a]}. ${HELP[a]}`])), drafts: d.texts ?? {} }, REPLY_SYSTEM)).replace(/^[^{]*/, "").replace(/[^}]*$/, ""))
+    read = JSON.parse(String(await model({ reply, choices: Object.fromEntries(actions.map((a) => [a, `${LABELS[a]}. ${helpFor(item, a)}`])), drafts: d.texts ?? {} }, REPLY_SYSTEM)).replace(/^[^{]*/, "").replace(/[^}]*$/, ""))
   } catch { return { unclear: "the reply could not be read just now" } }
   if (!actions.includes(read?.choice)) return { unclear: "it was not clear which choice the reply means" }
   const text = clip(read.text, 500)

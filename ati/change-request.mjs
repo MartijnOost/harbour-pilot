@@ -47,6 +47,8 @@ const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
 const plain = (text, n) => sentences(String(text ?? "").replace(/https?:\/\/\S+|\bwww\.\S+/gi, "[link removed]").replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[address removed]"), n)
 const short = (file) => file.replace(`${SHOP}/`, "")
 const parse = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"), String(text).lastIndexOf("}") + 1))
+/** A model sometimes answers in a form that cannot be read. One more try, then it is an error. */
+const readable = async (ask) => { try { return parse(await ask()) } catch (error) { if (!(error instanceof SyntaxError)) throw error; return parse(await ask()) } }
 const themeOf = (ref) => `req-${String(ref).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}`
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
 
@@ -121,7 +123,7 @@ function groundLines(g, budget = 4500) {
 /** The files of the shop front a list names: written as in the picture or in full, and never one it does not have. */
 export function filesNamed(list, repo = REPO) {
   const files = shopFrontFiles(repo)
-  const fileOf = (name) => { const n = String(name ?? "").trim(); return files.find((f) => f === n || f === `${SHOP}/${n}`) ?? null }
+  const fileOf = (name) => { const n = String(name ?? "").trim().replace(/^\.\//, "").replace(/^src\//, ""); return files.find((f) => f === n || f === `${SHOP}/${n}`) ?? null }
   return [...new Set((Array.isArray(list) ? list : []).slice(0, 12).map(fileOf).filter(Boolean))]
 }
 
@@ -195,7 +197,7 @@ export async function draftCode({ request, as, landing, part, model, repo = REPO
     if (!changes.length) return { why_not: plain(d.why_not, 600) || "It proposed no change." }
     return { changes, explanation: plain(d.explanation, 600), also_affects: plain(d.also_affects, 300), still_needed: plain(d.still_needed, 300) }
   }
-  const ask = async (text) => read(parse(await model(DRAFT, text.slice(0, USER_CHARS + 500), { fixture: "CHANGE_DRAFT_FIXTURE", max_tokens: 6000 })))
+  const ask = async (text) => read(await readable(() => model(DRAFT, text.slice(0, USER_CHARS + 500), { fixture: "CHANGE_DRAFT_FIXTURE", max_tokens: 6000 })))
   const first = await ask(user)
   if (!first.missed) return first
   // A draft that did not apply is most often a "find" that was not copied exactly. One more try, told so.
@@ -295,7 +297,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       const held = Object.entries(seen.data ?? {}).filter(([, d]) => d.readable !== false).map(([thing, d]) => (d.count === 1 ? `1 ${one(thing)}` : `${d.count === 0 ? "no" : d.count} ${thing.replace(/-/g, " ")}`))
       step(r, "The developer agent read the system as it is now", `${plural(seen.shop.pages.length, "page")} of the shop front and the code behind them, and what the shop holds: ${held.join(", ") || "nothing it could read"}.`)
       const grounding = ground(r.request, seen, repo)
-      const answer = async (user) => parse(await model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
+      const answer = (user) => readable(() => model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
       let text = landText({ request: r.request, as: r.as, seen, grounding, repo })
       let reply = await answer(text)
       // The picture says what a part reads, not what it does with it. The agent can ask to read the code first, once.

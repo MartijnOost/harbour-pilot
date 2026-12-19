@@ -208,6 +208,11 @@ test("a plain yes by mail means: make the prepared change", async () => {
   const { t } = setup(); const item = await t.openPrepared(prepared)
   const full = { ...item, drafts: item.drafts }
   assert.deepEqual(await readReply(full, "Yes."), { action: "do-it", text: "Yes, make this change." })
+  // Any other reply is read by a model, which is told what each choice does for a prepared change.
+  let told
+  const no = await readReply(full, "No, not before the new season.", { model: async (user) => { told = user.choices; return JSON.stringify({ choice: "will-not", text: "No, not before the new season." }) }, judge: async () => ({ answers: { misreads: 0.05 } }) })
+  assert.deepEqual(no, { action: "will-not", text: "No, not before the new season." })
+  assert.equal(told["will-not"], "We will not. Nothing changes in the shop. This line goes on the ticket."); assert.match(told["do-it"], /made in the shop at once, with your team's own rights/)
   process.env.TRIAGE_REPLY_DOMAIN = "reply.example"
   try {
     const mail = mailFor({ ...full, key: "k" }, "https://ati.example")

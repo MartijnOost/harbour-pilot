@@ -85,7 +85,7 @@ export function checkPlan(reply, { request, data }) {
   const steps = [], seen = new Set(), placed = new Map()
   for (const s of raw.slice(0, MAX_STEPS)) {
     if (s?.move === "collection") {
-      const title = named(s.title, "collection")
+      const title = named(s.title ?? s.name, "collection")
       if (!title) continue
       if (seen.has(`collection:${title.toLowerCase()}`)) { problem(`The collection "${title}" is in the plan twice.`); continue }
       seen.add(`collection:${title.toLowerCase()}`)
@@ -95,15 +95,15 @@ export function checkPlan(reply, { request, data }) {
       const moves_out = list.filter((p) => { const now = field("products", products.get(p.toLowerCase()), "collection"); return typeof now === "string" && now !== "none" && now.toLowerCase() !== title.toLowerCase() }).length
       steps.push({ move: "collection", title: there?.name ?? title, products: list, ...(there ? { exists: true } : {}), ...(moves_out ? { moves_out } : {}) })
     } else if (s?.move === "category") {
-      const name = named(s.name, "category")
+      const name = named(s.name ?? s.title, "category")
       if (!name) continue
       if (seen.has(`category:${name.toLowerCase()}`)) { problem(`The category "${name}" is in the plan twice.`); continue }
       seen.add(`category:${name.toLowerCase()}`)
       const there = categories.get(name.toLowerCase())
       steps.push({ move: "category", name: there?.name ?? name, products: sold(s.products), ...(there ? { exists: true } : {}) })
     } else if (s?.move === "remove_category") {
-      const there = categories.get(String(s.name ?? "").toLowerCase())
-      if (!there) { problem(`The shop has no category "${clip(s?.name, 40)}" to remove.`); continue }
+      const there = categories.get(String(s.name ?? s.title ?? "").toLowerCase())
+      if (!there) { problem(`The shop has no category "${clip(s?.name ?? s?.title, 40)}" to remove.`); continue }
       if (seen.has(`category:${there.name.toLowerCase()}`)) { problem(`The category "${there.name}" is in the plan twice.`); continue }
       seen.add(`category:${there.name.toLowerCase()}`)
       const count = (v) => (Array.isArray(v) ? v.length : v)
