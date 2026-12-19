@@ -268,3 +268,21 @@ test("a decision's page leaves room for the rules agent under each draft rule, a
   const review = decisionPage(view({ questions: [q()], choices: { q1: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" } } }).waiting[0])
   assert.match(review, /They may not\.<\/p>[^]*data-cons="no"[^]*The draft rule that was not chosen<\/p><p>They may\.<\/p>[^]*data-cons="yes"/, "the reviewer sees both rules and what each would change")
 })
+
+test("under each draft rule the desk itself says whether the shop already does it", () => {
+  const page = decisionPage(view({ questions: [q({ today: "yes" })] }).waiting[0])
+  assert.match(page, /They may\.<\/p><p class="today-line same">The shop already does this\. Choosing it changes nothing in the shop\.<\/p>/)
+  assert.match(page, /They may not\.<\/p><p class="today-line change">The shop does not do this yet\. Choosing it makes this a change for the team\.<\/p>/)
+  assert.equal((decisionPage(view({ questions: [q({ today: "unknown" })] }).waiting[0]).match(/What the shop does today gives no clear answer\./g) ?? []).length, 2)
+})
+
+test("a decision a rule in force already answers says so, on the overview and on its page, and stays open", () => {
+  const by = { rule_name: "Promotions that run together", rule_statement: "Never more than the highest discount.", value: "no", statement: "They may not.", why: "Both say the same.", at: "x" }
+  const v = view({ questions: [q()], answered: (id) => id === "q1" ? by : null })
+  assert.deepEqual(v.waiting[0].answered_by, { rule_name: by.rule_name, rule_statement: by.rule_statement, value: "no", statement: "They may not.", why: "Both say the same." })
+  assert.match(deskPage(v), /Already answered by the rule in force "Promotions that run together"\. The draft rule if the answer is no matches it\./)
+  const page = decisionPage(v.waiting[0])
+  assert.match(page, /Already answered by a rule in force\.<\/b> The rule "Promotions that run together" reads: Never more than the highest discount\./)
+  assert.match(page, /They may not\.<\/p><p class="tiny green-t">Matches the rule in force "Promotions that run together"<\/p>/)
+  assert.equal((page.match(/data-choose="/g) ?? []).length, 2, "both rules can still be chosen")
+})

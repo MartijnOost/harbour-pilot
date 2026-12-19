@@ -36,7 +36,7 @@ import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } fr
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
-import { makeRulesAgent } from "./rules-agent.mjs"
+import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { makePeople } from "./people.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -648,6 +648,18 @@ const rulesAgent = makeRulesAgent({
     return body.text
   } : null,
 })
+/** Holds a rule that is now in force against the open decisions, and mails the team when it already answers some. */
+async function heldAgainstOpen(rule) {
+  const view = await deskData()
+  const found = await rulesAgent.heldAgainst(rule, view)
+  if (found?.length) await sendMail(answeredMail({ ...rule, service: view.service.label }, found, process.env.ATI_PUBLIC_URL ?? "")).catch(() => {})
+}
+// A rule in force from an answer that was never held against the open decisions is held once, a minute after the start.
+setTimeout(async () => {
+  try {
+    for (const r of (await deskData()).rules.filter((r) => r.kept_as === "answer" && !rulesAgent.checked(r.rule))) await heldAgainstOpen({ name: r.name, statement: r.rule })
+  } catch { /* tried again at the next start */ }
+}, 60e3).unref()
 const DESK_ANSWER_URL = process.env.DESK_ANSWER_URL ?? "https://transformaitive.com/ati-api-demo#ontology"
 
 /** What the desk shows: the open questions, the rules in force with their counts, and the named people. */
@@ -658,6 +670,7 @@ async function deskData() {
     questions: currentDraft()?.questions ?? standingQuestions(),
     held: teamRules(),
     choices: choices.all(),
+    answered: (id) => rulesAgent.answered(id),
     people: people.names(DESK.service.id),
     others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
   })
@@ -969,6 +982,7 @@ createServer(async (req, res) => {
       const [status, body] = await handleAnswer({ question_id: id, value: result.choice.value }, ip, { chosen_by: result.choice.chosen_by, reviewed_by: person.name })
       if (status !== 200) return send(status, body)
       choices.done(id, person)
+      heldAgainstOpen({ name: question.about, statement: result.choice.statement }).catch(() => {})
       return send(200, { message: "Approved. The rule is in force." })
     }
     // Who a person's own link belongs to, and the named people of the service: added and removed with the team's key.
