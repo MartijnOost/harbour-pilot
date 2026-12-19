@@ -434,7 +434,7 @@ async function main() {
   const code = await exploreCode({ now })
   const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
-  // The developer agent drafts a fix for one open finding; a person on the team decides about it on GitHub.
+  // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
   const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:

@@ -124,7 +124,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     }
     metric("rules_in_force", "Rules we confirmed", teamRules().length, "Rules Promotions & Pricing, the QA agent and the developer agent hold to")
     const dev = proposals()
-    metric("fixes_waiting", "Proposed fixes waiting for review", (dev.proposals ?? []).length, "Pull requests drafted by the developer agent")
+    metric("fixes_waiting", "Proposed fixes waiting for review", (dev.proposals ?? []).length, "Drafts by the developer agent, each with a ticket on the board and a draft pull request")
     metric("fixes_declined", "Findings the developer agent could not fix", Object.keys(dev.declined ?? {}).length, "Findings where a decision by the team is missing or the code cannot do it")
     const noticed = clients().log.filter((e) => now - new Date(e.at) < DAY && (e.noticed ?? []).length)
     metric("noticed_by_clients", "Things client agents noticed, last 24 hours", noticed.reduce((n, e) => n + e.noticed.length, 0), "Where a shopper or a brand agent saw the shop or Promotions & Pricing do something unexpected")
