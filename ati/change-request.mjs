@@ -31,7 +31,6 @@ import { apply, sentences, branchOf } from "./developer.mjs"
 import { look as lookNow, inLines, wordsOf, inCode, inData, shopFrontFiles, SHOP } from "./system-picture.mjs"
 import { MOVES, checkPlan } from "./catalogue-change.mjs"
 
-const PULLS = "https://github.com/MartijnOost/harbour-pilot/pulls"
 /** Where a ticket can be opened on the board, by its key. */
 const BROWSE = process.env.TICKET_BROWSE_URL ?? "https://transformaitive.atlassian.net/browse/"
 export const SERVICES = { catalogue: "Catalogue and stock", shop: "Shop front" }
@@ -254,7 +253,7 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
       if (shown > 4) lines.push(`(and ${plural(shown - 4, "more edit")}: see the draft pull request)`)
       if (p.also_affects) lines.push("", `Also affects: ${p.also_affects}`)
       if (p.still_needed) lines.push("", `Still needed besides this: ${p.still_needed}`)
-      lines.push("", `A draft pull request with this change follows within about ten minutes and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(themeOf(ref))}`)}`,
+      lines.push("", "A draft pull request with this change is opened right after this ticket and names it. Its link follows here as a comment.",
         "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
     } else lines.push("The developer agent has no suggested change:", cut(part.no_draft, 600) || "It found no safe change.", "", "There is no pull request for this ticket.")
   }
@@ -272,12 +271,17 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
 
 // ---- The requests --------------------------------------------------------------------------------
 
-export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+/**
+ *   start   asks for the job that opens draft pull requests to run now; without it the job runs on its own schedule
+ *   pulls   looks up the pull request of a branch: its address, or null while there is none
+ *   wait    waits a number of milliseconds (tests do not wait)
+ */
+export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = []
   try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
   const save = () => {
     requests = requests.filter((r) => now() - Date.parse(r.at) < KEEP_DAYS * 86400e3).slice(-KEEP)
-    if (file) try { writeFileSync(file, JSON.stringify({ requests }, null, 1)) } catch { /* the next step saves again */ }
+    if (file) try { writeFileSync(file, JSON.stringify({ requests }, (key, value) => (key === "following" ? undefined : value), 1)) } catch { /* the next step saves again */ }
   }
   const at = () => now().toISOString()
   // What is being worked on right now, so that a second run (the timer, a second press) never does the same thing twice.
@@ -295,6 +299,28 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     if (!p?.key) return
     const sent = await Promise.resolve(ticket({ summary: titleOf(r.request), description: lines.filter(Boolean).join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product: p.service, count: false, theme: themeOf(r.ref) })).catch(() => null)
     if (!sent?.created) log(`Change request ${r.ref}: a comment for ${p.key} did not reach the board.`)
+  }
+
+  /**
+   * The draft pull request follows its ticket at once: the job that opens it is started, and when the pull request is
+   * there its link goes on the ticket. Looks every ten seconds for three minutes, then every two minutes for a while.
+   */
+  const following = new Set()
+  async function follow(r, p) {
+    if (!pulls || p.pr || following.has(r.ref)) return
+    following.add(r.ref)
+    try {
+      const started = start ? await Promise.resolve(start()).catch(() => null) : null
+      if (!p.asked) { p.asked = at(); step(r, started?.started ? "The draft pull request is being opened" : "The draft pull request is opened on the next round, within about ten minutes") }
+      for (let n = 0; n < 28 && !p.pr; n++) {
+        await wait(n < 18 ? 10e3 : 120e3)
+        const url = await Promise.resolve(pulls(branchOf(themeOf(r.ref)))).catch(() => null)
+        if (typeof url !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)) continue
+        p.pr = url
+        step(r, "The draft pull request is open, and its link is on the ticket", url)
+        await comment(r, p, [`The draft pull request for this ticket: ${url}`, "It is a draft: the team reviews, tests and merges it, or closes it."])
+      }
+    } finally { following.delete(r.ref) }
   }
 
   /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
@@ -362,7 +388,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
         return false // in order: the next part's ticket names this one
       }
       p.key = made.key; p.linked = Array.isArray(made.linked) ? made.linked : []
-      step(r, `On the board of ${labelOf(p)} as ${p.key}`, p.way === "data" ? (p.steps ? `With ${plural(p.steps.length, "prepared step")}.` : "Without prepared steps.") : p.way === "code" ? (p.proposal ? "With a suggested change. A draft pull request follows within about ten minutes and names this ticket." : "Without a suggested change.") : "")
+      step(r, `On the board of ${labelOf(p)} as ${p.key}`, p.way === "data" ? (p.steps ? `With ${plural(p.steps.length, "prepared step")}.` : "Without prepared steps.") : p.way === "code" ? (p.proposal ? "With a suggested change. The draft pull request follows right after." : "Without a suggested change.") : "")
     }
     const [one, two] = r.parts
     // The first ticket was written before the second existed. Where the board did not link them itself, a line on the first names the second.
@@ -379,6 +405,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
     r.state = "on the board"
     save()
+    const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr)
+    if (code) r.following = follow(r, code).catch(() => {}) // not waited for: the tickets are there
     return true
   }
 
@@ -408,6 +436,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
         if (busy.has(r.ref)) continue
         if (r.state === "reading" && now() - Date.parse(r.at) > 5 * 60e3 && (r.attempts ?? 0) < 2) { n++; await once(r.ref, () => work(r).then(() => put(r))).catch(() => {}) }
         else if (r.state === "landed") { n++; await once(r.ref, () => put(r)).catch(() => {}) }
+        // A draft whose pull request was not seen yet (a restart came between): look for it again.
+        else { const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr); if (code && !following.has(r.ref)) follow(r, code).catch(() => {}) }
       }
       return n
     },
@@ -468,7 +498,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     trail(ref) {
       const r = requests.find((x) => x.ref === ref)
       if (!r) return null
-      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key, url: BROWSE + p.key } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
+      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key, url: BROWSE + p.key } : {}), ...(p.proposal ? { draft: true } : {}), ...(p.pr ? { pull_request: p.pr } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
     },
     find: (ref) => requests.find((x) => x.ref === ref) ?? null,
     /** How it goes, without a request's words: for the page that shows the system at work. */

@@ -16,6 +16,13 @@ later one adds a comment and raises the count in its title. That keeps a board r
 visitors ask for the same thing. Only what reached the board is counted: an attempt Jira refused is
 not. A ticket with "count": false (a draft by the developer agent) keeps its title.
 
+An https address in a ticket's text becomes a link a person can click.
+
+The server can also ask to start the job on GitHub that opens the developer agent's draft pull requests
+({"action": "open-pull-requests"}), so that a draft follows its ticket at once. That needs GITHUB_TOKEN in
+the settings: a key that may start workflows in the one repository. Without it the answer is "not connected"
+and the job runs on its own schedule.
+
 A new ticket can name tickets it belongs with ("relates"): one request that two teams each have a part
 in is one ticket on each team's board. The two are then linked on the board, so each team sees the other
 half. The answer says which links were made ("linked").
@@ -60,11 +67,55 @@ def bump(key, ttl):
     return int(r["Attributes"]["n"])
 
 
+URL = re.compile(r"https://[^\s<>\"']+")
+
+
+def linked(line):
+    """One line as text a person can click: each https address in it becomes a link. A full stop or a
+    bracket that closes the sentence stays outside the link."""
+    parts, at = [], 0
+    for m in URL.finditer(line):
+        url = m.group(0).rstrip(".,;:!?)")
+        if len(url) < 12:
+            continue
+        if m.start() > at:
+            parts.append({"type": "text", "text": line[at:m.start()]})
+        parts.append({"type": "text", "text": url, "marks": [{"type": "link", "attrs": {"href": url}}]})
+        at = m.start() + len(url)
+    if at < len(line):
+        parts.append({"type": "text", "text": line[at:]})
+    return parts
+
+
 def document(text):
     """Plain lines as a Jira document: one paragraph per line, empty lines left out."""
     lines = [l.strip() for l in text.split("\n") if l.strip()]
     return {"type": "doc", "version": 1,
-            "content": [{"type": "paragraph", "content": [{"type": "text", "text": l}]} for l in lines]}
+            "content": [{"type": "paragraph", "content": linked(l)} for l in lines]}
+
+
+def start_pull_requests():
+    """Start the job on GitHub that opens the developer agent's draft pull requests, so a draft follows its
+    ticket at once. Needs GITHUB_TOKEN, a key that may start workflows in the one repository and nothing else."""
+    token = E.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        return out(503, {"error": "not connected"})
+    repo = E.get("GITHUB_REPO", "MartijnOost/harbour-pilot")
+    workflow = E.get("GITHUB_WORKFLOW", "developer-agent.yml")
+    req = urllib.request.Request(
+        "https://api.github.com/repos/%s/actions/workflows/%s/dispatches" % (repo, workflow),
+        data=json.dumps({"ref": "main"}).encode(), method="POST",
+        headers={"content-type": "application/json", "accept": "application/vnd.github+json",
+                 "authorization": "Bearer " + token, "user-agent": "harbour-ticket-relay"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return out(200, {"started": r.status in (200, 204)})
+    except urllib.error.HTTPError as x:
+        print("github said:", x.code)
+        return out(502, {"error": "github"})
+    except Exception as x:
+        print("github unreachable:", repr(x)[:200])
+        return out(502, {"error": "github"})
 
 
 def project(product):
@@ -196,6 +247,10 @@ def handler(e, ctx):
         return out(413, {"error": "too large"})
     try:
         ticket = json.loads(b)
+        if isinstance(ticket, dict) and ticket.get("action") == "open-pull-requests":
+            if bump("start#" + time.strftime("%Y-%m-%d"), 172800) > int(E.get("STARTS_PER_DAY", "60")):
+                return out(429, {"error": "limit"})
+            return start_pull_requests()
         payload = issue(ticket)
         theme = ticket.get("theme")
         relates = related(ticket)
@@ -253,4 +308,4 @@ def handler(e, ctx):
 
 # This last line only pads the file. The function is uploaded as plain text, and a zip file
 # survives that only when its length and checksum happen to be plain characters too.
-# upload: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaat
+# upload: aar

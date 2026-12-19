@@ -383,7 +383,7 @@
     // The tickets of a change request, once they are on the boards: each key a link to its ticket.
     const boards = (r) => {
       const on = (r.boards ?? []).filter((p) => /^[A-Z][A-Z0-9]{1,9}-\d{1,9}$/.test(p.ticket ?? '') && /^https:\/\/[\w.-]+\/browse\/[A-Z0-9-]+$/.test(p.url ?? ''));
-      return on.length ? `<br><b>On the board${on.length > 1 ? 's' : ''}:</b> ${on.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.ticket)}</a> (${esc(p.team)})`).join(' and ')}.` : '';
+      return on.length ? `<br><b>On the board${on.length > 1 ? 's' : ''}:</b> ${on.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.ticket)}</a> (${esc(p.team)})${/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.pull_request ?? '') ? `, with its <a href="${esc(p.pull_request)}" target="_blank" rel="noopener">draft pull request</a>` : ''}`).join(' and ')}.` : '';
     };
 
     function detail(r) {
@@ -521,8 +521,9 @@
               try {
                 const t = await (await fetch(ATI_URL + '/ati/ref/' + r.routed.ref)).json();
                 const on = (t.parts ?? []).filter((p) => p.ticket);
-                if (on.length !== (r.boards ?? []).length) { r.boards = on; draw(); }
-                if (!['reading', 'landed'].includes(t.state)) return;
+                if (JSON.stringify(on) !== JSON.stringify(r.boards ?? [])) { r.boards = on; draw(); }
+                // Done when the tickets are there, and the draft pull request of the one that gets one.
+                if (!['reading', 'landed'].includes(t.state) && !on.some((p) => p.draft && !p.pull_request)) return;
               } catch { /* look again */ }
               if (++tries < 60) setTimeout(look, 5000);
             };

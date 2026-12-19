@@ -236,4 +236,7 @@ test("on the trail a ticket's key is a link to the ticket, and nothing else beco
   assert.match(html, /On the board of Catalogue and stock as <a href="https:\/\/transformaitive\.atlassian\.net\/browse\/CAT-4">CAT-4<\/a>/)
   assert.match(html, /See <a href="[^"]+">CAT-4<\/a>, not CAT-40 or &lt;b&gt;SHOP-6&lt;\/b&gt;\./)
   assert.ok(!html.includes("javascript:"))
+  const pr = "https://github.com/MartijnOost/harbour-pilot/pull/81"
+  const withDraft = trailPage({ ref: "H-7K3Q9A", asked_at: "2026-12-19T20:40:00Z", request: "x", steps: [{ at: "2026-12-19T20:41:00Z", what: "The draft pull request is open", reason: `${pr} and https://evil.example/pull/2` }], parts: [{ team: "Shop front", way: "code", pull_request: pr }, { team: "x", way: "code", pull_request: "https://evil.example/pull/2" }] })
+  assert.match(withDraft, new RegExp(`<a href="${pr}">${pr}</a> and https://evil\\.example/pull/2`))
 })
