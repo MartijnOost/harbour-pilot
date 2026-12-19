@@ -1,5 +1,8 @@
 // Extra tabs on the ATI demo page. Loaded by the page from the ATI server; uses the page's own $, esc and ATI_URL.
+// On a page with an element #own-agent and no tabs, only the visitor's own agent is drawn, into that element.
 (() => {
+  const AGENT_HOST = document.getElementById('own-agent');
+  const STANDALONE = !document.querySelector('.tabs') && !!AGENT_HOST;
   const css = `
 .onto h3{font:700 .95rem/1.3 var(--sans);margin:0 0 8px}
 .onto .src{font:11px var(--mono);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
@@ -29,9 +32,9 @@
 
   const button = Object.assign(document.createElement('button'), { className: 'chip', id: 'tab-onto', textContent: 'Ontology' });
   button.setAttribute('aria-pressed', 'false');
-  document.querySelector('.tabs').prepend(button); // the explorers' work comes first
+  if (!STANDALONE) document.querySelector('.tabs').prepend(button); // the explorers' work comes first
   const section = Object.assign(document.createElement('section'), { className: 'health onto', id: 'onto', hidden: true });
-  document.querySelector('footer').before(section);
+  if (!STANDALONE) document.querySelector('footer').before(section);
 
   // What this visitor answered, kept in this browser only (the sandbox). The team's key, if given, too.
   const store = {
@@ -114,13 +117,12 @@
       out = `<div class="prop">${r.understood ? `<div class="reading">Understood as: ${esc(r.understood)}</div>` : ''}<div>Nothing proposed. ${esc(r.why_not ?? '')}</div></div>`;
     }
     return `<div class="panel ruleset"><h3>Rules the API enforces as written</h3>
-      <p class="reading">These rules have moved out of the code. Each is a line of data the team confirmed, and the API enforces it exactly. To change one, ask in your own words: AI words the rule, code checks the number, and a person on the team merges it. No code changes.</p>
+      <p class="reading">These rules have moved out of the code. Each is a line of data the team confirmed, and the API enforces it exactly.</p>
       ${list(rules.rules, (x) => `<li>${esc(x.statement)}${src('team')}</li>`)}
       ${total ? `<p class="measure">Since the API last started, <b>${c.on_confirmed_rules} of ${total}</b> rule checks ran on confirmed rules${c.share_on_confirmed_rules != null ? ` (${esc(String(c.share_on_confirmed_rules))}%)` : ''}. The rest still run on rules in the code.</p>` : ''}
       ${(rules.problems ?? []).length ? `<p class="measure">The API could not read every rule: ${esc(rules.problems.join(' '))}</p>` : ''}
       ${(rules.proposals ?? []).map((p) => `<p class="measure">Waiting for the team: <b>${esc(p.to.statement)}</b> <a href="https://github.com/MartijnOost/harbour-pilot/pulls?q=${encodeURIComponent('is:pr head:rule-change/' + p.rule_id)}" target="_blank" rel="noopener">the pull request</a></p>`).join('')}
-      <div class="ask"><input data-rule-ask aria-label="Ask for a change to a rule" maxlength="400" placeholder="For example: lower the highest discount to 25%" value="${esc(ruleAsk.text)}"> <button class="btn" data-act="rule-ask">Word the change</button></div>
-      <p class="reading" data-rule-busy>${esc(ruleAsk.busy)}${!teamOk && !ruleAsk.busy ? 'Sandbox. With the team key (below, under the questions) the change is recorded.' : ''}</p>${out}</div>`;
+      <p class="measure">Rules are decided, and changed, by two people of the team on the <a href="${esc(ATI_URL)}/ati/desk">rules desk &rarr;</a></p>${out}</div>`;
   }
 
   async function askRule() {
@@ -139,7 +141,7 @@
 
   function paint() {
     const { draft, confirmed, team_can_answer, in_force } = data;
-    const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this service's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent is put as questions for the team to answer below. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
+    const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this service's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent goes to the team as a decision on the rules desk. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
     if (!draft && !confirmed) { section.innerHTML = intro + rulesHtml() + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
     let html = intro + rulesHtml();
     if (in_force?.length) html += `<div class="panel"><h3>In force: ${in_force.length} rule${in_force.length === 1 ? '' : 's'} the team confirmed</h3><p class="reading">ATI holds every change to these, also where the API would still accept it. The QA agent probes against them and the developer agent drafts fixes towards them.</p>${list(in_force, (r) => `<li>${esc(r.statement)}${src('team')}</li>`)}</div>`;
@@ -147,9 +149,7 @@
     if (draft && (!confirmed || draft.based_on !== confirmed.based_on)) {
       const open = draft.questions.filter((q) => !q.answered).length;
       html += `<p style="margin-top:${confirmed ? 28 : 0}px"><span class="state">${confirmed ? 'new draft: contract or behaviour changed' : 'draft'}</span> <span class="reading">drafted ${esc(when(draft.drafted_at))} from the contract, ${esc(draft.sources?.observed ?? 'probes')}${draft.sources?.code ? ' and ' + esc(draft.sources.code) : ''}</span></p><p style="font-size:14px;max-width:80ch">${esc(draft.summary)}</p>${view(draft, true)}
-      <div class="k" style="margin-top:18px">Questions only the team can answer · ${open} open</div>
-      <div class="mode">${teamOk ? '<b>You answer as the team.</b> Each answer is confirmed at once and recorded.' : `<span><b>Sandbox.</b> Your answers stay in this browser and change nothing for others.</span>${team_can_answer ? '<span><input type="password" placeholder="Team key" data-key aria-label="Team key" style="width:11rem"> <button class="btn" data-act="key">I am on the team</button></span>' : ''}`}<span class="reading" data-keymsg></span></div>
-      ${draft.questions.map(questionHtml).join('') || '<p class="reading">None.</p>'}`;
+      <p class="reading">Where the explorers cannot tell what the team meant, the question goes to the team as a decision on the <a href="${esc(ATI_URL)}/ati/desk">rules desk &rarr;</a></p>`;
     }
     section.innerHTML = html;
   }
@@ -228,12 +228,14 @@
     teamOk = !!key;
     load();
   }
-  button.onclick = show;
-  for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
+  if (!STANDALONE) {
+    button.onclick = show;
+    for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
+  }
   // A link from the mail carries the visitor's key: #myagent=<key>. Keep it in this browser and take it out of the address.
   const linkKey = /^#myagent=([A-Za-z0-9]{12})$/.exec(location.hash);
   if (linkKey) { store.set('agent-key', linkKey[1]); try { history.replaceState(null, '', location.pathname + location.search + '#myagent'); } catch { location.hash = '#myagent'; } }
-  if (!['#health', '#requests', '#agents', '#dashboard', '#myagent'].includes(location.hash)) show();
+  if (!STANDALONE && !['#health', '#requests', '#agents', '#dashboard', '#myagent'].includes(location.hash)) show();
 
   // ---- Two more tabs: the client agents, and the dashboarding agent ---------------------------------
   document.head.appendChild(Object.assign(document.createElement('style'), { textContent: `
@@ -257,6 +259,8 @@
   const extras = [];
   const clock = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   function addTab(id, label, open) {
+    // Alone on a page, only the visitor's own agent is drawn, straight into its element.
+    if (STANDALONE) { if (id === 'myagent') open(AGENT_HOST); return { chip: { click() {} }, panel: AGENT_HOST }; }
     const chip = Object.assign(document.createElement('button'), { className: 'chip', id: 'tab-' + id, textContent: label });
     chip.setAttribute('aria-pressed', 'false');
     document.querySelector('.tabs').appendChild(chip);
@@ -274,7 +278,7 @@
     return tab;
   }
   // Leaving for one of the first three tabs hides these two.
-  for (const first of ['tab-req', 'tab-health', 'tab-onto']) $(first).addEventListener('click', () => { for (const tab of extras) { tab.panel.hidden = true; tab.chip.setAttribute('aria-pressed', 'false'); } });
+  if (!STANDALONE) for (const first of ['tab-req', 'tab-health', 'tab-onto']) $(first).addEventListener('click', () => { for (const tab of extras) { tab.panel.hidden = true; tab.chip.setAttribute('aria-pressed', 'false'); } });
 
   const agentsTab = addTab('agents', 'Agents', async (panel) => {
     const intro = `<div class="intro" style="padding:0 0 14px"><p>Three client agents keep this pilot busy, once an hour. Each represents someone, a customer or a team, and has a charter anyone can read: what it is for, and the limits that code holds for it. A model chooses what to do; code carries it out with the rights of the one represented. This follows the <a href="https://claint.be/" target="_blank" rel="noopener">Claint</a> pattern: the agent is a gatekeeper for the one it represents, not a sales bot. <span class="syn">synthetic, not real demand</span></p></div>`;
@@ -332,6 +336,11 @@
   // Only there when the server offers it. Everything the agent did is shown under its answer.
   fetch(ATI_URL + '/ati/agent').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((offer) => {
     if (!offer?.roles?.length) return;
+    // A page that has the agent elsewhere links to it instead of drawing it as a tab.
+    if (!STANDALONE && document.body.dataset.agentPage) {
+      document.querySelector('.tabs').appendChild(Object.assign(document.createElement('a'), { className: 'chip', href: document.body.dataset.agentPage, textContent: 'Your own agent \u2192' }));
+      return;
+    }
     document.head.appendChild(Object.assign(document.createElement('style'), { textContent: `
 .tabs{flex-wrap:wrap}
 .mine .roles{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 12px}
@@ -360,7 +369,7 @@
     // With access by e-mail, a visitor needs the key from their mail before the agent answers.
     const byMail = offer.access === 'email';
     let agentKey = byMail ? store.get('agent-key', '') : '';
-    let gateNote = '', left = null;
+    let gateNote = '', left = null, askingMail = false;
     // "Your own role": the visitor types who they want to be; the server reads it and says how.
     const OWN = { id: 'typed', label: 'Your own role' };
     let own = null, ownNote = '', asked = null;
@@ -389,18 +398,18 @@
       panel.dataset.ready = '1';
       panel.classList.add('mine');
       panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want. Your agent takes it to the service it is about, by name: today that is Promotions &amp; Pricing. Catalogue, Orders and Accounts have no agent yet.</p><p>There are two checks. On your side, typed questions decide which service the request is for and whether it is yours to ask. Then Promotions &amp; Pricing holds it to its team's rules, the same as for everyone. When something is another team's call, it goes to that team's agent and waits in that team's inbox for a person: switch role to see it from their side. No agent ever carries out a change by itself. When no service can do what you ask, your agent writes a feasibility note for the team: an AI assessment of this system, not a quote.</p></div>
-<div class="gate" data-gate hidden></div>
 <div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div class="inbox" data-inbox hidden></div><div data-room><div class="talk" data-talk></div>
-<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div data-asked></div></div>`;
+<div class="ask"><input data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div class="gate" data-gate hidden></div><div data-asked></div></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
+      // The agent is there to try at once. The e-mail address is asked for only when the visitor first sends.
       const gate = () => {
-        const closed = offer.access === 'closed', need = closed || (byMail && !agentKey);
-        el('gate').hidden = !need; el('chat').hidden = need;
-        if (!need) return false;
+        const closed = offer.access === 'closed', need = closed || (byMail && !agentKey && askingMail);
+        el('gate').hidden = !need; el('chat').hidden = closed;
+        if (!need) return closed;
         if (closed) { el('gate').innerHTML = '<p>Your agent is not open to visitors yet.</p>'; return true; }
         if (!el('gate').dataset.drawn) {
           el('gate').dataset.drawn = '1';
-          el('gate').innerHTML = `<p><b>First, your e-mail address.</b> You get a mail with a link that opens your agent. That keeps the agent for people, not for bots.</p>
+          el('gate').innerHTML = `<p><b>To send this, first your e-mail address.</b> You get a mail with a link. Open it on this device, and what you typed is back here, ready to send. That keeps the agent for people, not for bots.</p>
 <p>One link a day per address. It works for 24 hours and ${esc(String(offer.messages ?? 30))} messages. I may mail you once afterwards to ask how it went. <a href="/privacy">What happens with your address</a></p>
 <div class="ask"><label class="hp">Website <input data-website tabindex="-1" autocomplete="off"></label><input data-email type="email" maxlength="254" autocomplete="email" placeholder="you@company.com" aria-label="Your e-mail address"><button class="btn pri" data-getlink>Mail me the link</button></div><p class="reading" data-gatenote role="status"></p>`;
           el('email').addEventListener('keydown', (event) => { if (event.key === 'Enter') ask(); });
@@ -455,13 +464,21 @@
         catch (e) { const h = handovers.find((x) => x.id === id); if (h) h.outcome = e.message; }
         draw();
       };
+      // Without a key yet: keep what was typed in this browser, and ask for the address.
+      const needKey = (draft) => {
+        if (!byMail || agentKey) return false;
+        store.set('agent-draft', draft); askingMail = true; gateNote = ''; draw();
+        el('email')?.focus();
+        return true;
+      };
       const play = async () => {
         const text = el('ownrole').value.trim();
         if (!text || busy) return;
+        if (needKey({ role: 'typed', own: text })) return;
         busy = true; el('play').disabled = true; ownNote = 'Reading the role…'; draw();
         try { const r = await post('/ati/agent/role', { role: text, ...(agentKey ? { key: agentKey } : {}) }); own = { ...r.role, assessment: r.assessment }; ownNote = ''; messages = []; }
         catch (e) {
-          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; }
+          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); askingMail = true; gateNote = e.message; }
           else ownNote = e.message;
         }
         busy = false; draw(); const again = el('play'); if (again) again.disabled = false;
@@ -476,6 +493,7 @@
       const send = async (pick = null) => {
         const text = pick ? pick.label : el('say').value.trim();
         if (!text || busy) return;
+        if (!pick && needKey({ role: role.id, text })) return;
         busy = true; el('send').disabled = true; if (!pick) el('say').value = '';
         // A choice is shown in the conversation but is not sent as something the visitor said.
         messages.push({ who: 'you', text: pick ? 'It is for: ' + pick.label : text, ...(pick ? { local: true } : {}) }); draw(); el('busy').textContent = 'Your agent is working…';
@@ -489,7 +507,7 @@
           if (r.handover) { handovers = [r.handover, ...handovers.filter((h) => h.id !== r.handover.id)]; }
         } catch (e) {
           // The link is not good any more: forget it and ask for the address again. What was typed is not lost.
-          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); gateNote = e.message; el('say').value = messages.pop()?.text ?? text; }
+          if (e.access === 'needed') { agentKey = ''; store.set('agent-key', ''); askingMail = true; gateNote = e.message; el('say').value = messages.pop()?.text ?? text; }
           // The server restarted and forgot the typed role: ask for it again, keep what was typed.
           else if (e.status === 409) { own = null; ownNote = e.message; el('say').value = messages.pop()?.text ?? text; }
           else messages.push({ who: 'agent', text: e.message });
@@ -522,6 +540,13 @@
         }
       });
       el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
+      // Back from the link in the mail: what was typed before is put back, ready to send.
+      const draft = agentKey ? store.get('agent-draft', null) : null;
+      if (draft) {
+        store.set('agent-draft', null);
+        if (draft.role === 'typed') { role = OWN; draw(); const input = el('ownrole'); if (input) input.value = String(draft.own ?? '').slice(0, 60); }
+        else { role = offer.roles.find((x) => x.id === draft.role) ?? role; draw(); el('say').value = String(draft.text ?? '').slice(0, 500); }
+      }
       draw();
       loadInbox();
       showAsked();
