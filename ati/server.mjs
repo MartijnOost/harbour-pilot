@@ -16,7 +16,10 @@ import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
-import { proposals, forPullRequests, changeRequest } from "./developer.mjs"
+import { proposals } from "./developer.mjs"
+import { makeChangeRequests } from "./change-request.mjs"
+import { carryOut } from "./catalogue-change.mjs"
+import { look, picture, inLines } from "./system-picture.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
@@ -240,8 +243,11 @@ const TRIAGE_ACTS = {
     const made = await draftProduct(name, item.ref).catch((e) => ({ why: e.message }))
     return { message: `${said} ${made.id ? `A draft product "${name}" now stands in the shop's admin. It is not for sale until the team completes and publishes it.` : made.exists ? `The shop already has a product "${name}", so no draft was made.` : `No draft product was made (${made.why}). The team adds it by hand.`}` }
   },
-  "will-not": async (item, text) => ({ message: `Catalogue and stock will not add it: ${text}` }),
-  ask: async (item, text) => ({ message: `Catalogue and stock asks: ${text}` }),
+  "will-not": async (item, text) => item.kind === "change" ? changes.decided(item.ref, "will-not", text) : ({ message: `Catalogue and stock will not add it: ${text}` }),
+  ask: async (item, text) => item.kind === "change" ? changes.decided(item.ref, "ask", text) : ({ message: `Catalogue and stock asks: ${text}` }),
+  // A prepared change to the shop's data: checked again against the shop as it is now, then carried out with the
+  // Catalogue team's own rights. Only this choice changes anything, and only what the mail showed.
+  "do-it": async (item, text) => changes.decided(item.ref, "do-it", text),
   ticket: async (item, text) => {
     const t = await openTicket({ summary: `From a person's triage: ${text}`.slice(0, 120), description: [`${item.asked_by} asked: ${item.request}`, `It was in doubt: ${item.doubt}`, "", `The person who looked at it made it a ticket: ${text}`].join("\n"), labels: ["playground", "triage"], product: "promotions-pricing" })
     return { message: t.created ? `On the team's board as ${t.key}.` : `Marked for the backlog. It is not on a board (${t.why.replace(/\.$/, "")}).` }
@@ -528,6 +534,39 @@ function assessSoon() {
 }
 const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "shop", "none"]
 
+/** The developer agent's model for change requests: the conversation tier. A fixture stands in for it in tests. */
+async function changeModel(system, user, { fixture, max_tokens = 3000 } = {}) {
+  if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
+  if (!process.env.AGENT_URL) throw new Error("no model connected")
+  const response = await fetch(process.env.AGENT_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+    body: JSON.stringify({ tier: "talk", system, user: user.slice(0, 19500), max_tokens }),
+    signal: AbortSignal.timeout(80000),
+  })
+  const json = await response.json().catch(() => ({}))
+  if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
+  return json.text
+}
+const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
+/**
+ * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
+ * works out which team has to change what, and each part goes on that team's board. A change to the shop's data
+ * waits for a person of Catalogue and stock, and is carried out with that team's own rights.
+ */
+const changes = makeChangeRequests({
+  file: new URL("./change-requests.json", import.meta.url),
+  model: changeModel,
+  ticket: openTicket,
+  look: lookNow,
+  open: (prepared) => triage.openPrepared(prepared),
+  carry: async (steps) => carryOut(steps, { api: API, token: (await session("catalogue-team")).token }),
+  log: (line) => console.log(line),
+})
+// What a restart cut off, and tickets the board did not take the first time, are tried again.
+setTimeout(() => changes.retry().catch(() => {}), 60e3).unref()
+setInterval(() => changes.retry().catch(() => {}), 10 * 60e3).unref()
+
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
  * or declines. A visitor sees their own handovers, from both sides, by switching role.
@@ -574,8 +613,12 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
         return shown
       },
       tickets: source !== "tester",
-      // A change request for a service without an agent but with a board: the developer agent drafts, then the ticket is written.
-      changeRequest: source === "tester" ? null : (r) => { changeRequest({ ...r, now: new Date().toISOString() }).then((x) => console.log(`Change request ${r.reference}: ${JSON.stringify(x)}`)).catch((e) => console.log(`Change request ${r.reference} failed: ${String(e.message ?? e).slice(0, 160)}`)); return { queued: true } },
+      // A change request from one of Harbour's own teams: the developer agent works out where it lands. Not for a typed
+      // role, not for an outside agent, and never for the QA agent's own conversations.
+      changeRequest: source === "tester" || played || ROLES[input.role].kind !== "team" ? null : (r) => {
+        const taken = changes.take({ ...r, role: input.role })
+        return taken.queued ? { queued: true, ref: taken.ref, trail: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/ref/${taken.ref}` } : { queued: false }
+      },
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
     })
@@ -794,8 +837,18 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/proposals") {
       // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.
+      // For findings (developer.mjs) and for the code's part of change requests (change-request.mjs).
       const state = proposals()
-      return send(200, { based_on: state.based_on, proposals: forPullRequests(state), declined: state.declined ?? {} })
+      return send(200, { based_on: state.based_on, proposals: [...(state.proposals ?? []), ...changes.forPullRequests()], declined: state.declined ?? {} })
+    }
+    if (req.method === "GET" && path === "/ati/picture") {
+      // The system explorer's picture: the shop front's pages, what they read and for how long the shop keeps it,
+      // and what the shop held when the QA agent last looked. Read by code from the system itself; ?as=text gives
+      // it in lines, the way the developer agent gets it.
+      const kept = picture()
+      if (!kept) return send(404, { error: "The system has not been explored here yet. The QA agent does that on its next round." })
+      if (new URL(req.url, "http://x").searchParams.get("as") === "text") { res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" }); return res.end(`Explored ${kept.explored_at}. Last changed ${kept.changed_at}.\n\n${inLines(kept, { budget: 60000 })}\n`) }
+      return send(200, { ...kept, change_requests: changes.summary() })
     }
     if (req.method === "GET" && path === "/ati/clients") {
       // The client agents: who they are, their charters, and what they did and noticed.
@@ -1039,6 +1092,9 @@ createServer(async (req, res) => {
       const asPage = String(req.headers.accept ?? "").includes("text/html")
       const page = (status, t) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(trailPage(t)) }
       if (!/^H-[0-9A-F]{6}$/.test(ref)) return asPage ? page(404, null) : send(404, { error: "No such reference." })
+      // A change request has its own trail: where it landed, the tickets, and what a person decided.
+      const change = changes.trail(ref)
+      if (change) { const t = { ...change, person: triage.byRef(ref) }; return asPage ? page(200, t) : send(200, t) }
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : []
       const first = lines.find((l) => l.ref === ref)
       if (!first) return asPage ? page(404, null) : send(404, { error: "No such reference." })

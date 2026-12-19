@@ -149,3 +149,82 @@ test("the trail of a request is a page a person can read", async () => {
   assert.match(trailPage({ ref: "H-1", asked_at: "2026-12-16T14:41:30.644Z", steps: [], person: { state: "waiting", at: "2026-12-16T14:41:30.645Z" } }), /It waits for a person since/)
   assert.match(trailPage(null), /No request has this reference/)
 })
+
+// ---- A prepared change to the shop's data -------------------------------------------------------
+
+const prepared = {
+  id: "H-7K3Q9A", ref: "H-7K3Q9A", asked_by: "Harbour Fresh marketing team", service: "Catalogue and stock",
+  request: "Show the products on the home page, grouped by aisle.", doubt: "The home page groups by collection and the shop holds none.",
+  change: { lines: ['Make the collection "Dairy" and put 3 products in it: Milk; Eggs; Yoghurt.', 'Make the collection "Bakery" and put 1 product in it: <b>Sourdough</b>.'], ticket: "CAT-1" },
+  texts: { "do-it": "Yes, make this change.", "will-not": "We will not make this change." },
+}
+
+test("a prepared change: the mail and the page show exactly the steps a yes carries out", async () => {
+  const { t, mails } = setup(async () => { throw new Error("no model drafts anything for a prepared change") })
+  const item = await t.openPrepared(prepared)
+  assert.equal(item.key, undefined); assert.equal(item.kind, "change"); assert.deepEqual(KINDS.change.actions, ["do-it", "will-not", "ask"])
+  const text = mails[0].text
+  assert.match(mails[0].subject, /^\[H-7K3Q9A\] A change waits for your yes: Show the products/)
+  assert.match(text, /Why it is with you: The home page groups by collection and the shop holds none\.\n\nThe prepared change:\n- Make the collection "Dairy" and put 3 products in it: Milk; Eggs; Yoghurt\.\n- Make the collection "Bakery"/)
+  assert.match(text, /It is on your board as CAT-1\./)
+  assert.match(text, /Advice: make the change\. The steps were checked against the shop as it is now\. A plain yes makes exactly this change\./)
+  assert.equal((text.match(/https:\/\/ati\.example\/ati\/triage\/[\w-]+\?do=(do-it|will-not|ask)/g) ?? []).length, 3)
+  const key = text.match(/\/ati\/triage\/([\w-]+)\?do=do-it/)[1]
+  const html = page(t.find(key), { open: "do-it" })
+  assert.match(html, /<h1>A change waits for your yes<\/h1>/)
+  assert.match(html, /<b>The prepared change, on your board as CAT-1:<\/b><\/p><ul><li>Make the collection &quot;Dairy&quot; and put 3 products in it: Milk; Eggs; Yoghurt\.<\/li>/)
+  assert.ok(!html.includes("<b>Sourdough"), "what the page shows is escaped")
+  assert.match(html, /The prepared change is made in the shop at once, with your team&#39;s own rights\./)
+  assert.match(html, /Nothing changes in the shop\. This line goes on the ticket\./)
+  assert.match(html, /This question goes on the ticket, for the one who asked\./)
+  assert.equal(t.byRef("H-7K3Q9A").state, "waiting")
+})
+
+test("a change that could not be made stays open; a yes that works closes it, once", async () => {
+  const { t, mails } = setup()
+  await t.openPrepared(prepared)
+  const key = mails[0].text.match(/\/ati\/triage\/([\w-]+)\?do=do-it/)[1]
+  let works = false
+  const acts = { "do-it": async () => (works ? { message: "The change was made. Made the collection \"Dairy\"." } : { failed: "the shop answered 503", message: "The change stopped before the end: the shop answered 503. Nothing was changed. You can try again, or say no." }), "will-not": async (i, text) => ({ message: `Catalogue and stock will not make this change: ${text}` }), ask: async () => ({ message: "asked" }) }
+  const stopped = await t.choose(key, "do-it", "Yes, make this change.", acts)
+  assert.deepEqual([stopped.status, stopped.again], [200, true]); assert.match(stopped.message, /stopped before the end/)
+  assert.equal(t.byRef("H-7K3Q9A").state, "waiting")
+  assert.match(page(t.find(key), { message: stopped.message }), /You can try again, or say no\./)
+  works = true
+  const done = await t.choose(key, "do-it", "Yes, make this change.", acts)
+  assert.equal(done.message, 'The change was made. Made the collection "Dairy".')
+  assert.deepEqual([t.byRef("H-7K3Q9A").state, t.summary().by_choice["do-it"]], ["changed", 1])
+  assert.equal((await t.choose(key, "will-not", "No after all.", acts)).status, 409)
+  assert.equal((await t.choose(key, "send-on", "x", acts)).status, 409)
+  // Saying no keeps its own words, apart from the catalogue team's "will not be added".
+  const other = setup(); await other.t.openPrepared(prepared)
+  const k2 = other.mails[0].text.match(/\/ati\/triage\/([\w-]+)\?do=will-not/)[1]
+  await other.t.choose(k2, "will-not", "Not this season.", acts)
+  assert.equal(other.t.byRef("H-7K3Q9A").state, "not changed")
+  assert.equal((await other.t.choose(k2, "ticket", "x", acts)).status, 409)
+})
+
+test("a plain yes by mail means: make the prepared change", async () => {
+  const { t } = setup(); const item = await t.openPrepared(prepared)
+  const full = { ...item, drafts: item.drafts }
+  assert.deepEqual(await readReply(full, "Yes."), { action: "do-it", text: "Yes, make this change." })
+  // Any other reply is read by a model, which is told what each choice does for a prepared change.
+  let told
+  const no = await readReply(full, "No, not before the new season.", { model: async (user) => { told = user.choices; return JSON.stringify({ choice: "will-not", text: "No, not before the new season." }) }, judge: async () => ({ answers: { misreads: 0.05 } }) })
+  assert.deepEqual(no, { action: "will-not", text: "No, not before the new season." })
+  assert.equal(told["will-not"], "We will not. Nothing changes in the shop. This line goes on the ticket."); assert.match(told["do-it"], /made in the shop at once, with your team's own rights/)
+  process.env.TRIAGE_REPLY_DOMAIN = "reply.example"
+  try {
+    const mail = mailFor({ ...full, key: "k" }, "https://ati.example")
+    assert.match(mail.text, /If you reply with only "yes", this happens: make the change, with this text: "Yes, make this change\."/)
+    assert.equal(mail.reply_to, "reply+k@reply.example")
+  } finally { delete process.env.TRIAGE_REPLY_DOMAIN }
+})
+
+test("the trail of a change request says what a person decided", async () => {
+  const { trailPage } = await import("./triage.mjs")
+  const html = trailPage({ ref: "H-7K3Q9A", asked_at: "2026-12-19T20:40:00Z", asked_by: "Harbour Fresh marketing team", request: "Group the products by aisle.", steps: [{ at: "2026-12-19T20:40:30Z", what: "On the board of Catalogue and stock as CAT-1", reason: "With 4 prepared steps." }], person: { kind: "change", state: "changed", at: "2026-12-19T20:41:00Z", chosen_at: "2026-12-19T20:50:00Z", outcome: "The change was made. Made the collection \"Dairy\"." } })
+  assert.match(html, /On the board of Catalogue and stock as CAT-1/); assert.match(html, /With 4 prepared steps\./)
+  assert.match(html, /A person on the team said yes, and the change was made/); assert.match(html, /Made the collection &quot;Dairy&quot;\./)
+  assert.match(trailPage({ ref: "H-1", asked_at: "2026-12-19T20:40:00Z", steps: [], person: { kind: "change", state: "not changed", at: "2026-12-19T20:41:00Z", outcome: "x" } }), /A person on the team said no/)
+})

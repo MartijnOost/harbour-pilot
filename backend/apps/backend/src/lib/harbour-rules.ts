@@ -62,11 +62,20 @@ export const TEAM_RIGHTS: Record<string, Rule[]> = {
     ["GET", /^\/admin\/customer-groups(\/[^/]+)?$/],
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
   ],
-  // Decides what the shop sells: it may look at the products and add one.
+  // Decides what the shop sells: it may look at the products and add one. It also keeps the
+  // collections and categories the shop groups its products by: it may make them, put products
+  // in them, and remove a category. It cannot change or remove a product.
   catalogue: [
     ["GET", /^\/admin\/users\/me$/],
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
     ["POST", /^\/admin\/products$/],
+    ["GET", /^\/admin\/collections(\/[^/]+)?$/],
+    ["POST", /^\/admin\/collections$/],
+    ["POST", /^\/admin\/collections\/[^/]+\/products$/],
+    ["GET", /^\/admin\/product-categories(\/[^/]+)?$/],
+    ["POST", /^\/admin\/product-categories$/],
+    ["DELETE", /^\/admin\/product-categories\/[^/]+$/],
+    ["POST", /^\/admin\/product-categories\/[^/]+\/products$/],
   ],
 }
 

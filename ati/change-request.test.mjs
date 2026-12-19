@@ -1,79 +1,468 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:fs"
+import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { shopFiles, requestTicket, changeRequest, forPullRequests, proposals } from "./developer.mjs"
-import { turn, NODES } from "./visitor-agent.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, LAND, DRAFT } from "./change-request.mjs"
+import { carryOut } from "./catalogue-change.mjs"
+import { look } from "./system-picture.mjs"
+import { standInShop } from "./standin-shop.mjs"
+import { makeTriage } from "./triage.mjs"
+import { turn, NODES, LINT } from "./visitor-agent.mjs"
 
-const OUT = new URL("./proposals.json", import.meta.url)
-const fx = (name, obj) => { const p = join(tmpdir(), `cr-${process.pid}-${name}`); writeFileSync(p, JSON.stringify(obj)); return p }
-const clean = () => { if (existsSync(OUT)) rmSync(OUT) }
+const AISLES = {
+  Dairy: ["Organic whole milk 1L", "Free-range eggs, 10 pack", "Greek yoghurt 500g"],
+  Bakery: ["Sourdough loaf"],
+  Produce: ["Fairtrade bananas 1kg", "Vine tomatoes 500g"],
+  Pantry: ["Ground coffee 250g", "Spaghetti 500g", "Extra virgin olive oil 500ml", "Dark chocolate 72% 100g"],
+}
+const R1 = "On the home page of our shop, please show the products grouped by aisle (Dairy, Bakery, Produce and so on), instead of the empty page it shows now."
+const R2 = 'Remove the Medusa links from the footer of our shop, and make the tab title "Harbour Fresh" instead of "Medusa Store".'
+const R3 = "Remove the clothing categories (Shirts, Merch, Sweatshirts, Pants) from our shop and use the aisles as categories instead."
+const AS = "Harbour Fresh marketing team"
+const COLLECTIONS = "backend/apps/storefront/src/lib/data/collections.ts"
+const FIND = `        query: queryParams,
+        next,
+        cache: "force-cache",`
 
-function repo() {
-  const dir = mkdtempSync(join(tmpdir(), "shop-"))
-  mkdirSync(join(dir, "backend/apps/storefront/src/modules/layout"), { recursive: true })
-  mkdirSync(join(dir, "backend/apps/storefront/src/types"), { recursive: true })
-  mkdirSync(join(dir, "backend/apps/backend/src/scripts"), { recursive: true })
-  writeFileSync(join(dir, "backend/apps/storefront/src/modules/layout/footer.tsx"), "export const Footer = () => <a>Medusa GitHub</a>\n")
-  writeFileSync(join(dir, "backend/apps/storefront/src/types/global.d.ts"), "declare const x: number\n")
-  writeFileSync(join(dir, "backend/apps/backend/src/scripts/seed-harbour.ts"), "export default 1\n")
-  return dir
+// What a model would answer for request 1, having read the picture: the data has a part, and so has the code.
+const LANDED = {
+  understood: "Show the products on the home page, grouped by aisle.",
+  today: "The home page shows one row of products per collection. The shop holds no collections, so the page is empty. The shop front keeps the list of collections with no end date.",
+  data: { needed: true, why: "The home page groups by collection and the shop holds none. The products already carry their aisle as subtitle.", steps: Object.entries(AISLES).map(([title, products]) => ({ move: "collection", title, products })), decide_first: "" },
+  code: { needed: true, why: "The shop front keeps the list of collections with no end date, so new collections stay unseen.", what: "Let the shop front ask for the collections again after a short time.", files: ["lib/data/collections.ts"] },
+  first: "data",
+}
+const DRAFTED = { changes: [{ file: "lib/data/collections.ts", edits: [{ find: FIND, replace: FIND.replace("next,", "next: { ...next, revalidate: 60 },") }] }], explanation: "The list of collections is asked for again after a minute.", also_affects: "The footer shows new collections within a minute too.", still_needed: "" }
+
+/** A stand-in for everything around the change requests: the shop, the board, the mail, and the model's answers. */
+async function world({ land = LANDED, drafted = DRAFTED, board = "up" } = {}) {
+  const shop = await standInShop()
+  const w = { shop, tickets: [], mails: [], asked: [], board, n: { CAT: 0, SHOP: 0 }, at: new Date("2026-12-19T20:40:00Z") }
+  const triage = makeTriage({ base: "https://ati.example", mail: async (m) => { w.mails.push(m); return { sent: true } } })
+  w.triage = triage
+  const keys = new Map()
+  w.changes = makeChangeRequests({
+    base: "https://ati.example", now: () => w.at,
+    look: () => look({ api: shop.url, key: "pk_test" }),
+    // A list of answers is given in turn; the last one is repeated.
+    model: async (system, user) => { w.asked.push({ system, user }); const given = system === LAND ? land : drafted; const n = w.asked.filter((a) => a.system === system).length; const reply = Array.isArray(given) ? given[Math.min(n, given.length) - 1] : given; if (reply instanceof Error) throw reply; return JSON.stringify(reply) },
+    ticket: async (t) => {
+      if (w.board !== "up") return { created: false, why: "The ticket board did not answer." }
+      w.tickets.push(t)
+      const project = t.product === "catalogue" ? "CAT" : "SHOP"
+      const mark = `${project}#${t.theme}`
+      if (keys.has(mark)) return { created: true, key: keys.get(mark), times: 2 } // the board keeps one ticket per request and team: this one is a comment
+      keys.set(mark, `${project}-${++w.n[project]}`)
+      return { created: true, key: keys.get(mark), times: 1, linked: w.links === false ? [] : t.relates ?? [] }
+    },
+    open: (prepared) => triage.openPrepared(prepared),
+    carry: (steps) => carryOut(steps, { api: shop.url, token: "catalogue@harbour.test" }),
+  })
+  w.close = () => shop.close()
+  return w
 }
 
-test("the files a change request may touch: the shop's pages and its data script, no types", () => {
-  const dir = repo()
-  assert.deepEqual(shopFiles(dir), ["backend/apps/backend/src/scripts/seed-harbour.ts", "backend/apps/storefront/src/modules/layout/footer.tsx"])
+test("the agent gets the system as it is, not notes about it: what the page reads, how long it is kept, what the shop holds", async () => {
+  const shop = await standInShop()
+  try {
+    const seen = await look({ api: shop.url, key: "pk_test" })
+    const text = landText({ request: R1, as: AS, seen, grounding: ground(R1, seen) })
+    assert.ok(text.length < 19500, `the question to the model is ${text.length} characters`)
+    assert.match(text, /\/: app\/\[countryCode\]\/\(main\)\/page\.tsx; .*shows FeaturedProducts .*reads collections \(kept: no end date\)/)
+    assert.match(text, /collections: listCollections in lib\/data\/collections\.ts line \d+, kept: no end date, asks again only after updateLocale/)
+    assert.match(text, /\ncollections: 0\./)
+    assert.match(text, /products: 10\. Every one: collection none\. Grouped by subtitle: Dairy 3, Bakery 1, Produce 2, Pantry 4\./)
+    assert.match(text, /product-categories: 4\. Every one: .*products 0/)
+    assert.match(text, /"Dairy": in what the shop holds: subtitle of 3 items in products\./)
+    assert.match(text, /seed-harbour\.ts line \d+: \["Organic whole milk 1L"/)
+    assert.match(text, /"move":"collection"/)
+    // The second request is about words: the lookup finds them in the pages.
+    const words = landText({ request: R2, as: AS, seen, grounding: ground(R2, seen) })
+    assert.match(words, /"Medusa Store": in what the shop holds: nowhere\. In the code:/)
+    assert.match(words, /lib\/util\/site\.ts line \d+/)
+  } finally { await shop.close() }
 })
 
-test("a change request: the agent picks a file and drafts, then the ticket is written with both", async () => {
-  clean()
-  const dir = repo()
-  process.env.DEVELOPER_PICK_FIXTURE = fx("pick.json", { file: "modules/layout/footer.tsx", also_needed: "" })
-  process.env.DEVELOPER_FIXTURE = fx("draft.json", { edits: [{ find: "<a>Medusa GitHub</a>", replace: "<a>Harbour Fresh</a>" }], explanation: "The footer no longer links to Medusa." })
-  const sent = []
-  const out = await changeRequest({ reference: "ab12cd34", request: "Remove the Medusa links from the footer.", as: "Harbour Fresh marketing", product: "shop", product_label: "Shop front", now: new Date().toISOString(), repo: dir, ticket: async (t) => { sent.push(t); return { created: true, key: "SHOP-1" } } })
-  assert.deepEqual(out, { ticket: "SHOP-1", drafted: true })
-  assert.equal(sent.length, 1)
-  assert.equal(sent[0].product, "shop")
-  assert.match(sent[0].description, /Harbour Fresh marketing asked Shop front: Remove the Medusa links/)
-  assert.match(sent[0].description, /<a>Harbour Fresh<\/a>/)
-  const prs = forPullRequests(proposals())
-  assert.equal(prs.length, 1); assert.equal(prs[0].ticket, "SHOP-1"); assert.equal(prs[0].request, true)
-  assert.equal(prs[0].file, "backend/apps/storefront/src/modules/layout/footer.tsx")
-  delete process.env.DEVELOPER_PICK_FIXTURE; delete process.env.DEVELOPER_FIXTURE; clean()
+test("where it lands is held by code: only files the shop front has, and steps that hold against the shop", async () => {
+  const shop = await standInShop()
+  try {
+    const seen = await look({ api: shop.url, key: "pk_test" })
+    const landed = checkLanding({ ...LANDED, code: { ...LANDED.code, files: ["lib/data/collections.ts", COLLECTIONS, "lib/data/no-such-file.ts", "../../../etc/passwd", "backend/apps/backend/src/scripts/seed-harbour.ts", "modules/layout/templates/footer/index.tsx", "lib/data/products.ts", "lib/data/regions.ts", "lib/data/categories.ts"] } }, { request: R1, seen })
+    assert.deepEqual(landed.parts.map((p) => `${p.service}/${p.way}`), ["catalogue/data", "shop/code"])
+    assert.deepEqual(landed.parts[1].files, [COLLECTIONS, "backend/apps/storefront/src/modules/layout/templates/footer/index.tsx", "backend/apps/storefront/src/lib/data/products.ts", "backend/apps/storefront/src/lib/data/regions.ts"])
+    assert.equal(landed.parts[0].steps.length, 4)
+    // A product the shop does not sell: no steps, and the reason is kept for the ticket.
+    const wrong = checkLanding({ ...LANDED, data: { ...LANDED.data, steps: [{ move: "collection", title: "Dairy", products: ["Oat milk 1L"] }] } }, { request: R1, seen })
+    assert.equal(wrong.parts[0].steps, undefined); assert.match(wrong.parts[0].no_steps, /does not sell "Oat milk 1L"/)
+    // The team has to decide first.
+    const undecided = checkLanding({ ...LANDED, data: { needed: true, why: "x", steps: [], decide_first: "Which products belong in which aisle." } }, { request: R1, seen })
+    assert.equal(undecided.parts[0].no_steps, "Which products belong in which aisle.")
+    // The part to do first comes first.
+    assert.deepEqual(checkLanding({ ...LANDED, first: "code" }, { request: R1, seen }).parts.map((p) => p.way), ["code", "data"])
+    assert.equal(checkLanding({ ...LANDED, first: "whatever" }, { request: R1, seen }).first, "either")
+    const none = checkLanding({ data: { needed: false }, code: { needed: "yes" }, why_not: "The page already does this. See https://example.com/x or mail someone@example.com." }, { request: R1, seen })
+    assert.deepEqual(none.parts, []); assert.equal(none.why_not, "The page already does this. See [link removed] or mail [address removed].")
+    // A path of the code is no address.
+    assert.match(checkLanding({ ...LANDED, code: { ...LANDED.code, why: "It is read in `@lib/data/collections.ts`." } }, { request: R1, seen }).parts[1].why, /@lib\/data\/collections\.ts/)
+  } finally { await shop.close() }
 })
 
-test("no ticket from the board means no pull request, and the request is kept to try again", async () => {
-  clean()
-  const dir = repo()
-  process.env.DEVELOPER_PICK_FIXTURE = fx("pick2.json", { file: "", why_not: "Categories are shop data, not page code." })
-  const out = await changeRequest({ reference: "ef56", request: "Remove the clothing categories.", as: "Harbour Fresh marketing", product: "shop", product_label: "Shop front", now: new Date().toISOString(), repo: dir, ticket: async () => ({ created: false, why: "The ticket board did not answer." }) })
-  assert.equal(out.ticket, null); assert.equal(out.drafted, false)
-  const state = proposals()
-  assert.equal(state.requests.length, 1); assert.equal(state.requests[0].key, null)
-  assert.match(state.requests[0].ticket.description, /has no suggested change:\nCategories are shop data/)
-  assert.equal(forPullRequests(state).length, 0)
-  delete process.env.DEVELOPER_PICK_FIXTURE; clean()
+test("a draft is kept only when all of it applies to the code as it is", async () => {
+  const landing = { today: "t", parts: [{ way: "code", what: "w", files: [COLLECTIONS] }] }
+  const part = landing.parts[0]
+  const model = (reply) => async (system, user) => { assert.equal(system, DRAFT); assert.match(user, /FILE lib\/data\/collections\.ts\n"use server"/); return JSON.stringify(reply) }
+  const good = await draftCode({ request: R1, as: AS, landing, part, model: model(DRAFTED) })
+  assert.deepEqual(good.changes.map((c) => c.file), [COLLECTIONS])
+  assert.equal((await draftCode({ request: R1, as: AS, landing, part, model: model({ changes: [{ file: "lib/data/collections.ts", edits: [{ find: "not in the file", replace: "x" }] }] }) })).why_not, "The drafted change did not apply to the code as it is.")
+  assert.equal((await draftCode({ request: R1, as: AS, landing, part, model: model({ changes: [{ file: "lib/data/products.ts", edits: [{ find: "a", replace: "b" }] }] }) })).changes, undefined, "a file that was not given")
+  assert.equal((await draftCode({ request: R1, as: AS, landing, part, model: model({ changes: [], why_not: "It cannot be done safely here." }) })).why_not, "It cannot be done safely here.")
+  assert.match((await draftCode({ request: R1, as: AS, landing, part: { ...part, files: [] }, model: model(DRAFTED) })).why_not, /could not name a file/)
 })
 
-test("the ticket's theme is one the board accepts", () => {
-  const t = requestTicket({ reference: "AB12-cd34", request: "x", as: "a", product: "shop", product_label: "Shop front", why_not: "no" })
-  assert.match(t.theme, /^[a-z0-9][a-z0-9-]{0,29}$/)
-  assert.deepEqual(t.labels, ["change-request", "developer-agent"])
+test("a request that needs two teams: two tickets that name each other, the data first", async () => {
+  const w = await world()
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, role: "fresh-marketing", product: "shop" })
+    assert.equal(taken.queued, true); assert.match(taken.ref, /^H-[0-9A-F]{6}$/)
+    await taken.done
+    assert.equal(w.asked.length, 2, "the model is asked twice: where it lands, and the draft")
+    assert.deepEqual(w.tickets.map((t) => t.product), ["catalogue", "shop"])
+    const [cat, shop] = w.tickets
+    // The ticket for the team that owns the data.
+    assert.match(cat.description, /^Harbour Fresh marketing team asked: On the home page of our shop/)
+    assert.match(cat.description, new RegExp(`Reference: ${taken.ref}\\. The whole trail: https://ati\\.example/ati/ref/${taken.ref}`))
+    assert.match(cat.description, /Why this is with Catalogue and stock: The home page groups by collection and the shop holds none\./)
+    assert.match(cat.description, /- Make the collection "Dairy" and put 3 products in it: Organic whole milk 1L; Free-range eggs, 10 pack; Greek yoghurt 500g\./)
+    assert.match(cat.description, /A person on the team says yes or no/)
+    assert.match(cat.description, /set up in backend\/apps\/backend\/src\/scripts\/seed-harbour\.ts\. This change is made in the running shop, not in that file/)
+    assert.match(cat.description, /This request has a second part, for Shop front\. Its ticket follows: The shop front keeps the list of collections with no end date/)
+    assert.match(cat.description, /This part comes first\. The request is met when both are done\./)
+    assert.equal(cat.relates, undefined); assert.equal(cat.count, false); assert.match(cat.theme, /^req-h[0-9a-f]{6}$/)
+    // The ticket for the team that owns the pages.
+    assert.match(shop.description, /Why this is with Shop front: The shop front keeps the list of collections/)
+    assert.match(shop.description, /Suggested change, drafted by the developer agent:\nThe list of collections is asked for again after a minute\.\nFile: backend\/apps\/storefront\/src\/lib\/data\/collections\.ts\nReplace:/)
+    assert.match(shop.description, /next: \{ \.\.\.next, revalidate: 60 \},/)
+    assert.match(shop.description, /This request has a second part, for Catalogue and stock, on that board as CAT-1:/)
+    assert.match(shop.description, /The part of Catalogue and stock comes first\./)
+    assert.deepEqual(shop.relates, ["CAT-1"]); assert.equal(shop.theme, cat.theme)
+    assert.ok(shop.description.length <= 5800 && cat.description.length <= 5800)
+    // The draft pull request waits for its ticket, and names both.
+    const prs = w.changes.forPullRequests()
+    assert.equal(prs.length, 1)
+    assert.equal(prs[0].ticket, "SHOP-1"); assert.equal(prs[0].other_ticket, "CAT-1"); assert.equal(prs[0].other_team, "Catalogue and stock"); assert.equal(prs[0].request, true)
+    assert.equal(prs[0].finding_id, cat.theme); assert.deepEqual(prs[0].changes.map((c) => c.file), [COLLECTIONS])
+    // A person of Catalogue and stock gets the mail, with the same steps and three choices.
+    assert.equal(w.mails.length, 1)
+    assert.match(w.mails[0].subject, new RegExp(`^\\[${taken.ref}\\] A change waits for your yes: On the home page`))
+    assert.match(w.mails[0].text, /The prepared change:\n- Make the collection "Dairy" and put 3 products in it/)
+    assert.match(w.mails[0].text, /It is on your board as CAT-1\./)
+    assert.match(w.mails[0].text, /Make the change \(advised\):\nhttps:\/\/ati\.example\/ati\/triage\/[\w-]+\?do=do-it/)
+    assert.equal(w.shop.db.collections.length, 0, "nothing changed in the shop yet")
+    // The trail, for the one who asked.
+    const trail = w.changes.trail(taken.ref)
+    assert.deepEqual(trail.steps.map((s) => s.what), [
+      "The developer agent read the system as it is now",
+      "It worked out where the change has to happen: the data (Catalogue and stock) and the code (Shop front)",
+      "It prepared 4 steps for the data",
+      "It drafted the change for the code, in 1 file",
+      "On the board of Catalogue and stock as CAT-1",
+      "On the board of Shop front as SHOP-1",
+      "A person of Catalogue and stock got a mail with the prepared change",
+    ])
+    assert.equal(trail.steps[0].reason, "24 pages of the shop front and the code behind them, and what the shop holds: no collections, no locales, 4 product categories, 10 products, 1 region.")
+    assert.deepEqual(trail.parts, [{ team: "Catalogue and stock", way: "data", ticket: "CAT-1" }, { team: "Shop front", way: "code", ticket: "SHOP-1" }])
+    assert.equal(w.changes.trail("H-000000"), null)
+  } finally { await w.close() }
 })
 
-test("a Harbour team's request for the shop front becomes a change request; a typed role's does not", async () => {
-  assert.ok(NODES.find((n) => n.id === "shop" && n.board && !n.front_door))
-  process.env.VISITOR_AGENT_FIXTURE = fx("a.json", { say: "", request: "Show the products on the shop's home page." })
-  process.env.VISITOR_LINT_FIXTURE = fx("l.json", { about_promotions: 0.05, about_catalogue: 0.1, about_orders: 0.02, about_accounts: 0.02, about_shop: 0.95, new_capability: 0.3, for_someone_else: 0.02 })
-  const messages = [{ who: "you", text: "Show the products on the shop's home page." }]
+test("after a person's yes the system makes the change with the team's own rights, and both tickets hear it", async () => {
+  const w = await world()
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    const key = /triage\/([\w-]+)\?do=do-it/.exec(w.mails[0].text)[1]
+    const acts = { "do-it": (item, text) => w.changes.decided(item.ref, "do-it", text), "will-not": (item, text) => w.changes.decided(item.ref, "will-not", text), ask: (item, text) => w.changes.decided(item.ref, "ask", text) }
+    const before = w.tickets.length
+    const result = await w.triage.choose(key, "do-it", "Yes, make this change.", acts)
+    assert.equal(result.status, 200)
+    assert.match(result.message, /^The change was made\. Made the collection "Dairy" and put 3 products in it\./)
+    assert.deepEqual(w.shop.db.collections.map((c) => c.title), ["Dairy", "Bakery", "Produce", "Pantry"])
+    assert.ok(w.shop.db.calls.every((c) => !/^(POST|DELETE) \/admin\/products/.test(c)), "no product was changed")
+    assert.equal(w.triage.byRef(taken.ref).state, "changed")
+    const [onCat, onShop] = w.tickets.slice(before)
+    assert.equal(onCat.product, "catalogue"); assert.match(onCat.description, /^A person on the team said yes: "Yes, make this change\."\nThe system made the change, with the team's own rights:\n- Made the collection "Dairy"/)
+    assert.equal(onShop.product, "shop"); assert.match(onShop.description, /^The data part of this request is done \(CAT-1\):/)
+    assert.equal(w.changes.trail(taken.ref).parts[0].decided, "do-it")
+    // The choice is made once.
+    assert.equal((await w.triage.choose(key, "do-it", "Again.", acts)).status, 409)
+    assert.equal(w.shop.db.collections.length, 4)
+    // Two presses at the same moment: the second one waits for nothing and makes nothing.
+    const other = await world()
+    try {
+      const t2 = other.changes.take({ request: R1, as: AS, product: "shop" })
+      await t2.done
+      const both = await Promise.all([other.changes.decided(t2.ref, "do-it", "Yes."), other.changes.decided(t2.ref, "do-it", "Yes.")])
+      assert.deepEqual(both.map((b) => b.failed ?? "made").sort(), ["busy", "made"])
+      assert.equal(other.shop.db.collections.length, 4)
+      assert.equal(other.shop.db.calls.filter((c) => c === "POST /admin/collections").length, 4)
+    } finally { await other.close() }
+  } finally { await w.close() }
+})
+
+test("the shop changed while the request waited: nothing is made, and the choice stays open", async () => {
+  const w = await world({ land: { ...LANDED, data: { ...LANDED.data, steps: [{ move: "remove_category", name: "Shirts" }, ...LANDED.data.steps] } } })
+  try {
+    const taken = w.changes.take({ request: `${R1} Remove the category Shirts too.`, as: AS, product: "shop" })
+    await taken.done
+    const key = /triage\/([\w-]+)\?do=do-it/.exec(w.mails[0].text)[1]
+    const acts = { "do-it": (item, text) => w.changes.decided(item.ref, "do-it", text), "will-not": (item, text) => w.changes.decided(item.ref, "will-not", text) }
+    w.shop.db.products[0].category_ids.push("pcat_1") // someone put a product in Shirts in the meantime
+    const held = await w.triage.choose(key, "do-it", "Yes, make this change.", acts)
+    assert.equal(held.again, true)
+    assert.match(held.message, /^Nothing was changed\. The shop is no longer as it was when this was prepared: The category "Shirts" holds 1 product/)
+    assert.equal(w.shop.db.collections.length, 0); assert.equal(w.shop.db.categories.length, 4)
+    assert.equal(w.triage.byRef(taken.ref).state, "waiting")
+    // The person says no, with the reason. Both teams hear it.
+    const before = w.tickets.length
+    const no = await w.triage.choose(key, "will-not", "Shirts is in use again.", acts)
+    assert.equal(no.message, "Catalogue and stock will not make this change: Shirts is in use again.")
+    assert.equal(w.triage.byRef(taken.ref).state, "not changed")
+    assert.match(w.tickets[before].description, /^A person on the team said no: "Shirts is in use again\."\nNothing was changed in the shop\./)
+    assert.match(w.tickets[before + 1].description, /^Catalogue and stock will not make the data change of this request \(CAT-1\)/)
+  } finally { await w.close() }
+})
+
+test("a name that was not copied exactly gets one more try, told what did not hold", async () => {
+  const sloppy = { ...LANDED, data: { ...LANDED.data, steps: [{ move: "collection", title: "Dairy", products: ["Organic whole milk", "Free-range eggs 10 pack"] }] } }
+  const offDraft = { changes: [{ file: "lib/data/collections.ts", edits: [{ find: 'next,\n  cache: "force-cache",', replace: "x" }] }] }
+  const w = await world({ land: [sloppy, LANDED], drafted: [offDraft, DRAFTED] })
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.deepEqual(w.asked.map((a) => (a.system === LAND ? "land" : "draft")), ["land", "land", "draft", "draft"])
+    assert.match(w.asked[1].user, /^YOUR EARLIER STEPS FOR THE DATA DID NOT HOLD AGAINST THE SHOP\. The shop does not sell "Organic whole milk"\. The shop does not sell "Free-range eggs 10 pack"\. Write every product title/)
+    assert.match(w.asked[1].user, /\n\nREQUEST \(from Harbour Fresh marketing team\)\n/)
+    assert.match(w.asked[3].user, /^YOUR EARLIER DRAFT DID NOT APPLY TO THE FILES\. The change for lib\/data\/collections\.ts did not apply\./)
+    assert.equal(w.changes.find(taken.ref).parts[0].steps.length, 4); assert.equal(w.changes.find(taken.ref).parts[0].gave, undefined)
+    assert.equal(w.changes.forPullRequests().length, 1)
+    // A second answer that does not hold either is not asked for a third time: the ticket says what did not hold.
+    const stuck = await world({ land: sloppy, drafted: offDraft })
+    try {
+      const t2 = stuck.changes.take({ request: R1, as: AS, product: "shop" })
+      await t2.done
+      assert.equal(stuck.asked.length, 4)
+      assert.match(stuck.tickets[0].description, /The developer agent prepared no steps:\nThe shop does not sell "Organic whole milk"\./)
+      assert.match(stuck.tickets[1].description, /has no suggested change:\nThe drafted change did not apply to the code as it is\./)
+      assert.equal(stuck.mails.length, 0); assert.deepEqual(stuck.changes.forPullRequests(), [])
+    } finally { await stuck.close() }
+  } finally { await w.close() }
+})
+
+test("the agent can ask to read the code of a part before it says where the change lands", async () => {
+  const wants = { read_first: ["modules/home/components/featured-products/index.tsx", "backend/apps/storefront/src/modules/home/components/featured-products/product-rail/index.tsx", "modules/layout/templates/footer/index.tsx", "lib/no-such-file.ts", "../../../../etc/passwd"] }
+  const w = await world({ land: [wants, { ...LANDED, read_first: ["lib/data/products.ts"] }] })
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.deepEqual(w.asked.map((a) => (a.system === LAND ? "land" : "draft")), ["land", "land", "draft"], "it is given the files once; asking again is not answered")
+    const second = w.asked[1].user
+    assert.ok(second.length < 19500, `the second question is ${second.length} characters`)
+    assert.match(second, /THE FILES YOU ASKED TO READ, AS THEY ARE NOW\. Answer in full now, and leave "read_first" empty\.\nFILE modules\/home\/components\/featured-products\/index\.tsx\nimport \{ HttpTypes \}/)
+    assert.match(second, /FILE modules\/home\/components\/featured-products\/product-rail\/index\.tsx\n[\s\S]*collection_id: collection\.id/)
+    assert.match(second, /FILE modules\/layout\/templates\/footer\/index\.tsx: too long to show here \(\d+ characters\)\./, "a file that does not fit is named, not cut")
+    assert.doesNotMatch(second, /no-such-file|passwd/)
+    // The picture narrows to the pages that use those files; what the shop holds and how it reads stay.
+    assert.match(second, /Only the \d+ of 24 pages that use the files named below are listed\.\n\/: app\/\[countryCode\]\/\(main\)\/page\.tsx/)
+    assert.doesNotMatch(second, /\n\/terms: /); assert.match(second, /products: 10\. Every one: collection none\./); assert.match(second, /collections: listCollections in lib\/data\/collections\.ts/)
+    const trail = w.changes.trail(taken.ref)
+    assert.deepEqual(trail.steps.slice(0, 3).map((s) => s.what), ["The developer agent read the system as it is now", "It read the code behind the part the request is about", "It worked out where the change has to happen: the data (Catalogue and stock) and the code (Shop front)"])
+    assert.equal(trail.steps[1].reason, "modules/home/components/featured-products/index.tsx, modules/home/components/featured-products/product-rail/index.tsx, modules/layout/templates/footer/index.tsx")
+    assert.deepEqual(w.tickets.map((t) => t.product), ["catalogue", "shop"])
+  } finally { await w.close() }
+})
+
+test("an answer that cannot be read is asked for once more", async () => {
+  const shop = await standInShop()
+  try {
+    let n = 0
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-1` }), open: async () => ({ mail: { sent: true } }),
+      // The first answer to each question is cut off half-way; the second is whole. The steps use "name" where "title" was asked.
+      model: async (system) => { n++; const whole = JSON.stringify(system === LAND ? { ...LANDED, code: { ...LANDED.code, files: ["./src/lib/data/collections.ts"] }, data: { ...LANDED.data, steps: LANDED.data.steps.map(({ title, ...step }) => ({ ...step, name: title })) } } : DRAFTED); return n % 2 ? whole.slice(0, whole.length / 2) : whole } })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.equal(n, 4)
+    assert.deepEqual(changes.find(taken.ref).parts.map((p) => [p.way, p.key, p.steps?.length ?? p.proposal?.changes.length]), [["data", "CAT-1", 4], ["code", "SHOP-1", 1]])
+  } finally { await shop.close() }
+})
+
+test("the backlog comes first: without a ticket no mail goes out and no pull request is opened", async () => {
+  const w = await world({ board: "down" })
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.equal(w.tickets.length, 0); assert.equal(w.mails.length, 0); assert.deepEqual(w.changes.forPullRequests(), [])
+    assert.equal(w.changes.trail(taken.ref).steps.at(-1).what, "The board of Catalogue and stock did not take it yet")
+    assert.equal(w.changes.find(taken.ref).state, "landed")
+    // Later the board answers again. Nothing is worked out twice: the tickets are written, in order, and the mail follows.
+    w.board = "up"
+    // Two runs at once (the timer, and a start that was still busy) write each ticket once.
+    assert.deepEqual((await Promise.all([w.changes.retry(), w.changes.retry()])).sort(), [0, 1])
+    assert.equal(w.asked.length, 2)
+    assert.deepEqual(w.tickets.map((t) => t.product), ["catalogue", "shop"]); assert.deepEqual(w.tickets[1].relates, ["CAT-1"])
+    assert.equal(w.mails.length, 1); assert.equal(w.changes.forPullRequests().length, 1)
+    assert.equal(await w.changes.retry(), 0)
+  } finally { await w.close() }
+})
+
+test("a board that does not link the tickets itself: the first ticket gets a line that names the second", async () => {
+  const w = await world()
+  try {
+    w.links = false
+    await w.changes.take({ request: R1, as: AS, product: "shop" }).done
+    assert.equal(w.tickets.length, 3)
+    assert.equal(w.tickets[2].product, "catalogue")
+    assert.equal(w.tickets[2].description, "The second part of this request, for Shop front, is on that board as SHOP-1.")
+  } finally { await w.close() }
+})
+
+test("a request about data only: one ticket for Catalogue and stock, no pull request", async () => {
+  const steps = [...["Shirts", "Merch", "Sweatshirts", "Pants"].map((name) => ({ move: "remove_category", name })), ...Object.entries(AISLES).map(([name, products]) => ({ move: "category", name, products }))]
+  const w = await world({ land: { understood: "u", today: "The shop holds four categories without products.", data: { needed: true, why: "The categories are the shop's data.", steps }, code: { needed: false }, first: "data" } })
+  try {
+    const taken = w.changes.take({ request: R3, as: AS, product: "catalogue" })
+    await taken.done
+    assert.equal(w.asked.length, 1, "no draft is asked for")
+    assert.deepEqual(w.tickets.map((t) => t.product), ["catalogue"])
+    assert.doesNotMatch(w.tickets[0].description, /second part/)
+    assert.match(w.tickets[0].description, /- Remove the category "Shirts"\. It holds no products\./)
+    assert.deepEqual(w.changes.forPullRequests(), [])
+    const key = /triage\/([\w-]+)\?do=do-it/.exec(w.mails[0].text)[1]
+    await w.triage.choose(key, "do-it", "Yes, make this change.", { "do-it": (item, text) => w.changes.decided(item.ref, "do-it", text) })
+    assert.deepEqual(w.shop.db.categories.map((c) => c.name).sort(), ["Bakery", "Dairy", "Pantry", "Produce"])
+  } finally { await w.close() }
+})
+
+test("a request about the pages only: one ticket for Shop front, nobody is mailed", async () => {
+  const footer = "backend/apps/storefront/src/modules/layout/components/medusa-cta/index.tsx"
+  const w = await world({
+    land: { understood: "u", today: "The footer links to Medusa.", data: { needed: false }, code: { needed: true, why: "These are words on the pages.", what: "Take the Medusa links out.", files: ["modules/layout/components/medusa-cta/index.tsx"] }, first: "either" },
+    drafted: { changes: [{ file: "modules/layout/components/medusa-cta/index.tsx", edits: [{ find: "this text is not in the file", replace: "" }] }], why_not: "" },
+  })
+  try {
+    const taken = w.changes.take({ request: R2, as: AS, product: "shop" })
+    await taken.done
+    assert.deepEqual(w.tickets.map((t) => t.product), ["shop"]); assert.equal(w.mails.length, 0)
+    assert.match(w.asked[1].user, new RegExp(`FILE ${footer.replace("backend/apps/storefront/src/", "")}`))
+    assert.equal(w.asked.length, 3, "a draft that did not apply is asked for once more")
+    // The draft did not apply, so the ticket says so and there is no pull request.
+    assert.match(w.tickets[0].description, /The developer agent has no suggested change:\nThe drafted change did not apply to the code as it is\.\n\nThere is no pull request for this ticket\./)
+    assert.deepEqual(w.changes.forPullRequests(), [])
+    assert.equal(w.changes.trail(taken.ref).steps[2].what, "It drafted no change for the code")
+  } finally { await w.close() }
+})
+
+test("when the agent cannot work it out, the request is still on record, on the board it was asked of", async () => {
+  const w = await world({ land: new Error("the model did not answer") })
+  try {
+    const taken = w.changes.take({ request: R1, as: AS, product: "catalogue" })
+    await taken.done
+    assert.deepEqual(w.tickets.map((t) => t.product), ["catalogue"]); assert.equal(w.mails.length, 0)
+    assert.match(w.tickets[0].description, /has no change to suggest:\nThe developer agent could not work this out just now \(the model did not answer\)\./)
+    const nothing = await world({ land: { data: { needed: false }, code: { needed: false }, why_not: "The home page already groups by collection." } })
+    try {
+      await nothing.changes.take({ request: R1, as: AS, product: "orders" }).done
+      assert.deepEqual(nothing.tickets.map((t) => t.product), ["shop"], "a service without a board of its own: the shop front's")
+      assert.match(nothing.tickets[0].description, /The home page already groups by collection\./)
+    } finally { await nothing.close() }
+  } finally { await w.close() }
+})
+
+test("asked twice in a row is one request, and a day has a limit", async () => {
+  const w = await world()
+  try {
+    const one = w.changes.take({ request: R1, as: AS, product: "shop" })
+    const two = w.changes.take({ request: R1, as: AS, product: "shop" })
+    assert.equal(two.ref, one.ref); assert.equal(two.again, true)
+    await one.done
+    assert.equal(w.tickets.length, 2)
+    assert.equal(w.changes.take({ request: "  ", as: AS }).queued, false)
+    for (let i = 0; i < 11; i++) w.changes.take({ request: `Change number ${i}`, as: AS, product: "shop" })
+    const over = w.changes.take({ request: "One more change", as: AS, product: "shop" })
+    assert.deepEqual(over, { queued: false, why: "Today's limit for change requests is reached." })
+    assert.deepEqual(w.changes.summary().requests, 12)
+  } finally { await w.close() }
+})
+
+test("what is kept survives a restart, and a restart in the middle of the work is picked up again", async () => {
+  const file = join(tmpdir(), `change-requests-${process.pid}.json`)
+  writeFileSync(file, JSON.stringify({ requests: [{ ref: "H-AB12CD", at: "2026-12-19T20:00:00.000Z", as: AS, role: "fresh-marketing", request: R1, product: "shop", state: "reading", steps: [], parts: [] }] }))
+  const shop = await standInShop()
+  try {
+    const tickets = []
+    const changes = makeChangeRequests({ file, now: () => new Date("2026-12-19T20:10:00Z"), look: () => look({ api: shop.url, key: "pk" }), model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), ticket: async (t) => { tickets.push(t); return { created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-5` } }, open: async () => ({ mail: { sent: false, why: "no mail service is connected" } }) })
+    assert.equal(changes.trail("H-AB12CD").state, "reading")
+    assert.equal(await changes.retry(), 1)
+    assert.equal(changes.trail("H-AB12CD").state, "on the board")
+    assert.equal(changes.trail("H-AB12CD").steps.at(-1).reason, "No mail went out (no mail service is connected).")
+    const again = makeChangeRequests({ file, now: () => new Date("2026-12-19T20:20:00Z"), model: async () => { throw new Error("not asked again") }, ticket: async () => { throw new Error("not written again") } })
+    assert.equal(again.forPullRequests()[0].ticket, "SHOP-5")
+    assert.equal(await again.retry(), 0)
+  } finally { await shop.close() }
+})
+
+test("the ticket for one team's part reads as plain words, and its theme is one the board accepts", () => {
+  const landing = { today: "The page is empty.", first: "either" }
+  const none = partTicket({ ref: "H-7K3Q9A", request: "x", as: "a", landing: { why_not: "no" }, part: { service: "shop", way: "none", why: "Nothing has to change." } })
+  assert.match(none.theme, /^[a-z0-9][a-z0-9-]{0,29}$/); assert.equal(none.theme, "req-h7k3q9a")
+  assert.deepEqual(none.labels, ["change-request", "developer-agent"]); assert.equal(none.relates, undefined)
+  assert.match(none.description, /^a asked: x\nReference: H-7K3Q9A\n\nThe developer agent read the system and has no change to suggest:\nNothing has to change\./)
+  const noSteps = partTicket({ ref: "H-7K3Q9A", request: "x", as: "a", landing, part: { service: "catalogue", way: "data", why: "w", no_steps: "The shop does not sell \"Oat milk\"." }, other: { service: "shop", way: "code", why: "c", key: "SHOP-2" } })
+  assert.match(noSteps.description, /The developer agent prepared no steps:\nThe shop does not sell "Oat milk"\.\n\nNothing waits for a yes\./)
+  assert.match(noSteps.description, /The two parts can be done in either order\./)
+  assert.deepEqual(noSteps.relates, ["SHOP-2"])
+  const many = partTicket({ ref: "H-7K3Q9A", request: "x", as: "a", landing, part: { service: "shop", way: "code", why: "w", what: "wh", proposal: { explanation: "e", changes: [{ file: "a.tsx", edits: Array.from({ length: 4 }, (_, i) => ({ find: `f${i}`, replace: `r${i}` })) }, { file: "b.tsx", edits: [{ find: "f9", replace: "r9" }] }] } } })
+  assert.match(many.description, /File: a\.tsx\nReplace:\nf0\nWith:\nr0/); assert.match(many.description, /File: b\.tsx\n\(and 1 more edit: see the draft pull request\)/)
+  assert.match(many.description, /head%3Aagent-fix%2Freq-h7k3q9a/)
+})
+
+test("only a Harbour team's request for a change becomes a change request", async () => {
+  assert.deepEqual(NODES.filter((n) => n.board).map((n) => n.id), ["catalogue", "shop"])
+  assert.ok(LINT.asks_change)
+  const fx = (name, obj) => { const p = join(tmpdir(), `cr-${process.pid}-${name}`); writeFileSync(p, JSON.stringify(obj)); return p }
+  process.env.VISITOR_AGENT_FIXTURE = fx("a.json", { say: "", request: "Show the products on the shop's home page, grouped by aisle." })
+  const scores = { about_promotions: 0.05, about_catalogue: 0.1, about_orders: 0.02, about_accounts: 0.02, about_shop: 0.95, new_capability: 0.3, for_someone_else: 0.02 }
+  const messages = [{ who: "you", text: "Show the products on the shop's home page, grouped by aisle." }]
   const queued = [], kept = []
-  const deps = { reference: "r1", changeRequest: (r) => { queued.push(r); return { queued: true } }, unplaced: (e) => kept.push(e), frontDoor: async () => { throw new Error("not asked") } }
-  const out = await turn({ role: { id: "fresh-marketing", label: "Harbour Fresh marketing" }, messages, product: "shop" }, deps)
-  assert.equal(out.routed.change_request, true); assert.equal(queued.length, 1); assert.equal(queued[0].product, "shop"); assert.equal(kept.length, 0)
-  assert.match(out.say, /change request \(reference r1\)/)
-  const typed = await turn({ role: { id: "fresh-marketing", label: "store manager", typed: true, proposes: true }, messages, product: "shop" }, deps)
-  assert.equal(typed.routed.change_request, undefined); assert.equal(queued.length, 1); assert.equal(kept.length, 1)
-  delete process.env.VISITOR_AGENT_FIXTURE; delete process.env.VISITOR_LINT_FIXTURE
+  const deps = { reference: "r1", changeRequest: (r) => { queued.push(r); return { queued: true, ref: "H-7K3Q9A", trail: "https://ati.example/ati/ref/H-7K3Q9A" } }, unplaced: (e) => kept.push(e), frontDoor: async () => { throw new Error("not asked") } }
+  const team = { id: "fresh-marketing", label: AS }
+  try {
+    process.env.VISITOR_LINT_FIXTURE = fx("l.json", { ...scores, asks_change: 0.95 })
+    const out = await turn({ role: team, messages }, deps)
+    assert.deepEqual(out.routed, { to: "shop", label: "Shop front", front_door: false, change_request: true, ref: "H-7K3Q9A", trail: "https://ati.example/ati/ref/H-7K3Q9A" })
+    assert.deepEqual(queued, [{ request: "Show the products on the shop's home page, grouped by aisle.", as: AS, product: "shop" }]); assert.equal(kept.length, 0)
+    assert.match(out.say, /I gave it to the developer agent \(reference H-7K3Q9A\)\..*Nothing changes until that team says yes\. Follow it here: https:\/\/ati\.example\/ati\/ref\/H-7K3Q9A$/)
+    // The same for a request the typed questions place with Catalogue and stock.
+    process.env.VISITOR_LINT_FIXTURE = fx("l2.json", { ...scores, about_shop: 0.2, about_catalogue: 0.95, asks_change: 0.9 })
+    assert.equal((await turn({ role: team, messages }, deps)).routed.change_request, true); assert.equal(queued[1].product, "catalogue")
+    // The shop front and the catalogue both stand out: the visitor is not asked to choose, the developer agent works it out.
+    process.env.VISITOR_LINT_FIXTURE = fx("l2b.json", { ...scores, about_shop: 0.9, about_catalogue: 0.85, asks_change: 0.9 })
+    const both = await turn({ role: team, messages }, deps)
+    assert.equal(both.routed.change_request, true); assert.equal(both.choices, undefined); assert.equal(queued[2].product, "shop")
+    // With a service that has an agent in the tie, the visitor still chooses.
+    process.env.VISITOR_LINT_FIXTURE = fx("l2c.json", { ...scores, about_shop: 0.9, about_promotions: 0.85, asks_change: 0.9 })
+    assert.equal((await turn({ role: team, messages }, deps)).routed.hold, "unclear")
+    queued.pop(); kept.length = 0
+    // A question about the shop is no change request: it is noted, as before.
+    process.env.VISITOR_LINT_FIXTURE = fx("l3.json", { ...scores, asks_change: 0.2 })
+    const question = await turn({ role: team, messages }, deps)
+    assert.equal(question.routed.change_request, undefined); assert.equal(queued.length, 2); assert.equal(kept.length, 1)
+    // Not for a typed role, not for a requester that only proposes, not in a QA run, and not when today's limit is reached.
+    process.env.VISITOR_LINT_FIXTURE = fx("l4.json", { ...scores, asks_change: 0.95 })
+    assert.equal((await turn({ role: { ...team, label: "store manager", typed: true, proposes: true }, messages }, deps)).routed.change_request, undefined)
+    assert.equal((await turn({ role: { id: "purchasing", label: "Purchasing team", proposes: true }, messages }, deps)).routed.change_request, undefined)
+    assert.equal((await turn({ role: team, messages }, { ...deps, tickets: false })).routed.change_request, undefined)
+    assert.equal((await turn({ role: team, messages }, { ...deps, changeRequest: () => ({ queued: false }) })).routed.change_request, undefined)
+    assert.equal(queued.length, 2)
+  } finally { delete process.env.VISITOR_AGENT_FIXTURE; delete process.env.VISITOR_LINT_FIXTURE }
 })

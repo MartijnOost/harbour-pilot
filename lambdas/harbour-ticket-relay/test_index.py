@@ -29,6 +29,9 @@ def jira(req, timeout=None):
     if mode == "odd": return Reply(b"{}")
     if mode == "gone" and req.full_url.endswith("/comment"): raise urllib.error.HTTPError(req.full_url, 404, "Gone", {}, io.BytesIO(b"{}"))
     if req.get_method() == "PUT": r = Reply(b""); r.status = 204; return r
+    if req.full_url.endswith("/issueLink"):
+        if mode == "no-link": raise urllib.error.HTTPError(req.full_url, 404, "No link type", {}, io.BytesIO(b'{"errorMessages":["No issue link type with name Relates found."]}'))
+        return Reply(b"")
     if req.full_url.endswith("/comment"): return Reply(b'{"id":"1"}')
     project = json.loads(req.data.decode())["fields"]["project"]["key"]
     return Reply(json.dumps({"id": "10007", "key": project + "-7"}).encode())
@@ -112,4 +115,22 @@ m.E["JIRA_ISSUE_TYPES"] = "{{"; t("a broken table of types: every ticket is a Ta
 m.E["JIRA_ISSUE_TYPES"] = json.dumps({"TRA": "Epic"})
 n = len(sent); r = call({"summary": "Recommendation: x", "description": "y", "labels": ["playground"], "product": "none", "theme": "rec-one"})
 t("an Epic with a theme is opened once and counted after that", r[1].get("key") == "TRA-7" and json.loads(sent[-1].data.decode())["fields"]["issuetype"]["name"] == "Epic")
+
+# One request, two teams: the second ticket is linked to the first.
+m.E["JIRA_PROJECTS"] = json.dumps({"catalogue": "CAT", "shop": "SHOP"})
+part = {"summary": "Change request: group the products by aisle", "description": "Why this is with Shop front: the page keeps what it read.", "labels": ["change-request"], "product": "shop", "theme": "req-h7k3q9", "count": False}
+n = len(sent); r = call({**part, "relates": ["CAT-7"]})
+t("a ticket that names the other half is written and linked to it", r == (200, {"key": "SHOP-7", "times": 1, "linked": ["CAT-7"]}) and len(sent) == n + 2)
+t("the link is made on the board, between the two tickets", sent[-1].full_url.endswith("/rest/api/3/issueLink") and json.loads(sent[-1].data.decode()) == {"type": {"name": "Relates"}, "inwardIssue": {"key": "SHOP-7"}, "outwardIssue": {"key": "CAT-7"}})
+n = len(sent); r = call({**part, "relates": ["CAT-7"], "description": "The data part is done."})
+t("what follows on the same request is a comment, and links nothing again", r == (200, {"key": "SHOP-7", "times": 2}) and len(sent) == n + 1 and sent[-1].full_url.endswith("/issue/SHOP-7/comment"))
+mode = "no-link"; r = call({**part, "theme": "req-h000001", "relates": ["CAT-7"]}); mode = "ok"
+t("a link the board refuses does not cost the ticket", r == (200, {"key": "SHOP-7", "times": 1, "linked": []}))
+t("a ticket is not linked to itself, and a key is linked once", call({**part, "theme": "req-h000002", "relates": ["SHOP-7", "CAT-7", "CAT-7"]}) == (200, {"key": "SHOP-7", "times": 1, "linked": ["CAT-7"]}))
+t("without the other half's key the answer is as before", call({**part, "theme": "req-h000003"}) == (200, {"key": "SHOP-7", "times": 1}))
+for bad in ["CAT-7", ["cat-7"], ["CAT-7; DROP"], [7], ["https://example.com/CAT-7"]]:
+    n = len(sent); t("relates %r: bad request, nothing sent" % (bad,), call({**part, "theme": "req-h000004", "relates": bad}) == (400, {"error": "bad request"}) and len(sent) == n)
+m.E["JIRA_LINK_TYPE"] = "Blocks"; call({**part, "theme": "req-h000005", "relates": ["CAT-7"]})
+t("the kind of link is a setting", json.loads(sent[-1].data.decode())["type"] == {"name": "Blocks"})
+del m.E["JIRA_LINK_TYPE"]
 print(sum(ok), "of", len(ok))
