@@ -11,17 +11,14 @@
  * names the pull request. So each change is on record twice, and the team prioritises, reviews and
  * tests it like any other work. A person on the team merges. Nothing reaches the running API before that.
  *
- * It also takes change requests: a Harbour team asks for a change to a service that has no agent but
- * has a board (the shop front). Then it picks the one file the change belongs in, drafts the change,
- * and only then is the ticket written, with the request and the draft in it. The draft pull request
- * follows the same way.
+ * It also takes change requests from Harbour's own teams. Those are worked out from the system itself,
+ * and can land with more than one team: see change-request.mjs.
  *
  * It drafts at most one proposal per run, and again only when the code changed.
  */
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
-import { join, relative } from "node:path"
-import { readdirSync, statSync } from "node:fs"
+import { join } from "node:path"
 import { files, REPO } from "./code-explorer.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
@@ -92,115 +89,6 @@ export function findingTicket({ id, title, seen, proposal, why_not }) {
   return { summary: `Finding: ${title}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["finding", "developer-agent"], product: "promotions-pricing", theme: themeOf(id), count: false }
 }
 
-// What a change request may touch: the shop's own pages, and the script that sets up its data.
-const SHOP = "backend/apps/storefront/src"
-const SHOP_DATA = "backend/apps/backend/src/scripts/seed-harbour.ts"
-const REQUEST_DAYS = 14
-
-/** The files a change request for the shop front may change, relative to the repository. */
-export function shopFiles(repo = REPO) {
-  const out = []
-  const walk = (dir) => {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name)
-      if (statSync(path).isDirectory()) { if (!/^(types|styles)$/.test(name)) walk(path) }
-      else if (/\.(ts|tsx)$/.test(name) && !/\.(test|spec|d)\.tsx?$/.test(name)) out.push(relative(repo, path))
-    }
-  }
-  if (existsSync(join(repo, SHOP))) walk(join(repo, SHOP))
-  if (existsSync(join(repo, SHOP_DATA))) out.push(SHOP_DATA)
-  return out.sort()
-}
-
-const PICK = `You are a developer on the team that owns a shop front (Next.js pages on Medusa). Someone at Harbour asked for a change. You get the request and the list of files. Name the one file the change belongs in. If it needs more than one file, name the one that does the most and say what else is needed. If the shop front should not or cannot do this, name no file.
-
-Reply with only strict JSON: {"file": "a path exactly as listed, or empty", "also_needed": "other changes still needed, in one plain sentence, or empty", "why_not": "only when you name no file: why"}`
-
-const DRAFT = `You are a developer on the team that owns a shop front. Someone at Harbour asked for a change. You get the request and one file.
-
-Propose the smallest change to this file that does what was asked. Change this file only. Do not refactor, rename, reformat or fix anything else. Keep the style of the code around it. If it cannot be done safely in this file, say so and propose nothing.
-
-Reply with only strict JSON (double quotes, no comments, no markdown):
-{
- "edits": [{ "find": "text that occurs exactly once in the file, copied exactly, including spaces and line breaks", "replace": "what to put in its place" }],
- "explanation": "for the team, in plain language: what changes and why, at most 3 sentences",
- "also_affects": "what else behaves differently after this change, in one plain sentence, or empty",
- "why_not": "only when you propose nothing: why"
-}
-At most 4 edits.`
-
-async function ask(system, user, fixture) {
-  if (process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
-  if (!AGENT_URL) throw new Error("no model to draft with")
-  const response = await fetch(AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 19500), max_tokens: 6000 }),
-    signal: AbortSignal.timeout(80000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-  return json.text
-}
-const parsed = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"), String(text).lastIndexOf("}") + 1))
-
-/** The ticket for a change request: what was asked, by whom, and the draft or why there is none. */
-export function requestTicket({ reference, request, as, product, product_label, proposal, also_needed, why_not }) {
-  const cut = (text, n) => String(text ?? "").slice(0, n)
-  const lines = [`${as} asked ${product_label}: ${cut(request, 500)}`, `Reference: ${reference}`, ""]
-  if (proposal) {
-    lines.push("Suggested change, drafted by the developer agent:", cut(proposal.explanation, 600) || "(no explanation given)", `File: ${proposal.file}`)
-    for (const e of proposal.edits) lines.push("Replace:", cut(e.find, 500), "With:", cut(e.replace, 500))
-    if (proposal.also_affects) lines.push("", `Also affects: ${cut(proposal.also_affects, 300)}`)
-    if (also_needed) lines.push("", `Still needed besides this file: ${cut(also_needed, 300)}`)
-    lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(`req-${reference}`)}`)}`,
-      "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
-  } else {
-    lines.push("The developer agent has no suggested change:", cut(why_not, 600) || "It found no safe change.", "", "There is no pull request for this ticket.")
-  }
-  return { summary: `Change request: ${cut(request, 100)}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product, count: false, theme: `req-${String(reference).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}` }
-}
-
-/**
- * A change request: pick the file, draft the change, then write the ticket with both.
- * Returns { ticket, drafted } or { ticket: null, why }. When the board does not answer, the ticket is
- * tried again on the developer agent's next run.
- */
-export async function changeRequest({ reference, request, as, product, product_label, now, ticket = null, repo = REPO }) {
-  const id = `req-${reference}`
-  let proposal = null, also_needed = "", why_not = ""
-  try {
-    const list = shopFiles(repo)
-    const pick = parsed(await ask(PICK, { request, files: list.map((f) => f.replace(`${SHOP}/`, "")) }, "DEVELOPER_PICK_FIXTURE"))
-    const name = String(pick.file ?? "")
-    const file = name ? list.find((f) => f === name || f === `${SHOP}/${name}`) : null
-    also_needed = String(pick.also_needed ?? "").slice(0, 300)
-    if (!file) why_not = sentences(pick.why_not || "It found no file for this change.")
-    else {
-      const text = readFileSync(join(repo, file), "utf8")
-      if (text.length > 30000) why_not = "The file is too long to draft a change in safely."
-      else {
-        const d = parsed(await ask(DRAFT, { request, file, text }, "DEVELOPER_FIXTURE"))
-        const edits = (Array.isArray(d.edits) ? d.edits : []).slice(0, 4).map((e) => ({ find: String(e?.find ?? ""), replace: String(e?.replace ?? "").slice(0, 2000) }))
-        if (edits.length && apply(text, edits)) proposal = { finding_id: id, finding: `Change request: ${String(request).slice(0, 90)}`, seen: `${as} asked: ${String(request).slice(0, 500)}`, file, edits, explanation: String(d.explanation ?? "").slice(0, 600), also_affects: String(d.also_affects ?? "").slice(0, 300), drafted_at: now, request: true }
-        else why_not = sentences(d.why_not || "The drafted change did not apply to the code.")
-      }
-    }
-  } catch (error) { why_not = `The developer agent could not draft a change (${String(error.message ?? error).slice(0, 100)}).` }
-  const t = requestTicket({ reference, request, as, product, product_label, proposal, also_needed, why_not })
-  const made = await Promise.resolve((ticket ?? board)(t)).catch(() => ({ created: false }))
-  const state = proposals()
-  state.requests = (state.requests ?? []).filter((r) => r.id !== id)
-  state.requests.push({ id, at: now, ticket: t, key: made?.created ? made.key : null, proposal })
-  writeFileSync(OUT, JSON.stringify(state, null, 1))
-  return { ticket: made?.created ? made.key : null, drafted: !!proposal, ...(made?.created ? {} : { why: made?.why ?? "The ticket board did not answer." }) }
-}
-
-/** What the workflow turns into draft pull requests: drafts with a ticket, for findings and for change requests. */
-export function forPullRequests(state = proposals()) {
-  return [...(state.proposals ?? []), ...(state.requests ?? []).filter((r) => r.key && r.proposal).map((r) => ({ ...r.proposal, ticket: r.key }))]
-}
-
 const board = async (ticket) => (await import("./visitor-agent.mjs")).openTicket(ticket)
 
 export async function develop({ findings, rules, now, ticket = board }) {
@@ -209,7 +97,7 @@ export async function develop({ findings, rules, now, ticket = board }) {
   let state = proposals()
   // The code changed: earlier proposals were written against other code.
   // The tickets stay: a finding keeps its ticket when it gets a new draft.
-  if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {}, tickets: state.tickets ?? {}, requests: state.requests ?? [] }
+  if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {}, tickets: state.tickets ?? {} }
   state.tickets ??= {}
   // A finding that holds again needs no proposal any more.
   const open = findings.filter((f) => f.status === "fail" && f.owner === OWNER && ["rule", "meaning"].includes(f.kind))
@@ -239,12 +127,8 @@ export async function develop({ findings, rules, now, ticket = board }) {
     }
   }
   await file()
-  // Change requests whose ticket the board did not take yet are tried again; old ones are let go.
-  state.requests = (state.requests ?? []).filter((r) => !(Date.parse(now) - Date.parse(r.at) > REQUEST_DAYS * 86400e3))
-  for (const r of state.requests.filter((r) => !r.key).slice(0, MAX_TICKETS)) {
-    const made = await Promise.resolve(ticket(r.ticket)).catch(() => null)
-    if (made?.created && made.key) { r.key = made.key; stats.tickets++ }
-  }
+  // Change requests are the server's to keep (change-request.mjs). What an earlier version kept here is let go.
+  delete state.requests
   if (!next || state.proposals.length >= MAX_OPEN) { save(); return stats }
   if (!AGENT_URL && !process.env.DEVELOPER_FIXTURE) { save(); return { ...stats, error: "no model to draft with" } }
   try {

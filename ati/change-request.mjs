@@ -1,0 +1,467 @@
+/**
+ * A change request, landed where the change has to happen.
+ *
+ * Someone at Harbour asks for a change to the shop. The developer agent gets no notes about how the
+ * shop is set up. It reads the system as it is at that moment (system-picture.mjs) and works out from
+ * that where the change has to happen. That can be in the shop's data, in the shop front's code, or
+ * in both: then two teams each have a part.
+ *
+ *   data   The data belongs to Catalogue and stock. The agent prepares the change as a few steps of
+ *          kinds that code knows how to carry out. Code checks them against the shop as it is.
+ *          A person on that team says yes or no. After a yes, code makes the calls with that team's
+ *          own rights (catalogue-change.mjs).
+ *   code   The pages belong to the shop front's team. The agent drafts the change. It becomes a draft
+ *          pull request that names the ticket; the team reviews, tests and merges it.
+ *
+ * The backlog comes first, as for everything the developer agent does. Each team gets its own ticket
+ * with its own part, and the tickets name each other. No mail goes to a person and no pull request is
+ * opened before its ticket is on the board.
+ *
+ * The model reasons; code holds what must be exact. A file it names must be a file of the shop front.
+ * A draft must apply to the code as it is. A step must hold against what the shop holds.
+ *
+ * What is kept here (change-requests.json) belongs to the server alone: the request, where it landed,
+ * the tickets, and what a person decided.
+ */
+import { randomBytes } from "node:crypto"
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { join } from "node:path"
+import { REPO } from "./code-explorer.mjs"
+import { apply, sentences, branchOf } from "./developer.mjs"
+import { look as lookNow, inLines, wordsOf, inCode, inData, shopFrontFiles, SHOP } from "./system-picture.mjs"
+import { MOVES, checkPlan } from "./catalogue-change.mjs"
+
+const PULLS = "https://github.com/MartijnOost/harbour-pilot/pulls"
+export const SERVICES = { catalogue: "Catalogue and stock", shop: "Shop front" }
+const KEEP = 100
+const KEEP_DAYS = 30
+const PR_DAYS = 14 // a draft that got no pull request in this time is let go
+const PER_DAY = 12
+const MAX_FILES = 4
+const FILE_CHARS = 12000
+const DRAFT_CHARS = 15000
+const USER_CHARS = 19000 // what one question to the model may hold
+
+const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
+/** Words of a model that go to a board or a mail: no links, no addresses, cut at a sentence. */
+const plain = (text, n) => sentences(String(text ?? "").replace(/https?:\/\/\S+|\bwww\.\S+/gi, "[link removed]").replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[address removed]"), n)
+const short = (file) => file.replace(`${SHOP}/`, "")
+const parse = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"), String(text).lastIndexOf("}") + 1))
+const themeOf = (ref) => `req-${String(ref).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}`
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
+
+export const LAND = `You are the developer agent of Harbour Group, a food retailer. Someone at Harbour asked for a change to the online shop. You work out where the change has to happen. You do not make it.
+
+You get the request and a picture of the system. Code read that picture from the system itself a moment ago: the pages of the shop front, the parts each page shows, what each part reads from the backend and for how long the shop front keeps what it read, what the running shop holds right now, where that data is set up in the code, and where the words of the request occur in the code and in the data. The picture is exact. Reason from it. Assume nothing about this system that the picture does not show.
+
+A change can have two parts, and it often needs both:
+- "data": what the shop holds has to change. The data belongs to the team of Catalogue and stock. You prepare the change as steps. A person on that team says yes or no, and after a yes code carries the steps out. Use only the kinds of step you are given. Never change data by changing code.
+- "code": the code of the shop front has to change. It belongs to the shop front's team. You name the files; the change itself is drafted after this, as a draft pull request for that team.
+
+Work it out in this order:
+1. Which page or part is the request about, and what does it read to show what it shows?
+2. Does the running shop hold what that page or part needs? If not, the data has a part.
+3. Would the shop front show changed data by itself? Look at "kept". Where the shop front keeps a list with no end date and what makes it ask again has nothing to do with this change, changed data stays unseen until the code changes. Then the code has a part too, and you say so plainly in its "why".
+4. Does the request ask for something the pages do not do, or for other words on them? Then the code has a part.
+Where the pages already do what is asked once the data is there, change the data and leave the page's layout alone.
+
+The picture says what each page and part reads, not what it does with it. When your answer depends on what a part does with what it reads, name the files you have to read in "read_first", at most 4. You then get those files and are asked again. Do this only when it would change your answer.
+
+Use only names that stand in the request or in the picture. Write product titles exactly as the picture does. When the request does not say which products belong where and the shop's data shows a grouping, use that grouping. When nothing shows it, prepare no steps and say what the team has to decide first.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{
+ "understood": "what is asked, in one plain sentence",
+ "today": "what the system does today that matters for this request, in at most three plain sentences, each resting on the picture",
+ "data": {"needed": true or false, "why": "one or two plain sentences for the team of Catalogue and stock", "steps": [], "decide_first": "what that team has to decide before steps can be prepared, or empty"},
+ "code": {"needed": true or false, "why": "one or two plain sentences for the shop front's team", "what": "what has to change in the code, in plain words, at most three sentences", "files": ["at most 4 files to change, each written exactly as in the picture or in the looked-up words"]},
+ "first": "data" or "code" or "either",
+ "read_first": ["files you have to read before you can answer, each written exactly as in the picture; empty when the picture is enough"],
+ "why_not": "only when nothing can or should change: why"
+}
+"steps" holds the steps for the data, each of one of the kinds given; it stays empty when the data has no part.`
+
+export const DRAFT = `You are the developer agent of Harbour Group, a food retailer. Someone at Harbour asked for a change to the online shop. It was worked out from the system itself that the code of the shop front has a part in it, and what that part is. You draft that part as the smallest change that does it.
+
+You get the request, what the system does today, what has to change in the code, and the files to change as they are now.
+
+Change only these files, and only what is needed. Do not refactor, rename, reformat or fix anything else. Keep the style of the code around it. Change no data here: the team that owns the data changes it. If it cannot be done safely in these files, say so and propose nothing.
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{
+ "changes": [{"file": "a file exactly as given", "edits": [{"find": "text that occurs exactly once in that file, copied exactly, including spaces and line breaks", "replace": "what to put in its place"}]}],
+ "explanation": "for the team, in plain language: what changes and why, at most 3 sentences",
+ "also_affects": "what else behaves differently after this change, in one plain sentence, or empty",
+ "still_needed": "what is still needed besides these files, in one plain sentence, or empty",
+ "why_not": "only when you propose nothing: why"
+}
+At most 4 edits per file.`
+
+// ---- What the agent is given ---------------------------------------------------------------------
+
+/** The words of the request, looked up in the code and in what the shop holds. */
+export function ground(request, seen, repo = REPO) {
+  const words = wordsOf(request)
+  return { words, in_code: inCode(words, repo), in_data: inData(words, seen.data) }
+}
+
+function groundLines(g, budget = 4500) {
+  if (!g.words.length) return ""
+  const found = g.words.map((word) => ({
+    word,
+    data: g.in_data.filter((h) => h.word === word).map((h) => `${h.field === "name" ? "the name" : h.field} of ${plural(h.items, "item")} in ${h.thing}`),
+    code: g.in_code.filter((h) => h.word === word).map((h) => `   ${short(h.file)} line ${h.line}: ${clip(h.text, 100)}`),
+  }))
+  const text = () => ["THE WORDS OF THE REQUEST, LOOKED UP IN WHAT THE SHOP HOLDS AND IN THE CODE", ...found.flatMap((f) => [`"${f.word}": in what the shop holds: ${f.data.length ? f.data.join(", ") : "nowhere"}. In the code: ${f.code.length ? "" : "nowhere."}`, ...f.code])].join("\n")
+  // When it does not fit, the word with the most places gives one up, until it fits.
+  while (text().length > budget && found.some((f) => f.code.length > 1)) found.reduce((a, b) => (b.code.length > a.code.length ? b : a)).code.pop()
+  return text()
+}
+
+/** The files of the shop front a list names: written as in the picture or in full, and never one it does not have. */
+export function filesNamed(list, repo = REPO) {
+  const files = shopFrontFiles(repo)
+  const fileOf = (name) => { const n = String(name ?? "").trim(); return files.find((f) => f === n || f === `${SHOP}/${n}`) ?? null }
+  return [...new Set((Array.isArray(list) ? list : []).slice(0, 12).map(fileOf).filter(Boolean))]
+}
+
+/**
+ * Everything the agent gets to work out where a change lands, as one text.
+ *   read   files it asked to read first: they are added as they are now, and the picture narrows to the pages that use them
+ */
+export function landText({ request, as, seen, grounding, read = [], repo = REPO }) {
+  const head = [`REQUEST (from ${as})`, request, "", "THE KINDS OF STEP FOR THE SHOP'S DATA", ...MOVES.map((m) => JSON.stringify(m))].join("\n")
+  const words = groundLines(grounding, read.length ? 2500 : 4500)
+  let files = ""
+  if (read.length) {
+    let left = 8500
+    const lines = ['THE FILES YOU ASKED TO READ, AS THEY ARE NOW. Answer in full now, and leave "read_first" empty.']
+    for (const f of read) {
+      const text = readFileSync(join(repo, f), "utf8")
+      if (text.length > left) { lines.push(`FILE ${short(f)}: too long to show here (${text.length} characters).`); continue }
+      lines.push(`FILE ${short(f)}`, text, `END OF FILE ${short(f)}`)
+      left -= text.length
+    }
+    files = lines.join("\n")
+  }
+  const picture = inLines(seen, { budget: USER_CHARS - head.length - words.length - files.length - 10, about: read.map(short) })
+  return [head, picture, words, files].filter(Boolean).join("\n\n")
+}
+
+// ---- What code holds -----------------------------------------------------------------------------
+
+/**
+ * The agent's reading of where the change lands, held to what must be exact. The part to do first comes first.
+ * Returns { understood, today, first, parts: [{ service, way, why, ... }], why_not? }.
+ */
+export function checkLanding(reply, { request, seen, repo = REPO }) {
+  const out = { understood: plain(reply?.understood, 240), today: plain(reply?.today, 500), first: ["data", "code"].includes(reply?.first) ? reply.first : "either", parts: [] }
+  const needed = (part) => part?.needed === true || part?.needed === "true"
+  if (needed(reply?.data)) {
+    const plan = checkPlan({ steps: reply.data.steps, why_not: reply.data.decide_first }, { request, data: seen.data })
+    // `gave`: steps were given and did not hold. That is worth one more try; a team that has to decide first is not.
+    out.parts.push({ service: "catalogue", way: "data", why: plain(reply.data.why, 400), ...(plan.ok ? { steps: plan.steps, lines: plan.lines } : { no_steps: plan.problems.map((p) => plain(p, 300)).join(" "), ...(Array.isArray(reply.data.steps) && reply.data.steps.length ? { gave: true } : {}) }) })
+  }
+  if (needed(reply?.code)) {
+    out.parts.push({ service: "shop", way: "code", why: plain(reply.code.why, 400), what: plain(reply.code.what, 500), files: filesNamed(reply.code.files, repo).slice(0, MAX_FILES) })
+  }
+  if (out.first === "code") out.parts.reverse()
+  if (!out.parts.length) out.why_not = plain(reply?.why_not, 500) || "It found nothing that has to change."
+  return out
+}
+
+/** The draft for the code's part: edits that apply to the files as they are, or why there is none. */
+export async function draftCode({ request, as, landing, part, model, repo = REPO }) {
+  if (!part.files?.length) return { why_not: "It could not name a file of the shop front for this change." }
+  const texts = part.files.map((file) => ({ file, text: readFileSync(join(repo, file), "utf8") }))
+  if (texts.some((t) => t.text.length > FILE_CHARS) || texts.reduce((n, t) => n + t.text.length, 0) > DRAFT_CHARS) return { why_not: "The files are too long to draft a change in safely." }
+  const data = landing.parts.find((p) => p.way === "data")
+  const user = [
+    `REQUEST (from ${as})`, request, "",
+    "WHAT THE SYSTEM DOES TODAY", landing.today || "(not said)", "",
+    "WHAT HAS TO CHANGE IN THE CODE", part.what || part.why, "",
+    ...(data ? ["WHAT CHANGES IN THE DATA, BY THE TEAM THAT OWNS IT", ...(data.lines ?? [data.why]), ""] : []),
+    ...texts.flatMap((t) => [`FILE ${short(t.file)}`, t.text, `END OF FILE ${short(t.file)}`, ""]),
+  ].join("\n")
+  const read = (d) => {
+    const changes = []
+    for (const c of (Array.isArray(d.changes) ? d.changes : []).slice(0, MAX_FILES)) {
+      const t = texts.find((x) => x.file === c?.file || short(x.file) === c?.file)
+      const edits = (Array.isArray(c?.edits) ? c.edits : []).slice(0, 4).map((e) => ({ find: String(e?.find ?? ""), replace: String(e?.replace ?? "").slice(0, 3000) }))
+      // Only a change that really applies to the code as it is now is kept, and all of it or none.
+      if (!t || !edits.length || changes.some((x) => x.file === t.file) || !apply(t.text, edits)) return { why_not: plain(d.why_not, 600) || "The drafted change did not apply to the code as it is.", missed: `The change for ${c?.file ?? "a file"} did not apply.` }
+      changes.push({ file: t.file, edits })
+    }
+    if (!changes.length) return { why_not: plain(d.why_not, 600) || "It proposed no change." }
+    return { changes, explanation: plain(d.explanation, 600), also_affects: plain(d.also_affects, 300), still_needed: plain(d.still_needed, 300) }
+  }
+  const ask = async (text) => read(parse(await model(DRAFT, text.slice(0, USER_CHARS + 500), { fixture: "CHANGE_DRAFT_FIXTURE", max_tokens: 6000 })))
+  const first = await ask(user)
+  if (!first.missed) return first
+  // A draft that did not apply is most often a "find" that was not copied exactly. One more try, told so.
+  const again = await ask(`YOUR EARLIER DRAFT DID NOT APPLY TO THE FILES. ${first.missed} Every "find" must be text that occurs exactly once in its file, copied exactly, with the same spaces and line breaks. Every "file" must be one of the files given. Draft it again.\n\n${user}`).catch(() => first)
+  const { missed, ...out } = again
+  return out
+}
+
+// ---- The tickets ---------------------------------------------------------------------------------
+
+/**
+ * The ticket for one team's part: what was asked, why it is with this team, and the prepared steps or the draft.
+ *   other   the other team's part of the same request, when there is one
+ *   set_up  where the data is set up in the code, for the team that owns the data
+ */
+export function partTicket({ ref, request, as, landing, part, other = null, base = "", set_up = "" }) {
+  const label = SERVICES[part.service] ?? part.service
+  const cut = (text, n) => String(text ?? "").slice(0, n)
+  const lines = [`${as} asked: ${cut(request, 500)}`, `Reference: ${ref}${base ? `. The whole trail: ${base}/ati/ref/${ref}` : ""}`, ""]
+  if (part.way === "none") lines.push("The developer agent read the system and has no change to suggest:", cut(part.why, 600) || "It found nothing that has to change.", "", "Nothing was prepared and there is no pull request for this ticket.")
+  else {
+    lines.push(`Why this is with ${label}: ${part.why || "(not said)"}`)
+    if (landing?.today) lines.push(`What the system does today: ${landing.today}`)
+    lines.push("")
+  }
+  if (part.way === "data") {
+    if (part.lines?.length) {
+      lines.push("The prepared change, checked against the shop as it is now:", ...part.lines.map((l) => `- ${l}`), "",
+        "A person on the team says yes or no: they get a mail with these steps. After a yes the system makes exactly this change, with the team's own rights. Nothing changes before that.")
+      if (set_up) lines.push(set_up)
+    } else lines.push("The developer agent prepared no steps:", cut(part.no_steps, 600) || "It could not prepare them.", "", "Nothing waits for a yes. The team makes the change by hand, or says what it decides.")
+  }
+  if (part.way === "code") {
+    if (part.what) lines.push(`What has to change: ${part.what}`, "")
+    const p = part.proposal
+    if (p) {
+      lines.push("Suggested change, drafted by the developer agent:", p.explanation || "(no explanation given)")
+      let shown = 0
+      for (const c of p.changes) {
+        lines.push(`File: ${c.file}`)
+        for (const e of c.edits) { if (shown++ < 4) lines.push("Replace:", cut(e.find, 400), "With:", cut(e.replace, 400)) }
+      }
+      if (shown > 4) lines.push(`(and ${plural(shown - 4, "more edit")}: see the draft pull request)`)
+      if (p.also_affects) lines.push("", `Also affects: ${p.also_affects}`)
+      if (p.still_needed) lines.push("", `Still needed besides this: ${p.still_needed}`)
+      lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(themeOf(ref))}`)}`,
+        "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
+    } else lines.push("The developer agent has no suggested change:", cut(part.no_draft, 600) || "It found no safe change.", "", "There is no pull request for this ticket.")
+  }
+  if (other) {
+    const theirs = SERVICES[other.service] ?? other.service
+    lines.push("", `This request has a second part, for ${theirs}${other.key ? `, on that board as ${other.key}` : ". Its ticket follows"}: ${other.why || (other.way === "data" ? "the shop's data has to change." : "the shop front's code has to change.")}`)
+    const order = landing?.first === "either" || !landing?.first ? "The two parts can be done in either order. The request is met when both are done." : `${landing.first === part.way ? "This part" : `The part of ${theirs}`} comes first. The request is met when both are done.`
+    lines.push(order)
+  }
+  return {
+    summary: `Change request: ${cut(request, 100)}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"],
+    product: part.service, count: false, theme: themeOf(ref), ...(other?.key ? { relates: [other.key] } : {}),
+  }
+}
+
+// ---- The requests --------------------------------------------------------------------------------
+
+export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+  let requests = []
+  try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
+  const save = () => {
+    requests = requests.filter((r) => now() - Date.parse(r.at) < KEEP_DAYS * 86400e3).slice(-KEEP)
+    if (file) try { writeFileSync(file, JSON.stringify({ requests }, null, 1)) } catch { /* the next step saves again */ }
+  }
+  const at = () => now().toISOString()
+  // What is being worked on right now, so that a second run (the timer, a second press) never does the same thing twice.
+  const busy = new Set()
+  const once = async (ref, fn, otherwise = null) => {
+    if (busy.has(ref)) return otherwise
+    busy.add(ref)
+    try { return await fn() } finally { busy.delete(ref) }
+  }
+  const step = (r, what, reason = "") => { r.steps.push({ at: at(), what, ...(reason ? { reason: sentences(reason, 700) } : {}) }); save() }
+  const labelOf = (p) => SERVICES[p.service] ?? p.service
+  const payload = (r, p) => partTicket({ ref: r.ref, request: r.request, as: r.as, landing: r.landing, part: p, other: r.parts.find((x) => x !== p && x.way !== "none") ?? null, base, set_up: p.way === "data" ? r.set_up ?? "" : "" })
+  /** A line on a ticket that is already on the board. The board keeps one ticket per request and team; what follows becomes a comment. */
+  const comment = async (r, p, lines) => {
+    if (!p?.key) return
+    const sent = await Promise.resolve(ticket({ summary: `Change request: ${r.request}`.slice(0, 120), description: lines.filter(Boolean).join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product: p.service, count: false, theme: themeOf(r.ref) })).catch(() => null)
+    if (!sent?.created) log(`Change request ${r.ref}: a comment for ${p.key} did not reach the board.`)
+  }
+
+  /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
+  async function work(r) {
+    r.attempts = (r.attempts ?? 0) + 1
+    r.steps = []; r.parts = []
+    save()
+    try {
+      const seen = await look()
+      const one = (thing) => thing.replace(/-/g, " ").replace(/ies$/, "y").replace(/s$/, "")
+      const held = Object.entries(seen.data ?? {}).filter(([, d]) => d.readable !== false).map(([thing, d]) => (d.count === 1 ? `1 ${one(thing)}` : `${d.count === 0 ? "no" : d.count} ${thing.replace(/-/g, " ")}`))
+      step(r, "The developer agent read the system as it is now", `${plural(seen.shop.pages.length, "page")} of the shop front and the code behind them, and what the shop holds: ${held.join(", ") || "nothing it could read"}.`)
+      const grounding = ground(r.request, seen, repo)
+      const answer = async (user) => parse(await model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
+      let text = landText({ request: r.request, as: r.as, seen, grounding, repo })
+      let reply = await answer(text)
+      // The picture says what a part reads, not what it does with it. The agent can ask to read the code first, once.
+      const read = filesNamed(reply?.read_first, repo).slice(0, 4)
+      if (read.length) {
+        step(r, "It read the code behind the part the request is about", read.map(short).join(", "))
+        text = landText({ request: r.request, as: r.as, seen, grounding, read, repo })
+        reply = await answer(text)
+      }
+      let landing = checkLanding(reply, { request: r.request, seen, repo })
+      const missed = landing.parts.find((p) => p.gave)
+      if (missed) {
+        // Steps that did not hold against the shop are most often a name that was not copied exactly. One more try, told so.
+        const again = await answer(`YOUR EARLIER STEPS FOR THE DATA DID NOT HOLD AGAINST THE SHOP. ${missed.no_steps} Write every product title and every name exactly as the picture below gives it. Answer again, in full.\n\n${text}`).then((second) => checkLanding(second, { request: r.request, seen, repo })).catch(() => null)
+        if (again?.parts.some((p) => p.way === "data" && p.steps)) landing = again
+      }
+      for (const p of landing.parts) delete p.gave
+      r.landing = { understood: landing.understood, today: landing.today, first: landing.parts.length > 1 ? landing.first : null, ...(landing.why_not ? { why_not: landing.why_not } : {}) }
+      r.parts = landing.parts
+      step(r, landing.parts.length ? `It worked out where the change has to happen: ${landing.parts.map((p) => `${p.way === "data" ? "the data" : "the code"} (${labelOf(p)})`).join(" and ")}` : "It found nothing that has to change", landing.parts.length ? [landing.today, ...landing.parts.map((p) => `${labelOf(p)}: ${p.why}`)].filter(Boolean).join(" ") : landing.why_not)
+      const data = r.parts.find((p) => p.way === "data")
+      if (data?.steps && seen.set_up_in?.products?.[0]) r.set_up = `The shop's products are set up in ${seen.set_up_in.products[0].file}. This change is made in the running shop, not in that file: a copy of the shop that is set up from it starts without this change.`
+      if (data) step(r, data.steps ? `It prepared ${plural(data.steps.length, "step")} for the data` : "It prepared no steps for the data", data.steps ? data.lines.join(" ") : data.no_steps)
+      const code = r.parts.find((p) => p.way === "code")
+      if (code) {
+        const d = await draftCode({ request: r.request, as: r.as, landing, part: code, model, repo }).catch((error) => ({ why_not: `It could not draft a change just now (${clip(error.message ?? error, 100)}).` }))
+        if (d.changes) code.proposal = { ...d, drafted_at: at() }
+        else code.no_draft = d.why_not
+        step(r, d.changes ? `It drafted the change for the code, in ${plural(d.changes.length, "file")}` : "It drafted no change for the code", d.changes ? `${d.changes.map((c) => short(c.file)).join(", ")}. ${d.explanation}` : d.why_not)
+      }
+    } catch (error) {
+      r.landing = { why_not: `The developer agent could not work this out just now (${clip(error.message ?? error, 100)}).` }
+      r.parts = []
+      step(r, "The developer agent could not work it out", r.landing.why_not)
+    }
+    // Nothing to change, or nothing worked out: still on record, on the board of the service it was asked of.
+    if (!r.parts.length) r.parts = [{ service: SERVICES[r.product] ? r.product : "shop", way: "none", why: r.landing.why_not }]
+    r.state = "landed"
+    save()
+  }
+
+  /** The backlog first: each part's ticket, in order. Then the mail for a prepared change. Safe to run again. */
+  async function put(r) {
+    for (const p of r.parts) {
+      if (p.key) continue
+      const made = await Promise.resolve(ticket(payload(r, p))).catch(() => ({ created: false, why: "The ticket board did not answer." }))
+      if (!made?.created || !made.key) {
+        if (!p.tried) step(r, `The board of ${labelOf(p)} did not take it yet`, `${made?.why ?? "The ticket board did not answer."} It is tried again.`)
+        p.tried = (p.tried ?? 0) + 1
+        save()
+        return false // in order: the next part's ticket names this one
+      }
+      p.key = made.key; p.linked = Array.isArray(made.linked) ? made.linked : []
+      step(r, `On the board of ${labelOf(p)} as ${p.key}`, p.way === "data" ? (p.steps ? `With ${plural(p.steps.length, "prepared step")}.` : "Without prepared steps.") : p.way === "code" ? (p.proposal ? "With a suggested change. A draft pull request follows within the hour and names this ticket." : "Without a suggested change.") : "")
+    }
+    const [one, two] = r.parts
+    // The first ticket was written before the second existed. Where the board did not link them itself, a line on the first names the second.
+    if (two?.key && !two.linked?.includes(one.key) && !one.named) { one.named = true; save(); await comment(r, one, [`The second part of this request, for ${labelOf(two)}, is on that board as ${two.key}.`]) }
+    const data = r.parts.find((p) => p.way === "data" && p.steps)
+    if (data && !data.mailed && open) {
+      data.mailed = true; save()
+      const item = await Promise.resolve(open({
+        id: r.ref, ref: r.ref, asked_by: r.as, service: SERVICES.catalogue, request: r.request, doubt: data.why || "The shop's data has to change, and the data is your team's.",
+        change: { lines: data.lines, ticket: data.key }, texts: { "do-it": "Yes, make this change.", "will-not": "We will not make this change." },
+      })).catch(() => null)
+      const sent = item?.mail?.sent
+      step(r, sent ? "A person of Catalogue and stock got a mail with the prepared change" : "The prepared change waits for a person of Catalogue and stock", sent ? "Nothing changes in the shop until that person says yes." : `No mail went out (${item?.mail?.why ?? "the mail could not be made"}).`)
+    }
+    r.state = "on the board"
+    save()
+    return true
+  }
+
+  return {
+    /**
+     * Takes a request in. The work follows; the one who asked does not wait for it.
+     * Returns { queued, ref, done } or { queued: false, why }. `done` settles when the tickets are written.
+     */
+    take({ request, as, role = null, product = "shop" }) {
+      const text = clip(request, 500)
+      if (!text) return { queued: false, why: "There was nothing to ask." }
+      // Asked twice in a row: the same request, not a second one.
+      const same = requests.find((r) => r.request === text && r.as === clip(as, 80) && now() - Date.parse(r.at) < 10 * 60e3)
+      if (same) return { queued: true, ref: same.ref, again: true, done: Promise.resolve() }
+      const today = at().slice(0, 10)
+      if (requests.filter((r) => r.at.slice(0, 10) === today).length >= PER_DAY) return { queued: false, why: "Today's limit for change requests is reached." }
+      const r = { ref: `H-${randomBytes(4).toString("hex").toUpperCase().slice(0, 6)}`, at: at(), as: clip(as, 80), role, request: text, product, state: "reading", steps: [], parts: [] }
+      requests.push(r); save()
+      const done = once(r.ref, () => work(r).then(() => put(r))).then(() => log(`Change request ${r.ref}: ${r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
+      return { queued: true, ref: r.ref, done }
+    },
+    /** What did not get through the first time: work a restart cut off, and tickets the board did not take. */
+    async retry() {
+      let n = 0
+      for (const r of requests) {
+        if (n >= 3 || now() - Date.parse(r.at) > 2 * 86400e3) continue
+        if (busy.has(r.ref)) continue
+        if (r.state === "reading" && now() - Date.parse(r.at) > 5 * 60e3 && (r.attempts ?? 0) < 2) { n++; await once(r.ref, () => work(r).then(() => put(r))).catch(() => {}) }
+        else if (r.state === "landed") { n++; await once(r.ref, () => put(r)).catch(() => {}) }
+      }
+      return n
+    },
+    /**
+     * A person of Catalogue and stock chose. Returns what happened in one sentence; with `failed` nothing is
+     * settled and the choice stays open.
+     */
+    async decided(ref, action, text) {
+      const r = requests.find((x) => x.ref === ref)
+      const p = r?.parts.find((x) => x.way === "data" && x.steps)
+      const said = clip(text, 400)
+      if (!p) return action === "do-it" ? { failed: "not known", message: "Nothing was changed: this prepared change is no longer known here." } : { message: "Nothing was changed." }
+      const code = r.parts.find((x) => x.way === "code")
+      if (action === "do-it") return once(`decide ${ref}`, async () => {
+        if (!carry) return { failed: "not connected", message: "Nothing was changed: the shop is not connected here." }
+        // The shop may have changed while this waited: everything is checked again, against the shop as it is now.
+        let plan
+        try { plan = checkPlan({ steps: p.steps }, { request: r.request, data: (await look()).data }) } catch { plan = { ok: false, problems: ["The shop could not be read."] } }
+        if (!plan.ok) return { failed: plan.problems.join(" "), message: `Nothing was changed. The shop is no longer as it was when this was prepared: ${plan.problems.join(" ")} You can say no, with this as the reason.` }
+        const out = await carry(plan.steps).catch((error) => ({ ok: false, done: [], failed: clip(error.message ?? error, 200) }))
+        if (!out.ok) {
+          p.stopped = { at: at(), done: out.done, failed: out.failed }; save()
+          await comment(r, p, [`A person on the team said yes, and the change stopped before the end: ${out.failed}.`, out.done.length ? "Done before that:" : "Nothing was changed.", ...out.done.map((d) => `- ${d}`)])
+          return { failed: out.failed, message: `The change stopped before the end: ${out.failed}. ${out.done.length ? `Done before that: ${out.done.join(" ")}` : "Nothing was changed."} You can try again, or say no.` }
+        }
+        p.outcome = { at: at(), action, said, done: out.done }; delete p.stopped; r.state = "data changed"; save()
+        await comment(r, p, [`A person on the team said yes: "${said}"`, "The system made the change, with the team's own rights:", ...out.done.map((d) => `- ${d}`)])
+        if (code?.key) await comment(r, code, [`The data part of this request is done (${p.key}):`, ...out.done.map((d) => `- ${d}`), "The request is met once this ticket's change is live too."])
+        return { message: `The change was made. ${out.done.join(" ")}` }
+      }, { failed: "busy", message: "This change is being made right now. Look again in a moment." })
+      p.outcome = { at: at(), action, said }; r.state = action === "ask" ? "asked back" : "data not changed"; save()
+      if (action === "ask") {
+        await comment(r, p, [`A person on the team asks the one who asked: "${said}"`, "Nothing was changed in the shop. The prepared change is closed: a new request can follow."])
+        return { message: `Catalogue and stock asks: ${said} Nothing was changed.` }
+      }
+      await comment(r, p, [`A person on the team said no: "${said}"`, "Nothing was changed in the shop."])
+      if (code?.key) await comment(r, code, [`Catalogue and stock will not make the data change of this request (${p.key}): "${said}"`, "Without that data this ticket's change shows nothing new. The team decides whether it still wants it."])
+      return { message: `Catalogue and stock will not make this change: ${said}` }
+    },
+    /** What the workflow on GitHub turns into draft pull requests: drafts whose ticket is on the board. */
+    forPullRequests() {
+      const out = []
+      for (const r of requests) {
+        if (now() - Date.parse(r.at) > PR_DAYS * 86400e3) continue
+        const p = r.parts.find((x) => x.way === "code" && x.key && x.proposal)
+        if (!p) continue
+        const other = r.parts.find((x) => x !== p && x.key)
+        out.push({
+          finding_id: themeOf(r.ref), finding: `Change request: ${clip(r.request, 90)}`, seen: `${r.as} asked: ${r.request}`,
+          changes: p.proposal.changes, file: p.proposal.changes[0].file, edits: p.proposal.changes[0].edits,
+          explanation: p.proposal.explanation, also_affects: p.proposal.also_affects, drafted_at: p.proposal.drafted_at, request: true, ticket: p.key,
+          ...(other ? { other_ticket: other.key, other_team: labelOf(other) } : {}),
+        })
+      }
+      return out
+    },
+    /** The trail of one request, for the page behind its reference. */
+    trail(ref) {
+      const r = requests.find((x) => x.ref === ref)
+      if (!r) return null
+      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
+    },
+    find: (ref) => requests.find((x) => x.ref === ref) ?? null,
+    /** How it goes, without a request's words: for the page that shows the system at work. */
+    summary() {
+      const of = (way) => requests.filter((r) => r.parts.some((p) => p.way === way)).length
+      return { requests: requests.length, with_data: of("data"), with_code: of("code"), with_both: requests.filter((r) => r.parts.some((p) => p.way === "data") && r.parts.some((p) => p.way === "code")).length, changed_by_a_yes: requests.filter((r) => r.parts.some((p) => p.outcome?.action === "do-it")).length }
+    },
+  }
+}

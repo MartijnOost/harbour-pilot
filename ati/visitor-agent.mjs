@@ -50,14 +50,17 @@ export function addedByAgent(request, visitorSaid, represents) {
   return { numbers: [...new Set(numbers)], brands }
 }
 
-/** The products a request can be for. Only one has an agent today. */
+/**
+ * The products a request can be for. Only one has an agent today.
+ * `board`: the service has no agent, but its team takes change requests from Harbour's own teams on its
+ * board. The developer agent works out from the system itself where such a change has to happen: in the
+ * shop's data (Catalogue and stock), in the shop front's code, or in both (change-request.mjs).
+ */
 export const NODES = [
   { id: "promotions-pricing", label: "Promotions & Pricing", front_door: true },
-  { id: "catalogue", label: "Catalogue and stock", front_door: false },
+  { id: "catalogue", label: "Catalogue and stock", front_door: false, board: true },
   { id: "orders", label: "Orders, picking and delivery", front_door: false },
   { id: "accounts", label: "Customer accounts and loyalty", front_door: false },
-  // The shop customers see. It has no agent, but its team takes change requests from Harbour's own
-  // teams on its board, each with a draft by the developer agent.
   { id: "shop", label: "Shop front", front_door: false, board: true },
 ]
 
@@ -88,6 +91,11 @@ export const LINT = {
     true: "The request is about a customer's account, membership or loyalty points",
     false: "The request is not about customer accounts or loyalty",
   },
+  asks_change: {
+    q: "Does the request ask for something to be changed, added or removed: a page, a text, a menu, a category, or how products are shown or grouped?",
+    true: "The request asks to change, add, remove, rename, move or regroup something in a service or in what it holds",
+    false: "The request asks a question, asks to see something, or asks for something to be done with the service as it is",
+  },
   new_capability: {
     q: "Does the request ask for the product to become able to do something, rather than to do something now?",
     true: "The request asks for a new feature, a new rule or a change in how the product works",
@@ -108,6 +116,7 @@ const PATTERNS = {
   about_orders: [/\b(orders?|delivery|deliveries|picking|pick-?up|shipment|shipping)\b/i],
   about_accounts: [/\b(accounts?|loyalty|points|membership|sign[- ]?up|log ?in)\b/i],
   about_shop: [/\b(shop ?front|web ?shop|storefront|home ?page|front ?page|footer|header|menu|tab title|layout)\b/i],
+  asks_change: [/\b(remove|delete|add|change|replace|rename|move|hide|group(ed)?|instead of|make (the|it|our)|use the|show (the|our|all)|put (the|our|all))\b/i],
   new_capability: [/\b(should be able|make it possible|add (a|the) (feature|rule|option|possibility)|new (feature|rule|option)|allow (us|me|teams?) to|can you build|support for|would like (it|the api|the product) to)\b/i],
   for_someone_else: [/\b(on behalf of|for the (other|market|fresh) (team|brand)|for another (team|brand))\b/i],
 }
@@ -310,7 +319,7 @@ export async function openTicket(ticket) {
     })
     const json = await response.json().catch(() => ({}))
     if (!response.ok || !json.key) return { created: false, why: json.error === "limit" ? "Today's limit for tickets is reached." : json.error === "not connected" ? "No ticket board is connected here." : "The ticket board did not answer." }
-    return { created: true, key: clip(json.key, 20), times: Number.isInteger(json.times) ? json.times : 1 }
+    return { created: true, key: clip(json.key, 20), times: Number.isInteger(json.times) ? json.times : 1, linked: (Array.isArray(json.linked) ? json.linked : []).filter((k) => typeof k === "string").slice(0, 3) }
   } catch { return { created: false, why: "The ticket board did not answer." } }
 }
 
@@ -393,16 +402,24 @@ export async function turn({ role, messages, product = null }, deps) {
     keep("none")
     return { ...base, routed: { hold: "none" }, say: `Then no product covers this today. ${LATER}` }
   }
-  const routed = route(judged.answers, { proposes: !!role.proposes, chosen: product })
+  let routed = route(judged.answers, { proposes: !!role.proposes, chosen: product })
+  const asksChange = !role.typed && !role.proposes && !!deps.changeRequest && deps.tickets !== false && (judged.answers.asks_change ?? 0) >= HIGH
+  if (routed.hold === "unclear" && asksChange) {
+    // Two services stand out, and both take changes through the developer agent. It works out which team has to
+    // change what, so the visitor is not asked to choose between them.
+    const high = NODES.map((n) => ({ node: n, p: judged.answers[NODE_QUESTION[n.id]] ?? 0 })).filter((x) => x.p >= HIGH).sort((a, b) => b.p - a.p)
+    if (high.length > 1 && high.every((x) => x.node.board && !x.node.front_door)) routed = { to: high[0].node }
+  }
   if (routed.hold === "unclear") {
     keep("unclear")
     return { ...base, routed: { hold: "unclear" }, choices: [...NODES.map((n) => ({ id: n.id, label: n.label, agent: n.front_door })), { id: "none", label: "None of these" }], say: routed.reason }
   }
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
-  if (!routed.to.front_door && routed.to.board && !role.typed && !role.proposes && deps.changeRequest && deps.tickets !== false) {
-    // A Harbour team asks the shop front's team for a change: it goes on that team's board, with a draft.
-    const queued = await Promise.resolve(deps.changeRequest({ request, as: role.label, product: routed.to.id, product_label: routed.to.label, reference: deps.reference })).catch(() => null)
-    if (queued?.queued) return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false, change_request: true }, say: `This is for ${routed.to.label}. That service has no agent, so I put it on its team's board as a change request (reference ${deps.reference}). The developer agent adds a suggested change to the ticket; the team decides.` }
+  if (!routed.to.front_door && routed.to.board && asksChange) {
+    // A Harbour team asks for a change to the shop. The developer agent works out from the system itself which
+    // team has to change what, and each part goes on that team's board. Nothing changes before that team says yes.
+    const queued = await Promise.resolve(deps.changeRequest({ request, as: role.label, product: routed.to.id })).catch(() => null)
+    if (queued?.queued) return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false, change_request: true, ref: queued.ref, ...(queued.trail ? { trail: queued.trail } : {}) }, say: `This asks for a change to the shop, so I gave it to the developer agent (reference ${queued.ref}). It reads how the system works now and works out which team has to change what: the shop's data is with Catalogue and stock, the pages are with Shop front. Each part goes on that team's board. Nothing changes until that team says yes.${queued.trail ? ` Follow it here: ${queued.trail}` : ""}` }
   }
   if (!routed.to.front_door) {
     keep("no-agent", routed.to)

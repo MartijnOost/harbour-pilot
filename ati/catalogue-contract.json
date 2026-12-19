@@ -1,0 +1,27 @@
+{
+ "source": "Medusa Admin API 2.23.2 (MIT)",
+ "service": "catalogue",
+ "about": "What may be called for the Catalogue and stock team when a person on that team has said yes to a prepared change. A cut of the real Admin API: collections and categories only.",
+ "operations": {
+  "/admin/products": [
+   "get"
+  ],
+  "/admin/collections": [
+   "get",
+   "post"
+  ],
+  "/admin/collections/{id}/products": [
+   "post"
+  ],
+  "/admin/product-categories": [
+   "get",
+   "post"
+  ],
+  "/admin/product-categories/{id}": [
+   "delete"
+  ],
+  "/admin/product-categories/{id}/products": [
+   "post"
+  ]
+ }
+}

@@ -16,6 +16,10 @@ later one adds a comment and raises the count in its title. That keeps a board r
 visitors ask for the same thing. Only what reached the board is counted: an attempt Jira refused is
 not. A ticket with "count": false (a draft by the developer agent) keeps its title.
 
+A new ticket can name tickets it belongs with ("relates"): one request that two teams each have a part
+in is one ticket on each team's board. The two are then linked on the board, so each team sees the other
+half. The answer says which links were made ("linked").
+
 Only the Harbour server gets in, recognised by the fingerprint of a key that only that server holds.
 The Jira key lives in this function's settings (JIRA_TOKEN) and nowhere else. Without it the function
 answers "not connected" and writes nothing. A daily limit keeps the board from being flooded.
@@ -145,6 +149,41 @@ def jira(method, path, payload):
             return x.code, {}
 
 
+def related(ticket):
+    """The tickets a new ticket belongs with: at most three keys, each shaped like a ticket's key."""
+    keys = ticket.get("relates") or []
+    if not isinstance(keys, list):
+        raise ValueError("relates")
+    out_ = []
+    for k in keys[:3]:
+        if not (isinstance(k, str) and ISSUE.match(k)):
+            raise ValueError("relates")
+        if k not in out_:
+            out_.append(k)
+    return out_
+
+
+def link(key, others):
+    """Link a new ticket to the tickets it belongs with. Returns the keys that were linked. A link that
+    the board refuses is not worth the ticket: it is logged and left out."""
+    kind = E.get("JIRA_LINK_TYPE", "Relates")
+    made = []
+    for other in others:
+        if other == key:
+            continue
+        try:
+            status, j = jira("POST", "/rest/api/3/issueLink",
+                             {"type": {"name": kind}, "inwardIssue": {"key": key}, "outwardIssue": {"key": other}})
+        except Exception as x:
+            print("link not made:", repr(x)[:200])
+            continue
+        if status in (200, 201):
+            made.append(other)
+        else:
+            print("jira said (link):", status, json.dumps(j)[:400])
+    return made
+
+
 def handler(e, ctx):
     h = {k.lower(): v for k, v in (e.get("headers") or {}).items()}
     k = h.get("x-ati-key", "")
@@ -159,6 +198,7 @@ def handler(e, ctx):
         ticket = json.loads(b)
         payload = issue(ticket)
         theme = ticket.get("theme")
+        relates = related(ticket)
         counts = ticket.get("count", True) is not False
         if theme is not None and not (isinstance(theme, str) and LABEL.match(theme)):
             raise ValueError("theme")
@@ -207,6 +247,8 @@ def handler(e, ctx):
             count(mark, times, key)
         except Exception as x:
             print("theme not remembered:", repr(x)[:200])
+    if relates and ISSUE.match(key):
+        return out(200, {"key": key, "times": times, "linked": link(key, relates)})
     return out(200, {"key": key, "times": times})
 
 # This last line only pads the file. The function is uploaded as plain text, and a zip file

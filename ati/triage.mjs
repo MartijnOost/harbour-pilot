@@ -25,10 +25,12 @@ const KEEP = 500
 export const LABELS = {
   "send-on": "Send it on, reworded", answer: "Answer the one who asked", ticket: "Make it a ticket",
   "will-add": "We will add it", "will-not": "We will not", ask: "Ask them something",
+  "do-it": "Make the change",
 }
 const HELP = {
   "send-on": "It goes back into the service and passes every check again.", answer: "This goes to the one who asked.", ticket: "This goes to the team's backlog.",
   "will-add": "The one who asked hears that it will be added.", "will-not": "The one who asked hears that it will not, with this reason.", ask: "This question goes to the one who asked.",
+  "do-it": "The prepared change is made in the shop at once, with your team's own rights. This line goes on the ticket.",
 }
 const FORMAT = `Then advise one of them in "advice" and say why in one short sentence.
 
@@ -71,6 +73,9 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
 {"texts": {"<choice>": "the draft for that choice"}, "product": "..."}`,
   },
 }
+// A change to the shop's data that an agent prepared and code checked (catalogue-change.mjs). No model drafts
+// anything here: the choices are fixed, and a yes carries out exactly the steps the mail shows.
+KINDS.change = { actions: ["do-it", "will-not", "ask"], why: "Why it is with you" }
 export const SYSTEM = KINDS.doubt.system
 
 const numbers = (t) => new Set(String(t).match(/\d+(?:[.,]\d+)?/g) ?? [])
@@ -110,7 +115,7 @@ export function productIn(name, request) {
 }
 
 /** What a choice does, in one line under its button. */
-const helpFor = (item, a) => a === "will-add" && item.drafts?.product ? `The one who asked hears that it will be added, and a draft product "${item.drafts.product}" is put in the shop's admin. A draft is not for sale.` : HELP[a]
+const helpFor = (item, a) => item.kind === "change" && a !== "do-it" ? (a === "ask" ? "This question goes on the ticket, for the one who asked." : "Nothing changes in the shop. This line goes on the ticket.") : a === "will-add" && item.drafts?.product ? `The one who asked hears that it will be added, and a draft product "${item.drafts.product}" is put in the shop's admin. A draft is not for sale.` : HELP[a]
 
 async function askModel(user, system = SYSTEM) {
   if (process.env.TRIAGE_FIXTURE) return readFileSync(process.env.TRIAGE_FIXTURE, "utf8")
@@ -207,6 +212,7 @@ export function mailFor(item, base) {
     "",
     `${KINDS[item.kind].why}: ${item.doubt}`,
     "",
+    ...(item.change?.lines?.length ? ["The prepared change:", ...item.change.lines.map((l) => `- ${l}`), ...(item.change.ticket ? [`It is on your board as ${item.change.ticket}.`] : []), ""] : []),
     d.advice ? `Advice: ${LABELS[d.advice].toLowerCase()}. ${d.why}` : "No advice could be drafted. The choices are below.",
     "",
     ...actions.flatMap((a) => [`${LABELS[a]}${a === d.advice ? " (advised)" : ""}:`, link(a), ""]),
@@ -215,7 +221,7 @@ export function mailFor(item, base) {
     ...(REPLY_DOMAIN() ? ["", "Or reply to this mail in your own words.", ...(d.advice && d.texts?.[d.advice] ? [`If you reply with only "yes", this happens: ${LABELS[d.advice].toLowerCase()}, with this text: "${d.texts[d.advice]}"`] : [`There is no advice, so a reply with only "yes" does nothing. Say in your reply what should happen.`])] : []),
     `The whole trail: ${base}/ati/ref/${item.ref}`,
   ]
-  return { kind: "triage", subject: clip(`[${item.ref}] A request waits for you: ${item.request}`, 110), text: lines.join("\n"), ...(REPLY_DOMAIN() ? { reply_to: `reply+${item.key}@${REPLY_DOMAIN()}` } : {}) }
+  return { kind: "triage", subject: clip(`[${item.ref}] ${item.kind === "change" ? "A change waits for your yes" : "A request waits for you"}: ${item.request}`, 110), text: lines.join("\n"), ...(REPLY_DOMAIN() ? { reply_to: `reply+${item.key}@${REPLY_DOMAIN()}` } : {}) }
 }
 
 /** Which answers wait for a person: doubt about a request in plain words, from a person or an outside agent. */
@@ -235,6 +241,21 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       const item = { id: body.id, ref: body.ref ?? "H-000000", kind, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(body.reason, 300), drafts: { texts: {}, advice: null, why: "" } }
       items.push(item); save()
       try { item.drafts = checkDrafts(JSON.parse(String(await model({ request: item.request, asked_by: item.asked_by, doubt: item.doubt }, KINDS[kind].system)).replace(/^[^{]*/, "").replace(/[^}]*$/, "")), item) } catch { /* no drafts: the person writes */ }
+      item.mail = await mail(mailFor(item, base))
+      save()
+      return shown(item)
+    },
+    /**
+     * A change that was prepared and checked starts to wait for a person of the team that owns the data.
+     * `change` holds the steps and the same steps in plain words; the choices and their texts are fixed.
+     */
+    async openPrepared({ id, ref, role = null, asked_by, service, request, doubt, change, texts }) {
+      const item = {
+        id, ref, kind: "change", key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role,
+        asked_by: clip(asked_by, 80), service, request: clip(request, 500), doubt: clip(doubt, 300), change,
+        drafts: { texts: { "do-it": clip(texts?.["do-it"], 500), "will-not": clip(texts?.["will-not"], 500), ask: "" }, advice: "do-it", why: "The steps were checked against the shop as it is now. A plain yes makes exactly this change." },
+      }
+      items.push(item); save()
       item.mail = await mail(mailFor(item, base))
       save()
       return shown(item)
@@ -260,7 +281,9 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       if (action === "send-on" && item.sent_on) return { status: 409, message: "It was sent on once and came back in doubt. Answer the one who asked, or make it a ticket." }
       const done = await act[action](item, words)
       if (action === "send-on" && done.again) { item.sent_on = true; item.doubt = clip(done.again, 300); save(); return { status: 200, again: true, message: `It came back in doubt: ${item.doubt} Answer the one who asked, or make it a ticket.` } }
-      item.state = { "send-on": "sent on", answer: "answered", ticket: "ticket", "will-add": "will be added", "will-not": "will not be added", ask: "asked back" }[action]
+      // A change that could not be carried out to the end stays open: the person can try again, or say no.
+      if (action === "do-it" && done.failed) { item.tried = { at: now().toISOString(), failed: clip(done.failed, 300) }; save(); return { status: 200, again: true, message: clip(done.message, 600) } }
+      item.state = { "send-on": "sent on", answer: "answered", ticket: "ticket", "will-add": "will be added", "will-not": item.kind === "change" ? "not changed" : "will not be added", ask: "asked back", "do-it": "changed" }[action]
       item.outcome = clip(done.message, 400); item.chosen = { action, at: now().toISOString(), followed_advice: action === item.drafts.advice }
       save()
       return { status: 200, message: item.outcome }
@@ -277,7 +300,7 @@ const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 /** The page a link in the mail opens: the request, the doubt, and one draft per choice, each with its own button. */
 export function page(item, { open = null, message = "" } = {}) {
-  const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>A request waits for you</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1c2321}h1{font-size:1.25rem}blockquote{margin:0;padding:.75rem 1rem;background:#f1f4f2;border-left:3px solid #2e7d5b}form{border:1px solid #d5dbd7;border-radius:8px;padding:1rem;margin:1rem 0}form.advised{border-color:#2e7d5b}textarea{width:100%;min-height:5rem;font:inherit;box-sizing:border-box}button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:0;background:#2e7d5b;color:#fff;margin-top:.5rem}.note{color:#5b6660;font-size:.9rem}.msg{background:#fdf1d6;padding:.75rem 1rem;border-radius:8px}</style>`
+  const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${item?.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1c2321}h1{font-size:1.25rem}blockquote{margin:0;padding:.75rem 1rem;background:#f1f4f2;border-left:3px solid #2e7d5b}form{border:1px solid #d5dbd7;border-radius:8px;padding:1rem;margin:1rem 0}form.advised{border-color:#2e7d5b}textarea{width:100%;min-height:5rem;font:inherit;box-sizing:border-box}button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:0;background:#2e7d5b;color:#fff;margin-top:.5rem}.note{color:#5b6660;font-size:.9rem}.msg{background:#fdf1d6;padding:.75rem 1rem;border-radius:8px}</style>`
   if (!item) return `${head}<h1>Nothing waits under this link.</h1>`
   const said = message ? `<p class="msg">${esc(message)}</p>` : ""
   if (item.state !== "waiting") return `${head}<h1>This request was handled.</h1>${said}<p>${esc(item.outcome ?? item.state)}</p>`
@@ -286,11 +309,13 @@ export function page(item, { open = null, message = "" } = {}) {
     const draft = d.texts?.[a] || (["send-on", "ticket"].includes(a) ? item.request : "")
     return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${esc(helpFor(item, a))}</div><button>${esc(LABELS[a])}</button></form>`
   }).join("")
-  return `${head}<h1>A request waits for you</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked ${esc(item.service)}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
+  // A prepared change: the steps a yes carries out, exactly as they will be made.
+  const change = item.change?.lines?.length ? `<p><b>The prepared change${item.change.ticket ? `, on your board as ${esc(item.change.ticket)}` : ""}:</b></p><ul>${item.change.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""
+  return `${head}<h1>${item.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked${item.kind === "change" ? "" : ` ${esc(item.service)}`}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${change}${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
 }
 
 const DECIDED = { accept: "It can be done", questions: "More was needed, so a question went back", refused: "It was refused", people: "It went to a person", escalate: "The service cannot do this yet" }
-const STATE = { waiting: "It waits for a person", "sent on": "A person sent it on", answered: "A person answered", ticket: "A person made it a ticket", "will be added": "The team will add it", "will not be added": "The team will not add it", "asked back": "The team asked a question back" }
+const STATE = { waiting: "It waits for a person", "sent on": "A person sent it on", answered: "A person answered", ticket: "A person made it a ticket", "will be added": "The team will add it", "will not be added": "The team will not add it", "asked back": "The team asked a question back", changed: "A person on the team said yes, and the change was made", "not changed": "A person on the team said no" }
 
 /** The trail of one request, as a page a person can read. Null gives the page for a reference nobody knows. */
 export function trailPage(t) {

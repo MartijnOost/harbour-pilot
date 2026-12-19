@@ -19,6 +19,7 @@ import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
 import { runClients } from "./clients.mjs"
 import { exploreCode, codeFindings } from "./code-explorer.mjs"
+import { explore as exploreSystem } from "./system-picture.mjs"
 import { maxPercentage, confirmedRules } from "./rules-in-force.mjs"
 import { checkVisitorAgent } from "./agent-checks.mjs"
 import { runEvals } from "./evals.mjs"
@@ -133,6 +134,7 @@ async function main() {
   const partner = await login("user", "agent@partner.harbour.test", env("HARBOUR_PW_PARTNER"))
   // Added later than the others: when its account is not there yet, its checks say so and the rest still run.
   const purchasing = await login("user", "purchasing@harbour.test", env("HARBOUR_PW_PURCHASING")).catch(() => null)
+  const catalogueTeam = await login("user", "catalogue@harbour.test", env("HARBOUR_PW_CATALOGUE")).catch(() => null)
   const freshChannel = (await admin(fresh, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
   const marketChannel = (await admin(market, "GET", "/admin/users/me")).json.user.metadata.sales_channel_id
   const members = (await admin(platform, "GET", "/admin/customer-groups?name=Members&fields=id")).json.customer_groups[0].id
@@ -222,6 +224,26 @@ async function main() {
     return reads.every((r) => r.status === 200) && write.status === 403
       ? { ok: true }
       : { ok: false, evidence: `Expected 200, 200 and 403; the API answered ${reads.map((r) => r.status).join(", ")} and ${write.status}${write.json?.promotion ? ` and created promotion ${write.json.promotion.code}` : ""}` }
+  })
+  check("rights-catalogue", "rule", "platform", "Catalogue and stock keeps collections and categories, and cannot change or remove a product", async () => {
+    if (!catalogueTeam) return { ok: false, evidence: "The Catalogue and stock team's account could not sign in." }
+    // Nothing is made or removed here: the reads are lists, and the writes name something that does not exist.
+    // A call the team may not make is refused before the shop looks for what it names.
+    const tries = [
+      ["GET", "/admin/collections?limit=1", 200, "read the collections"],
+      ["GET", "/admin/product-categories?limit=1", 200, "read the categories"],
+      ["POST", "/admin/products/prod_does_not_exist", 403, "change a product"],
+      ["DELETE", "/admin/products/prod_does_not_exist", 403, "remove a product"],
+      ["DELETE", "/admin/collections/pcol_does_not_exist", 403, "remove a collection"],
+      ["GET", "/admin/promotions?limit=1", 403, "read the promotions"],
+    ]
+    const wrong = []
+    for (const [method, path, expected, tried] of tries) {
+      const r = await admin(catalogueTeam, method, path, method === "POST" ? {} : undefined)
+      observe(tried, "Catalogue and stock", r)
+      if (r.status !== expected) wrong.push(`${tried}: expected ${expected}, the API answered ${r.status}`)
+    }
+    return wrong.length ? { ok: false, evidence: wrong.join("; ") } : { ok: true }
   })
   check("rights-anonymous", "rule", "platform", "Nobody reads promotions without signing in", async () => {
     const r = await admin(null, "GET", "/admin/promotions")
@@ -432,6 +454,8 @@ async function main() {
   for (const p of explored.stats?.last_probes ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
   // The code explorer reads the code behind the API (only when it changed); the ontology uses all three sources.
   const code = await exploreCode({ now })
+  // The system explorer reads the shop front's pages, what they read, and what the shop holds now. All by code.
+  const system = await exploreSystem({ now, api: API, key: SHOP_KEY })
   const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
@@ -474,6 +498,7 @@ async function main() {
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
     code,
+    system,
     developer,
     clients: clientRound.stats,
     visitor_agent: agentRound.stats,
@@ -487,6 +512,7 @@ async function main() {
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
+  console.log(`System explorer: ${JSON.stringify(report.system)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
   console.log(`Client agents: ${JSON.stringify(report.clients)}`)
   console.log(`Visitor's agent: ${JSON.stringify(report.visitor_agent)}`)
