@@ -5,12 +5,15 @@ os.environ.update({"ATI_KEY_SHA256": hashlib.sha256(KEY.encode()).hexdigest(), "
                    "JIRA_PROJECTS": json.dumps({"promotions-pricing": "PP", "catalogue": "CAT", "orders": "ORD", "accounts": "ACC", "bad": "not a key"})})
 counts, issues = {}, {}
 class Table:
+    def get_item(self, Key):
+        k = Key["k"]
+        return {"Item": {"n": counts[k], "issue": issues[k]}} if k in issues else {}
     def update_item(self, Key, UpdateExpression="", ExpressionAttributeValues=None, **kw):
         k = Key["k"]
-        if UpdateExpression.startswith("SET issue"):
-            issues[k] = ExpressionAttributeValues[":i"]; return {}
+        if UpdateExpression.startswith("SET n"):
+            counts[k] = ExpressionAttributeValues[":n"]; issues[k] = ExpressionAttributeValues[":i"]; return {}
         counts[k] = counts.get(k, 0) + 1
-        return {"Attributes": {"n": counts[k], **({"issue": issues[k]} if k in issues else {})}}
+        return {"Attributes": {"n": counts[k]}}
 sys.modules["boto3"] = types.SimpleNamespace(resource=lambda n: types.SimpleNamespace(Table=lambda t: Table()))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import index as m
@@ -86,7 +89,14 @@ t("the same theme for another project has its own ticket", call({**themed, "prod
 mode = "gone"; n = len(sent); r = call(themed)
 t("a ticket that is gone from the board is opened again, with the count", r == (200, {"key": "CAT-7", "times": 3}) and sent[-1].get_method() == "POST" and json.loads(sent[-1].data.decode())["fields"]["summary"].endswith("(asked 3 times)"))
 mode = "refused"; t("Jira refuses the comment: board error", call(themed) == (502, {"error": "board"}))
+t("and the refused attempt is not counted", counts["theme#CAT#no-agent"] == 3)
 mode = "ok"
+t("so the next one counts on from what reached the board", call(themed) == (200, {"key": "CAT-7", "times": 4}))
+fresh = {**themed, "theme": "fix-a", "summary": "Finding: A"}
+mode = "refused"; call(fresh); call(fresh); mode = "ok"
+t("refused first attempts are not counted: the first ticket that reaches the board is number one", call(fresh) == (200, {"key": "CAT-7", "times": 1}) and json.loads(sent[-1].data.decode())["fields"]["summary"] == "Finding: A")
+n = len(sent); r = call({**fresh, "count": False, "description": "A new draft."})
+t("a ticket that is not counted: a comment, and its title stays", r == (200, {"key": "CAT-7", "times": 2}) and len(sent) == n + 1 and sent[-1].full_url.endswith("/comment"))
 for bad in ["Bad Theme", "", 7, "x" * 40]:
     n = len(sent); t("theme %r: bad request, nothing sent" % (bad,), call({**themed, "theme": bad}) == (400, {"error": "bad request"}) and len(sent) == n)
 t("a ticket without a theme is never counted as one", not any(k.startswith("theme#") and "None" in k for k in counts))

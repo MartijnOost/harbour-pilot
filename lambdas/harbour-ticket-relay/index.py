@@ -13,7 +13,8 @@ products is opened as an Epic, the rest as a Task.
 
 A ticket can carry a theme. Then there is one ticket per theme: the first request opens it, and each
 later one adds a comment and raises the count in its title. That keeps a board readable when many
-visitors ask for the same thing.
+visitors ask for the same thing. Only what reached the board is counted: an attempt Jira refused is
+not. A ticket with "count": false (a draft by the developer agent) keeps its title.
 
 Only the Harbour server gets in, recognised by the fingerprint of a key that only that server holds.
 The Jira key lives in this function's settings (JIRA_TOKEN) and nowhere else. Without it the function
@@ -101,20 +102,22 @@ def counted(summary, times):
 
 
 def seen(key):
-    """Count one more request for a theme. Returns (times, the ticket it already has or None)."""
+    """What a theme has so far. Returns (the count this request would make, the ticket it already has or None).
+    Nothing is counted here: count() does that once the board took the request."""
     global _table
     if _table is None:
         _table = boto3.resource("dynamodb").Table(E["TABLE"])
-    r = _table.update_item(Key={"k": key}, UpdateExpression="ADD n :o SET t=:t",
-                           ExpressionAttributeValues={":o": 1, ":t": int(time.time()) + 34560000},
-                           ReturnValues="ALL_NEW")
-    a = r["Attributes"]
+    a = _table.get_item(Key={"k": key}).get("Item") or {}
     held = a.get("issue")
-    return int(a["n"]), held if isinstance(held, str) and ISSUE.match(held) else None
+    if not (isinstance(held, str) and ISSUE.match(held)):
+        return 1, None
+    return int(a.get("n", 0)) + 1, held
 
 
-def remember(key, ticket_key):
-    _table.update_item(Key={"k": key}, UpdateExpression="SET issue=:i", ExpressionAttributeValues={":i": ticket_key})
+def count(key, times, ticket_key):
+    """The board took it: keep the count and the ticket for the theme."""
+    _table.update_item(Key={"k": key}, UpdateExpression="SET n=:n, issue=:i, t=:t",
+                       ExpressionAttributeValues={":n": times, ":i": ticket_key, ":t": int(time.time()) + 34560000})
 
 
 def create(payload):
@@ -153,6 +156,7 @@ def handler(e, ctx):
         ticket = json.loads(b)
         payload = issue(ticket)
         theme = ticket.get("theme")
+        counts = ticket.get("count", True) is not False
         if theme is not None and not (isinstance(theme, str) and LABEL.match(theme)):
             raise ValueError("theme")
     except Exception:
@@ -167,14 +171,20 @@ def handler(e, ctx):
         if theme:
             mark = "theme#%s#%s" % (f["project"]["key"], theme)
             times, held = seen(mark)
-            f["summary"] = counted(f["summary"], times)
+            if counts:
+                f["summary"] = counted(f["summary"], times)
         if held:
             # The theme has its ticket: this request becomes a comment, and the title counts it.
             status, j = jira("POST", "/rest/api/3/issue/%s/comment" % held, {"body": f["description"]})
             if status in (200, 201):
-                s2, j2 = jira("PUT", "/rest/api/3/issue/%s" % held, {"fields": {"summary": f["summary"]}})
-                if s2 not in (200, 204):
-                    print("jira said (title):", s2, json.dumps(j2)[:400])
+                try:
+                    count(mark, times, held)
+                except Exception as x:
+                    print("count not kept:", repr(x)[:200])
+                if counts:
+                    s2, j2 = jira("PUT", "/rest/api/3/issue/%s" % held, {"fields": {"summary": f["summary"]}})
+                    if s2 not in (200, 204):
+                        print("jira said (title):", s2, json.dumps(j2)[:400])
                 return out(200, {"key": held, "times": times})
             if status != 404:
                 print("jira said (comment):", status, json.dumps(j)[:400])
@@ -191,7 +201,7 @@ def handler(e, ctx):
     key = str(j["key"])[:20]
     if mark and ISSUE.match(key):
         try:
-            remember(mark, key)
+            count(mark, times, key)
         except Exception as x:
             print("theme not remembered:", repr(x)[:200])
     return out(200, {"key": key, "times": times})
