@@ -43,7 +43,7 @@ const shown = (setting) => (setting ? (setting.value === undefined ? setting.lab
  *   people      the named people of the service, by name
  *   others      the labels of the services that are not on the desk
  */
-export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [], choices = {} }) {
+export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [], choices = {}, answered = () => null }) {
   const counted = checks?.by_rule && typeof checks.by_rule === "object" ? checks.by_rule : null
   const times = (id) => (counted ? (Number(counted[id]?.confirmed) || 0) + (Number(counted[id]?.built_in) || 0) : null)
   const asData = (id) => confirmed.find((r) => r.id === id) ?? null
@@ -81,6 +81,7 @@ export function deskView({ register, confirmed = [], checks = null, questions = 
       // The two rules the question can become. Only a yes-or-no question can be chosen on the desk.
       ...(q.yes_no && q.if_yes && q.if_no ? { if_yes: clip(q.if_yes, 400), if_no: clip(q.if_no, 400) } : {}),
       ...(c?.state === "in review" ? { chosen: { value: c.value, statement: c.statement, by: c.chosen_by, at: c.chosen_at } } : {}),
+      ...(answered(q.id) ? { answered_by: (({ rule_name, rule_statement, value, statement, why }) => ({ rule_name, rule_statement, value, statement, why }))(answered(q.id)) } : {}),
       ...(c?.state === "sent back" ? { sent_back: { statement: c.statement, by: c.reviewed_by, at: c.reviewed_at, remark: c.remark, chosen_by: c.chosen_by } } : {}),
     }
   })
@@ -135,7 +136,8 @@ h3{font-size:15px;line-height:1.35;font-weight:600;margin-bottom:6px}
 .rule{margin:2px 0 8px;padding:10px 12px;border-radius:8px;background:#18241f;border:1px solid #2f5e49}.rule p{margin:0}.green-t{color:#9be3bd}
 textarea{display:block;width:100%;min-height:70px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;font:inherit}
 .two{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}.two .rule{flex:1 1 320px;margin:0;display:flex;flex-direction:column;gap:8px}.two .rule p.big{font-size:17px;line-height:1.4;font-weight:500}.two .btn{align-self:flex-start;margin-top:auto}
-.cons{margin:2px 0 10px;padding-left:18px;font-size:14px;line-height:1.45}.cons li{margin:3px 0}.touch{margin-left:6px;padding:1px 7px;border-radius:99px;border:1px solid #3b4a44;color:#a9b5af;font-size:11px;white-space:nowrap}
+.cons{margin:2px 0 10px;padding-left:18px;font-size:14px;line-height:1.45}.cons li{margin:3px 0}.today-line{margin:6px 0 2px;font-size:13.5px;color:#cfd8d3}.today-line.same{color:#9be3bd}.today-line.change{color:#f0c987}
+.answered{margin-top:14px;padding:10px 12px;border-radius:8px;border:1px solid #2f5e49;background:#142019}
 .plainrule{background:#151917;border-color:#26302c;margin-top:10px}.agent{margin-top:14px}.askrow{display:flex;gap:8px}.askrow input{flex:1;min-width:0}
 .turn{margin:8px 0 0;font-size:14px;line-height:1.45}.turn.you{color:#cfd8d3}.turn b{font-weight:600}
 .item .go{margin-top:auto;padding-top:6px;text-align:right}
@@ -253,6 +255,7 @@ export function deskPage(view, { answerUrl = "", canName = true, nonce = "" } = 
 ${w.why ? `<p><span class="muted">Why it matters: </span>${esc(w.why)}</p>` : ""}
 <p><span class="muted">Today: </span>${w.today === "unknown" ? "what the shop does gives no clear answer." : `the shop acts as if the answer is ${w.today}.`}</p>
 ${w.chosen ? `<div class="rule"><p class="tiny green-t" data-by="${esc(w.chosen.by)}" data-when="" data-reviewers="${esc(JSON.stringify(view.people.map((p) => p.name).filter((n) => n.toLowerCase() !== w.chosen.by.toLowerCase())))}">${esc(w.chosen.by)} chose this rule. It waits for a colleague's review.</p><p>${esc(w.chosen.statement)}</p></div>` : ""}
+${w.answered_by && !w.chosen ? `<p class="green-t small">Already answered by the rule in force "${esc(w.answered_by.rule_name)}". The draft rule if the answer is ${esc(w.answered_by.value)} matches it.</p>` : ""}
 ${w.sent_back ? `<p><span class="muted">Sent back by ${esc(w.sent_back.by)}: </span>${esc(w.sent_back.remark)}</p>` : ""}
 ${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeURIComponent(w.id)}" aria-label="Open: ${esc(w.name)}">Open</a></div>` : answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-label="Answer on the Harbour page: ${esc(w.name)}">Answer on the Harbour page</a></div>` : ""}
 </article>`).join("\n")
@@ -378,7 +381,7 @@ ${REVIEW_TEXT}
   const fill = (text, cls) => { for (const ul of lists) { ul.textContent = ''; line(ul, text, cls); } };
   if (lists.length) fetch('/ati/desk/consequences/' + encodeURIComponent(id)).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) })).then(({ status, body }) => {
     if (status !== 200) return fill(body.error || 'The rules agent did not answer.', 'muted');
-    for (const ul of lists) { ul.textContent = ''; for (const p of body['if_' + ul.getAttribute('data-cons')] || []) { const li = line(ul, p.point); if (p.touches) { const t = document.createElement('span'); t.className = 'touch'; t.textContent = p.touches; li.appendChild(t); } } }
+    for (const ul of lists) { ul.textContent = ''; for (const p of body['if_' + ul.getAttribute('data-cons')] || []) line(ul, typeof p === 'string' ? p : p.point); }
     const rel = $('related'); if (rel && (body.related || []).length) { rel.hidden = false; const ul = rel.querySelector('ul');
       for (const r of body.related) { const li = document.createElement('li'); const a = document.createElement('a'); a.href = '/ati/desk/decision/' + encodeURIComponent(r.id); a.textContent = r.name; li.appendChild(a); li.appendChild(document.createTextNode(': ' + r.why)); ul.appendChild(li); } }
   }).catch(() => fill('The rules agent did not answer.', 'muted'));
@@ -413,11 +416,16 @@ export function decisionPage(item, { done = null, nonce = "", people = [] } = {}
   if (!item) {
     return `${head("Decision")}<body><div class="page">${top}<section class="card"><h1>${done ? "This rule is in force" : "No decision waits under this address"}</h1>${done ? `<div class="rule"><p>${esc(done.statement)}</p></div><p class="soft">Chosen by ${esc(done.chosen_by)}${done.chosen_at ? ` on ${esc(stamp(done.chosen_at))}` : ""}. Approved by ${esc(done.reviewed_by)}${done.reviewed_at ? ` on ${esc(stamp(done.reviewed_at))}` : ""}.</p>` : ""}</section></div></body></html>`
   }
-  const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${value}"><li class="muted">The rules agent is working this out…</li></ul><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
+  // What the shop does today is known, so code says it, not the rules agent.
+  const now = (value) => item.today === "unknown" ? `<p class="today-line">What the shop does today gives no clear answer.</p>`
+    : item.today === value ? `<p class="today-line same">The shop already does this. Choosing it changes nothing in the shop.</p>`
+    : `<p class="today-line change">The shop does not do this yet. Choosing it makes this a change for the team.</p>`
+  const matches = (value) => item.answered_by?.value === value ? `<p class="tiny green-t">Matches the rule in force "${esc(item.answered_by.rule_name)}"</p>` : ""
+  const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p>${matches(value)}${now(value)}<p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${value}"><li class="muted">The rules agent is working this out…</li></ul><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
   const other = item.chosen ? (item.chosen.value === "yes" ? "no" : "yes") : ""
   const body = item.chosen
-    ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${item.chosen.value}"><li class="muted">The rules agent is working this out…</li></ul></div>
-<div class="rule plainrule"><p class="tiny muted">The draft rule that was not chosen</p><p>${esc(other === "yes" ? item.if_yes : item.if_no)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${other}"><li class="muted">The rules agent is working this out…</li></ul></div>
+    ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p>${now(item.chosen.value)}<p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${item.chosen.value}"><li class="muted">The rules agent is working this out…</li></ul></div>
+<div class="rule plainrule"><p class="tiny muted">The draft rule that was not chosen</p><p>${esc(other === "yes" ? item.if_yes : item.if_no)}</p>${now(other)}<p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${other}"><li class="muted">The rules agent is working this out…</li></ul></div>
 <p id="asked" class="sub" style="margin-top:14px" data-by="${esc(item.chosen.by)}" data-when="${esc(stamp(item.chosen.at))}" data-reviewers="${esc(JSON.stringify(people.map((p) => p.name).filter((n) => n.toLowerCase() !== item.chosen.by.toLowerCase())))}">${esc(item.chosen.by)} chose this rule on ${esc(stamp(item.chosen.at))}. It waits for a colleague's review. Open your own link to review it.</p>
 <div id="review" hidden>
 <div class="acts"><button id="approve" class="btn" type="button">Approve this rule</button></div>
@@ -426,6 +434,7 @@ export function decisionPage(item, { done = null, nonce = "", people = [] } = {}
 <div class="acts"><button id="back" class="btn plain" type="button">Send back to ${esc(item.chosen.by)}</button></div>
 </div>`
     : `${item.sent_back ? `<p class="said no" style="margin-top:14px">Sent back by ${esc(item.sent_back.by)} on ${esc(stamp(item.sent_back.at))}: ${esc(item.sent_back.remark)} (${esc(item.sent_back.chosen_by)} had chosen: ${esc(item.sent_back.statement)})</p>` : ""}
+${item.answered_by ? `<div class="answered"><p><b>Already answered by a rule in force.</b> The rule "${esc(item.answered_by.rule_name)}" reads: ${esc(item.answered_by.rule_statement)}</p><p class="small" style="margin-top:4px"><span class="muted">The rules agent: </span>${esc(item.answered_by.why)}</p><p class="small muted" style="margin-top:4px">A named person still chooses, and a colleague reviews.</p></div>` : ""}
 <div class="two">${rule("yes", item.if_yes)}${rule("no", item.if_no)}</div>
 <p class="small muted" style="margin-top:12px">Your choice goes to a colleague for review. It is in force only after that.</p>`
   return `${head(item.name)}
