@@ -377,6 +377,9 @@
     let handovers = [];
     const offer_ = (u) => (u?.percentage != null ? `${u.percentage}% off for ${u.audience === 'Members' ? 'members' : 'everyone'}${u.period?.starts_at ? `, ${String(u.period.starts_at).slice(0, 10)} to ${String(u.period.ends_at).slice(0, 10)}` : ''}` : '');
 
+    // The agent's words are shown as text. Only the address of a request's own trail on this service becomes a link.
+    const withTrail = (text) => esc(text).replace(/https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}(?![\w-])/g, (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+
     function detail(r) {
       if (!r.request) return '';
       const parts = [`<div class="side"><b>What I asked in your name</b><br>${esc(r.request)}</div>`];
@@ -452,7 +455,7 @@
         if (!speaker) return;
         el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
         el('talk').innerHTML = messages.length
-          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.front_door?.with_person ? `<div class="side">A person on the team got a mail about this. ${m.outcome ? esc(m.outcome) : `<button data-outcome="${esc(m.r.front_door.id)}">What became of it?</button>`}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
+          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${m.who === 'you' ? esc(m.text) : withTrail(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.front_door?.with_person ? `<div class="side">A person on the team got a mail about this. ${m.outcome ? esc(m.outcome) : `<button data-outcome="${esc(m.r.front_door.id)}">What became of it?</button>`}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
           : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
       };
