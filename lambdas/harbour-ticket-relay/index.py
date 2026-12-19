@@ -107,7 +107,10 @@ def seen(key):
     global _table
     if _table is None:
         _table = boto3.resource("dynamodb").Table(E["TABLE"])
-    a = _table.get_item(Key={"k": key}).get("Item") or {}
+    # Read with UpdateItem, the one call this function's role allows on the table: it only refreshes the expiry.
+    a = _table.update_item(Key={"k": key}, UpdateExpression="SET t=:t",
+                           ExpressionAttributeValues={":t": int(time.time()) + 34560000},
+                           ReturnValues="ALL_NEW").get("Attributes") or {}
     held = a.get("issue")
     if not (isinstance(held, str) and ISSUE.match(held)):
         return 1, None

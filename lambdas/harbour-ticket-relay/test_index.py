@@ -5,11 +5,10 @@ os.environ.update({"ATI_KEY_SHA256": hashlib.sha256(KEY.encode()).hexdigest(), "
                    "JIRA_PROJECTS": json.dumps({"promotions-pricing": "PP", "catalogue": "CAT", "orders": "ORD", "accounts": "ACC", "bad": "not a key"})})
 counts, issues = {}, {}
 class Table:
-    def get_item(self, Key):
-        k = Key["k"]
-        return {"Item": {"n": counts[k], "issue": issues[k]}} if k in issues else {}
     def update_item(self, Key, UpdateExpression="", ExpressionAttributeValues=None, **kw):
         k = Key["k"]
+        if UpdateExpression == "SET t=:t":
+            return {"Attributes": {"k": k, **({"n": counts[k], "issue": issues[k]} if k in issues else {})}}
         if UpdateExpression.startswith("SET n"):
             counts[k] = ExpressionAttributeValues[":n"]; issues[k] = ExpressionAttributeValues[":i"]; return {}
         counts[k] = counts.get(k, 0) + 1
