@@ -63,7 +63,7 @@ A change can have two parts, and it often needs both:
 Work it out in this order:
 1. Which page or part is the request about, and what does it read to show what it shows?
 2. Does the running shop hold what that page or part needs? If not, the data has a part.
-3. Would the shop front show changed data by itself? Look at "kept". Where the shop front keeps a list with no end date and what makes it ask again has nothing to do with this change, changed data stays unseen until the code changes. Then the code has a part too, and you say so plainly in its "why".
+3. Would the shop front show changed data by itself? Look at "kept". Where the shop front keeps a list with no end date and what makes it ask again has nothing to do with this change, changed data stays unseen until the code changes. Then the code has a part too, and you say so plainly in its "why". Say there too that this is a change for one time: once the shop front asks again, later changes to that data show by themselves.
 4. Does the request ask for something the pages do not do, or for other words on them? Then the code has a part.
 Where the pages already do what is asked once the data is there, change the data and leave the page's layout alone.
 
