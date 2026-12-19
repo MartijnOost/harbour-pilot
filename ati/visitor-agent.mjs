@@ -56,6 +56,9 @@ export const NODES = [
   { id: "catalogue", label: "Catalogue and stock", front_door: false },
   { id: "orders", label: "Orders, picking and delivery", front_door: false },
   { id: "accounts", label: "Customer accounts and loyalty", front_door: false },
+  // The shop customers see. It has no agent, but its team takes change requests from Harbour's own
+  // teams on its board, each with a draft by the developer agent.
+  { id: "shop", label: "Shop front", front_door: false, board: true },
 ]
 
 /** The visitor's side: one typed question per product, and two about the request itself. */
@@ -75,6 +78,11 @@ export const LINT = {
     true: "The request is about a customer's order, picking it in a store, or delivering it",
     false: "The request is not about orders, picking or delivery",
   },
+  about_shop: {
+    q: "Is the request about the shop front: the pages customers see, its layout, menus, categories or texts?",
+    true: "The request is about the shop customers see: its pages, layout, menus, categories, footer or texts",
+    false: "The request is not about how the shop customers see looks or reads",
+  },
   about_accounts: {
     q: "Is the request about customer accounts or loyalty points?",
     true: "The request is about a customer's account, membership or loyalty points",
@@ -92,13 +100,14 @@ export const LINT = {
   },
 }
 
-const NODE_QUESTION = { "promotions-pricing": "about_promotions", catalogue: "about_catalogue", orders: "about_orders", accounts: "about_accounts" }
+const NODE_QUESTION = { "promotions-pricing": "about_promotions", catalogue: "about_catalogue", orders: "about_orders", accounts: "about_accounts", shop: "about_shop" }
 
 const PATTERNS = {
   about_promotions: [/\b(promo(tion)?s?|discounts?|korting|campaigns?|price ?lists?|prices?|pricing|offers?|% ?off|\d{1,3} ?%)\b/i],
   about_catalogue: [/\b(catalogue|catalog|stock|inventory|assortment|product (page|description)s?)\b/i],
   about_orders: [/\b(orders?|delivery|deliveries|picking|pick-?up|shipment|shipping)\b/i],
   about_accounts: [/\b(accounts?|loyalty|points|membership|sign[- ]?up|log ?in)\b/i],
+  about_shop: [/\b(shop ?front|web ?shop|storefront|home ?page|front ?page|footer|header|menu|tab title|layout)\b/i],
   new_capability: [/\b(should be able|make it possible|add (a|the) (feature|rule|option|possibility)|new (feature|rule|option)|allow (us|me|teams?) to|can you build|support for|would like (it|the api|the product) to)\b/i],
   for_someone_else: [/\b(on behalf of|for the (other|market|fresh) (team|brand)|for another (team|brand))\b/i],
 }
@@ -390,6 +399,11 @@ export async function turn({ role, messages, product = null }, deps) {
     return { ...base, routed: { hold: "unclear" }, choices: [...NODES.map((n) => ({ id: n.id, label: n.label, agent: n.front_door })), { id: "none", label: "None of these" }], say: routed.reason }
   }
   if (routed.hold) return { ...base, routed: { hold: routed.hold }, say: routed.reason }
+  if (!routed.to.front_door && routed.to.board && !role.typed && !role.proposes && deps.changeRequest && deps.tickets !== false) {
+    // A Harbour team asks the shop front's team for a change: it goes on that team's board, with a draft.
+    const queued = await Promise.resolve(deps.changeRequest({ request, as: role.label, product: routed.to.id, product_label: routed.to.label, reference: deps.reference })).catch(() => null)
+    if (queued?.queued) return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false, change_request: true }, say: `This is for ${routed.to.label}. That service has no agent, so I put it on its team's board as a change request (reference ${deps.reference}). The developer agent adds a suggested change to the ticket; the team decides.` }
+  }
   if (!routed.to.front_door) {
     keep("no-agent", routed.to)
     return { ...base, routed: { to: routed.to.id, label: routed.to.label, front_door: false }, say: `This is for ${routed.to.label}. That service has no agent yet, so I cannot ask it in your name. ${LATER}` }

@@ -16,7 +16,7 @@ import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
-import { proposals } from "./developer.mjs"
+import { proposals, forPullRequests, changeRequest } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
@@ -526,7 +526,7 @@ function assessSoon() {
       .catch((error) => console.log(`Assessing agent could not run: ${String(error.message ?? error).slice(0, 160)}`))
   }, 50)
 }
-const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "none"]
+const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "shop", "none"]
 
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
@@ -574,6 +574,8 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
         return shown
       },
       tickets: source !== "tester",
+      // A change request for a service without an agent but with a board: the developer agent drafts, then the ticket is written.
+      changeRequest: source === "tester" ? null : (r) => { changeRequest({ ...r, now: new Date().toISOString() }).then((x) => console.log(`Change request ${r.reference}: ${JSON.stringify(x)}`)).catch((e) => console.log(`Change request ${r.reference} failed: ${String(e.message ?? e).slice(0, 160)}`)); return { queued: true } },
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
     })
@@ -792,8 +794,8 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/proposals") {
       // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.
-      const { based_on, proposals: list, declined } = proposals()
-      return send(200, { based_on, proposals: list, declined: declined ?? {} })
+      const state = proposals()
+      return send(200, { based_on: state.based_on, proposals: forPullRequests(state), declined: state.declined ?? {} })
     }
     if (req.method === "GET" && path === "/ati/clients") {
       // The client agents: who they are, their charters, and what they did and noticed.

@@ -13,7 +13,8 @@ const quiet = (...args) => { try { git(...args); return true } catch { return fa
 const api = (path, init = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json" } })
 
 // The agent may only touch the code behind the interface.
-const ALLOWED = /^backend\/apps\/backend\/src\/(lib|api)\/[A-Za-z0-9_.\/-]+\.(ts|js)$/
+// For a change request also: the shop's own pages, and the script that sets up its data.
+const ALLOWED = /^(backend\/apps\/backend\/src\/(lib|api)\/[A-Za-z0-9_.\/-]+\.(ts|js)|backend\/apps\/storefront\/src\/[A-Za-z0-9_.\/()\[\]-]+\.(ts|tsx)|backend\/apps\/backend\/src\/scripts\/seed-harbour\.ts)$/
 
 const TICKET = /^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$/
 const BOARD = "https://transformaitive.atlassian.net/browse/"
@@ -44,12 +45,12 @@ for (const p of proposals) {
   const body = [
     `<!-- developer-agent:${p.finding_id} -->`,
     `**Ticket:** [${p.ticket}](${BOARD}${p.ticket}). The team prioritises this there; this draft is the suggested change for it.`,
-    "", `**Finding:** ${p.finding}`,
-    "", "**What was seen**", p.seen || "(no evidence recorded)",
+    "", p.request ? `**Change request:** ${p.seen}` : `**Finding:** ${p.finding}`,
+    ...(p.request ? [] : ["", "**What was seen**", p.seen || "(no evidence recorded)"]),
     "", "**What this changes**", p.explanation || "(no explanation given)",
     ...(p.also_affects ? ["", "**Also affects**", p.also_affects] : []),
     "", `**Syntax check:** ${syntax}. The code was not run and no tests were run.`,
-    "", "Drafted by the Harbour developer agent from the finding, the rules the team confirmed and the code. It is a draft: an engineer on the team takes it over, changes or replaces it, and the team reviews and tests it like any other work. Nothing is deployed until this is merged; after that the QA agent checks within the hour whether the finding holds.",
+    "", `Drafted by the Harbour developer agent from ${p.request ? "the request and the code" : "the finding, the rules the team confirmed and the code"}. It is a draft: an engineer on the team takes it over, changes or replaces it, and the team reviews and tests it like any other work. Nothing is deployed until this is merged${p.request ? "." : "; after that the QA agent checks within the hour whether the finding holds."}`,
   ].join("\n")
   const made = await api("/pulls", { method: "POST", body: JSON.stringify({ title: `${p.ticket}: Proposed fix: ${p.finding}`.slice(0, 120), head: branch, base: "main", body, draft: true }) })
   const json = await made.json().catch(() => ({}))
