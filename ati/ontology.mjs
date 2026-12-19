@@ -160,6 +160,8 @@ export function standingQuestions(file = STANDING) {
       about: String(q.about ?? ""), question: String(q.question), why_it_matters: String(q.why_it_matters ?? ""),
       yes_no: true, today: ["yes", "no"].includes(q.today) ? q.today : "unknown",
       if_yes: String(q.if_yes), if_no: String(q.if_no), answer: "", from: "a QA finding",
+      // The day the question was first put to the team, for the rules desk.
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(q.since ?? "") ? { since: q.since } : {}),
     }))
   } catch { return [] }
 }
