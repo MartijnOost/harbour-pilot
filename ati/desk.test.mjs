@@ -74,6 +74,27 @@ test("a rule nobody worded yet still shows, under its own id", () => {
   assert.equal(v.rules.length, 8)
 })
 
+test("an answer of the team leaves the waiting list and shows among the rules in force", () => {
+  const answered = q({ id: "done", about: "Promotions that run together", answered: { statement: "They may not.", text: "No", at: "2026-12-19T09:00:00Z" } })
+  const held = [
+    { statement: "A promotion may give at most 25% discount.", from: "confirmed rule, enforced by the API as written" },
+    { statement: "They may not. (meant: a customer never gets more than the maximum)", from: "team answer" },
+    { statement: "A campaign belongs to one brand.", from: "confirmed ontology" },
+    { statement: "  ", from: "team answer" },
+  ]
+  const v = view({ questions: [answered, q({ id: "open" })], held })
+  assert.deepEqual(v.waiting.map((w) => w.id), ["open"])
+  assert.deepEqual(v.rules.slice(6), [
+    { id: "answer-1", name: "Promotions that run together", rule: "They may not. (meant: a customer never gets more than the maximum)", setting: "", kept_as: "answer", checked: null },
+    { id: "answer-2", name: "Answer of the team", rule: "A campaign belongs to one brand.", setting: "", kept_as: "answer", checked: null },
+  ], "the rule kept as data has its own row already, and is not listed twice")
+  const page = deskPage(v)
+  assert.match(page, /8 rules\. 1 is kept as data, 5 are still in the shop's code, 2 are an answer of the team\./)
+  assert.match(page, /<strong>Promotions that run together\.<\/strong> They may not\. \(meant: a customer never gets more than the maximum\)<\/th>\n<td><span class="muted">None<\/span><\/td>\n<td><span class="pill line">Answer<\/span><\/td>\n<td><span class="muted">Not counted<\/span><\/td>/)
+  assert.match(page, /Kept as an answer: the team confirmed it in answer to a question\./)
+  assert.doesNotMatch(deskPage(view()), /Kept as an answer/, "said only when there is one")
+})
+
 test("what waits is every question without an answer, the oldest first", () => {
   const questions = [
     q({ id: "e1", about: "Campaign dates", from: undefined }),

@@ -6,7 +6,8 @@
  *   waiting   the questions the QA agent and the explorer put to the team that nobody has answered
  *   rules     the rules the shop enforces for this service, worded for people
  *             (ontology/promotions-pricing.desk.json), with where each rule is kept (as data, or in the
- *             shop's code) and how often the shop checked it
+ *             shop's code) and how often the shop checked it; and after them what the team confirmed in
+ *             answer to a question, which the wrap holds every request against
  *   people    the named people of the service (people.mjs)
  *
  * Nothing here decides or changes a rule. Choosing a rule on the desk, a colleague's review, conflicts
@@ -38,10 +39,11 @@ const shown = (setting) => (setting ? (setting.value === undefined ? setting.lab
  *   confirmed   the rules kept as data (rules-in-force.mjs)
  *   checks      how often the shop checked each rule since it started (GET /store/harbour/rules), or null
  *   questions   the questions put to the team, each with `answered` once it has an answer (ontology.mjs)
+ *   held        what the team confirmed and the wrap holds requests against: { statement, from } (teamRules())
  *   people      the named people of the service, by name
  *   others      the labels of the services that are not on the desk
  */
-export function deskView({ register, confirmed = [], checks = null, questions = [], people = [], others = [] }) {
+export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [] }) {
   const counted = checks?.by_rule && typeof checks.by_rule === "object" ? checks.by_rule : null
   const times = (id) => (counted ? (Number(counted[id]?.confirmed) || 0) + (Number(counted[id]?.built_in) || 0) : null)
   const asData = (id) => confirmed.find((r) => r.id === id) ?? null
@@ -58,6 +60,16 @@ export function deskView({ register, confirmed = [], checks = null, questions = 
     known.add(id)
     const data = asData(id)
     rules.push({ id, name: clip(id, 60), rule: data ? clip(data.statement, 300) : "Not worded for people yet.", setting: "", kept_as: data ? "data" : "code", checked: times(id), unworded: true })
+  }
+
+  // What the team confirmed in answer to a question. The shop's code does not check these; the wrap does, on every request.
+  // A rule kept as data is in that list too, and already has its row above.
+  let answer = 0
+  for (const h of held) {
+    const statement = clip(h?.statement, 400)
+    if (!statement || confirmed.some((r) => r.statement === statement) || rules.some((r) => r.rule === statement)) continue
+    const asked = questions.find((q) => q?.answered?.statement && (statement === q.answered.statement || statement.startsWith(`${q.answered.statement} (meant: `)))
+    rules.push({ id: `answer-${++answer}`, name: clip(asked?.about, 60) || "Answer of the team", rule: statement, setting: "", kept_as: "answer", checked: null })
   }
 
   const open = questions.filter((q) => q && !q.answered && clip(q.question, 1)).map((q) => ({
@@ -112,7 +124,7 @@ h3{font-size:15px;line-height:1.35;font-weight:600;margin-bottom:6px}
 .item p{margin-bottom:6px}
 .meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
-.amber{background:#3a2f14;color:#f0cf8a}.green{background:#1f3a2e;color:#9be3bd}.grey{background:#222a27;color:#c4cec9}
+.amber{background:#3a2f14;color:#f0cf8a}.green{background:#1f3a2e;color:#9be3bd}.grey{background:#222a27;color:#c4cec9}.line{box-shadow:inset 0 0 0 1px #3b4a44;color:#e9eeeb}
 .item .go{margin-top:auto;padding-top:6px;text-align:right}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #6fcf9f;background:transparent;color:#9be3bd;font-weight:600;text-decoration:none}
 .btn.plain{border-color:#3b4a44;color:#e9eeeb;font-weight:400}
@@ -216,13 +228,15 @@ ${answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-labe
 </article>`).join("\n")
 
   const data = view.rules.filter((r) => r.kept_as === "data").length
-  const code = view.rules.length - data
+  const answers = view.rules.filter((r) => r.kept_as === "answer").length
+  const code = view.rules.length - data - answers
   const be = (k) => (k === 1 ? "is" : "are")
+  const KEPT = { data: ["green", "Data"], code: ["grey", "Code"], answer: ["line", "Answer"] }
   const rows = view.rules.map((r) => `<tr>
 <th scope="row"><strong>${esc(r.name)}.</strong> ${esc(r.rule)}</th>
 <td>${r.setting ? esc(r.setting) : '<span class="muted">None</span>'}</td>
-<td><span class="pill ${r.kept_as === "data" ? "green" : "grey"}">${r.kept_as === "data" ? "Data" : "Code"}</span></td>
-<td>${r.checked === null ? '<span class="muted">Not known</span>' : count(r.checked)}</td>
+<td><span class="pill ${KEPT[r.kept_as][0]}">${KEPT[r.kept_as][1]}</span></td>
+<td>${r.kept_as === "answer" ? '<span class="muted">Not counted</span>' : r.checked === null ? '<span class="muted">Not known</span>' : count(r.checked)}</td>
 </tr>`).join("\n")
   const c = view.checks
   const checkedNote = c ? `Times checked: since the shop was last started${c.since ? `, on ${esc(moment(c.since))}` : ""}.${c.total ? ` ${count(c.on_data)} of ${count(c.total)} checks ran on rules kept as data${c.share_on_data === null ? "" : ` (${esc(c.share_on_data)}%)`}.` : ""}` : "Times checked: the shop did not answer just now, so the counts are not shown."
@@ -259,7 +273,7 @@ ${n ? `<div class="items">\n${items}\n</div>` : '<p class="muted">Nothing waits.
 <div class="row">
 <section class="card rules">
 <h2>Rules in force for ${label}</h2>
-<p class="sub">${view.rules.length} ${view.rules.length === 1 ? "rule" : "rules"}. ${data} ${be(data)} kept as data, ${code} ${be(code)} still in the shop's code.</p>
+<p class="sub">${view.rules.length} ${view.rules.length === 1 ? "rule" : "rules"}. ${data} ${be(data)} kept as data, ${code} ${be(code)} still in the shop's code${answers ? `, ${answers} ${be(answers)} an answer of the team` : ""}.</p>
 <div class="scroll">
 <table>
 <thead><tr><th scope="col" style="width:54%">Rule</th><th scope="col" style="width:22%">Setting</th><th scope="col" style="width:10%">Kept as</th><th scope="col" style="width:14%">Times checked</th></tr></thead>
@@ -270,6 +284,7 @@ ${rows}
 </div>
 <ul class="notes">
 <li>Kept as data: the team changes the rule without a change to the code. Kept as code: a change needs a developer.</li>
+${answers ? "<li>Kept as an answer: the team confirmed it in answer to a question. The wrap holds every request against it; the shop's own code does not check it.</li>" : ""}
 <li>${checkedNote}</li>
 <li>The shop enforces these rules. The names and the wording here are written for people, and are kept apart from the code.</li>
 ${view.other_services.length ? `<li>Harbour's other services are not on the desk yet: ${esc(view.other_services.join("; "))}.</li>` : ""}

@@ -636,6 +636,7 @@ async function deskData() {
   return deskView({
     register: DESK, confirmed: confirmedRules(), checks,
     questions: currentDraft()?.questions ?? standingQuestions(),
+    held: teamRules(),
     people: people.names(DESK.service.id),
     others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
   })
