@@ -402,7 +402,7 @@ ${REVIEW_TEXT}
 const stamp = (iso) => (iso ? moment(iso) : "")
 
 /** One decision as a page: the question, the two rules it can become, and where it stands. `item` is one of view.waiting, or null. */
-export function decisionPage(item, { done = null, nonce = "", people = [] } = {}) {
+export function decisionPage(item, { done = null, nonce = "", people = [], read = "" } = {}) {
   const head = (title) => `<!doctype html>
 <html lang="en">
 <head>
@@ -452,7 +452,8 @@ ${body}
 </section>
 <section class="card agent">
 <h2>Rules agent</h2>
-<p class="sub">It worked out what each rule would change from the rules in force and the other open decisions. It names no favourite: you choose.</p>
+<p class="sub">It keeps the whole system in view: the rules in force, the other open decisions, and what happened in the system. It names no favourite: you choose.</p>
+${read ? `<p class="small muted" style="margin-top:4px">${esc(read)}</p>` : ""}
 <div id="related" hidden><p class="tiny muted" style="margin-top:10px">Other open decisions that touch this one</p><ul class="cons"></ul></div>
 <div id="talk" aria-live="polite"></div>
 <label for="q">Ask the rules agent about this decision</label>

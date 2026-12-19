@@ -264,6 +264,7 @@ test("a decision's page leaves room for the rules agent under each draft rule, a
   const first = decisionPage(view({ questions: [q()] }).waiting[0])
   assert.deepEqual((first.match(/data-cons="(yes|no)"/g) ?? []), ['data-cons="yes"', 'data-cons="no"'])
   assert.match(first, /<h2>Rules agent<\/h2>[^]*It names no favourite: you choose\.[^]*id="q"[^]*id="send"/)
+  assert.match(decisionPage(view({ questions: [q()] }).waiting[0], { read: "It read the last 30 days: 3 requests." }), /It names no favourite: you choose\.<\/p>\n<p class="small muted"[^>]*>It read the last 30 days: 3 requests\.<\/p>/)
   assert.match(first, /written by AI and can be wrong: check what matters before you choose\. Your questions and its answers are not kept\./)
   const review = decisionPage(view({ questions: [q()], choices: { q1: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" } } }).waiting[0])
   assert.match(review, /They may not\.<\/p>[^]*data-cons="no"[^]*The draft rule that was not chosen<\/p><p>They may\.<\/p>[^]*data-cons="yes"/, "the reviewer sees both rules and what each would change")

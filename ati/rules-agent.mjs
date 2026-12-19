@@ -13,9 +13,9 @@ import { createHash } from "node:crypto"
 
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
 // Raised when the instructions change, so that what was worked out before is worked out again.
-const VERSION = 2
+const VERSION = 3
 
-export const CONSEQUENCES = `You are the rules agent of a retailer's system. A team must choose between two draft rules. You get the decision, the rules in force for this service, the other open decisions, and the other services of the system. Work out what each draft rule would change in the system as a whole: for running promotions, for the rules in force, for other teams, for customers, for the other open decisions.
+export const CONSEQUENCES = `You are the rules agent of a retailer's system. A team must choose between two draft rules. You get the decision, the rules in force for this service, the other open decisions, the other services of the system, and its history: the requests of recent weeks and how they were handled, asks that came back, QA checks that fail, and decisions people made. Work out what each draft rule would change in the system as a whole: for running promotions, for the rules in force, for other teams, for customers, for the other open decisions. Where the history holds real cases or counts that bear on this decision, use them ("asked 4 times in the last 30 days").
 
 Use only what you are given. Where you cannot tell, say so in a point ("Not known from what the desk holds: ..."). Use no number that is not in what you are given. Name no favourite and give no advice: both lists are equally factual. Do not say whether the shop already does what a rule says: the desk states that itself. Plain business language, no jargon.
 
@@ -25,7 +25,7 @@ Reply with only strict JSON:
  "related": [{"id": "the id of another open decision that asks the same thing or depends on this one", "why": "one plain sentence, at most 20 words"}]}
 At most 4 points per rule, the most important first. At most 3 related decisions; none is fine.`
 
-export const ANSWER = `You are the rules agent of a retailer's system. A person is deciding between two draft rules, or reviewing a colleague's choice, and asks you a question. You get the decision, what you worked out earlier, the rules in force, the other open decisions, and the conversation so far.
+export const ANSWER = `You are the rules agent of a retailer's system. A person is deciding between two draft rules, or reviewing a colleague's choice, and asks you a question. You get the decision, what you worked out earlier, the rules in force, the other open decisions, the history of the system (recent requests and how they were handled, asks that came back, failing QA checks, decisions people made), and the conversation so far. Use real cases and counts from the history where they help.
 
 Answer the question from what you are given, in plain business language, in at most 80 words. Where you cannot tell, say what is not known and who would know. Use no number that is not in what you are given. Name no favourite, give no advice on which rule to choose, and decide nothing: the people choose.
 
@@ -50,6 +50,7 @@ export function about(item, view) {
     rules_in_force: (view.rules ?? []).map((r) => ({ name: r.name, rule: r.rule, setting: r.setting || undefined, times_checked: r.checked ?? undefined })),
     other_open_decisions: (view.waiting ?? []).filter((w) => w.id !== item.id).map((w) => ({ id: w.id, name: w.name, question: w.question })),
     other_services: view.other_services ?? [],
+    ...(view.history ? { history: view.history } : {}),
   }
 }
 
@@ -76,7 +77,7 @@ export function makeRulesAgent({ file, model, now = () => new Date() } = {}) {
     /** What was worked out earlier for this decision as it stands now, or null. */
     held(item, view) {
       const k = kept.consequences[item.id]
-      return k && k.based_on === hash(about(item, view).decision) ? k : null
+      return k && k.based_on === hash([about(item, view).decision, now().toISOString().slice(0, 10)]) ? k : null
     },
 
     /** Works out what each draft rule would change. Kept until the decision itself changes. Resolves to [status, body]. */
@@ -92,7 +93,7 @@ export function makeRulesAgent({ file, model, now = () => new Date() } = {}) {
           const reply = json(await model(CONSEQUENCES, given, 3000))
           const open = new Map(context.other_open_decisions.map((d) => [d.id, d.name]))
           const result = {
-            based_on: hash(context.decision),
+            based_on: hash([context.decision, now().toISOString().slice(0, 10)]),
             at: now().toISOString(),
             if_yes: points(reply.if_yes, given), if_no: points(reply.if_no, given),
             related: (Array.isArray(reply.related) ? reply.related : []).filter((r) => open.has(String(r?.id))).slice(0, 3)
