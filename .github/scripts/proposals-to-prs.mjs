@@ -1,5 +1,6 @@
-// Turns each proposal of the developer agent into a branch and a pull request.
-// It never merges: a person on the team reviews and decides.
+// Turns each proposal of the developer agent into a branch and a draft pull request.
+// The backlog comes first: a proposal without a ticket on the team's board is skipped, and the
+// pull request names its ticket. It never merges: a person on the team reviews and decides.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 
@@ -14,7 +15,11 @@ const api = (path, init = {}) => fetch(`https://api.github.com/repos/${repo}${pa
 // The agent may only touch the code behind the interface.
 const ALLOWED = /^backend\/apps\/backend\/src\/(lib|api)\/[A-Za-z0-9_.\/-]+\.(ts|js)$/
 
+const TICKET = /^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$/
+const BOARD = "https://transformaitive.atlassian.net/browse/"
+
 for (const p of proposals) {
+  if (typeof p.ticket !== "string" || !TICKET.test(p.ticket)) { console.log(`Skipped ${p.finding_id}: it has no ticket on the board yet.`); continue }
   const branch = `agent-fix/${String(p.finding_id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60)}`
   if (!ALLOWED.test(p.file) || p.file.includes("..") || !existsSync(p.file)) { console.log(`Skipped ${p.finding_id}: ${p.file} is outside what the agent may change.`); continue }
   git("checkout", "-q", "-B", branch, "origin/main")
@@ -38,14 +43,15 @@ for (const p of proposals) {
   if (Array.isArray(open) && open.length) { console.log(`Pull request #${open[0].number} is open for ${branch}.`); continue }
   const body = [
     `<!-- developer-agent:${p.finding_id} -->`,
-    `**Finding:** ${p.finding}`,
+    `**Ticket:** [${p.ticket}](${BOARD}${p.ticket}). The team prioritises this there; this draft is the suggested change for it.`,
+    "", `**Finding:** ${p.finding}`,
     "", "**What was seen**", p.seen || "(no evidence recorded)",
     "", "**What this changes**", p.explanation || "(no explanation given)",
     ...(p.also_affects ? ["", "**Also affects**", p.also_affects] : []),
     "", `**Syntax check:** ${syntax}. The code was not run and no tests were run.`,
-    "", "Drafted by the Harbour developer agent from the finding, the rules the team confirmed and the code. It is a proposal: a person on the team reviews it and decides. Nothing is deployed until this is merged; after that the QA agent checks within the hour whether the finding holds.",
+    "", "Drafted by the Harbour developer agent from the finding, the rules the team confirmed and the code. It is a draft: an engineer on the team takes it over, changes or replaces it, and the team reviews and tests it like any other work. Nothing is deployed until this is merged; after that the QA agent checks within the hour whether the finding holds.",
   ].join("\n")
-  const made = await api("/pulls", { method: "POST", body: JSON.stringify({ title: `Proposed fix: ${p.finding}`.slice(0, 120), head: branch, base: "main", body }) })
+  const made = await api("/pulls", { method: "POST", body: JSON.stringify({ title: `${p.ticket}: Proposed fix: ${p.finding}`.slice(0, 120), head: branch, base: "main", body, draft: true }) })
   const json = await made.json().catch(() => ({}))
   if (made.ok) {
     console.log(`Opened pull request #${json.number}.`)

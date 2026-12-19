@@ -3,8 +3,13 @@
  *
  * It reads the finding (what the QA agent or an explorer saw), the rules the team confirmed,
  * and the code behind the interface, and proposes the smallest change that makes the API do
- * what the rule says. The proposal is text only. A workflow on GitHub turns it into a pull
- * request; a person on the team reviews and merges. Nothing reaches the running API before that.
+ * what the rule says. The proposal is text only.
+ *
+ * The backlog comes first. Every finding it looked at becomes a ticket on the owning team's board,
+ * with the suggested change in it (or why it has none). Only a proposal that has its ticket is
+ * turned into a pull request, by a workflow on GitHub: a draft that names the ticket, as the ticket
+ * names the pull request. So each change is on record twice, and the team prioritises, reviews and
+ * tests it like any other work. A person on the team merges. Nothing reaches the running API before that.
  *
  * It drafts at most one proposal per run, and again only when the code changed.
  */
@@ -18,6 +23,8 @@ const KEY = process.env.JEV_KEY
 const OUT = new URL("./proposals.json", import.meta.url)
 const OWNER = "Promotions & Pricing"
 const MAX_OPEN = 3
+const MAX_TICKETS = 2 // per run: the board has a daily limit, shared with visitors' requests
+const PULLS = "https://github.com/MartijnOost/harbour-pilot/pulls"
 
 const SYSTEM = `You are a developer on the team that owns this API. You get one finding (something the API does that it should not), the rules the team confirmed, and the code behind the API.
 
@@ -48,18 +55,67 @@ export function apply(text, edits) {
   return out === text ? null : out
 }
 
-export async function develop({ findings, rules, now }) {
+const slug = (id) => String(id).toLowerCase().replace(/[^a-z0-9-]/g, "-")
+const short = (text) => createHash("sha1").update(String(text)).digest("hex").slice(0, 8)
+/** The branch a proposal gets. The workflow that opens the pull request uses the same name. */
+export const branchOf = (id) => `agent-fix/${slug(id).slice(0, 60)}`
+/** One ticket per finding: the board keeps one ticket per theme, and a later draft becomes a comment on it. */
+export const themeOf = (id) => `fix-${slug(id).replace(/^-+|-+$/g, "").slice(0, 17).replace(/-+$/, "")}-${short(id)}`
+
+/** The ticket for a finding: what was seen, and the suggested change or why there is none. */
+export function findingTicket({ id, title, seen, proposal, why_not }) {
+  const cut = (text, n) => String(text ?? "").replace(/\s+\n/g, "\n").slice(0, n)
+  const lines = [`The QA agent or an explorer found: ${title}`, "", "What was seen:", cut(seen, 600) || "(no evidence recorded)", ""]
+  if (proposal) {
+    lines.push("Suggested change, drafted by the developer agent:", cut(proposal.explanation, 600) || "(no explanation given)", `File: ${proposal.file}`)
+    for (const e of proposal.edits) lines.push("Replace:", cut(e.find, 500), "With:", cut(e.replace, 500))
+    if (proposal.also_affects) lines.push("", `Also affects: ${cut(proposal.also_affects, 300)}`)
+    lines.push("", `A draft pull request with this change follows within the hour and names this ticket: ${PULLS}?q=${encodeURIComponent(`is:pr head:${branchOf(id)}`)}`,
+      "It is a suggestion. The team decides when this is done, changes or replaces the draft, and reviews and tests it like any other work.")
+  } else {
+    lines.push("The developer agent has no suggested change:", cut(why_not, 300) || "It found no safe change in this code.", "", "There is no pull request for this ticket.")
+  }
+  return { summary: `Finding: ${title}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["finding", "developer-agent"], product: "promotions-pricing", theme: themeOf(id) }
+}
+
+const board = async (ticket) => (await import("./visitor-agent.mjs")).openTicket(ticket)
+
+export async function develop({ findings, rules, now, ticket = board }) {
   const sources = files().map((p) => ({ path: p, text: readFileSync(join(REPO, p), "utf8") })).filter((f) => f.text.length < 30000)
   const based_on = createHash("sha1").update(JSON.stringify(sources)).digest("hex").slice(0, 12)
   let state = proposals()
   // The code changed: earlier proposals were written against other code.
-  if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {} }
+  // The tickets stay: a finding keeps its ticket when it gets a new draft.
+  if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {}, tickets: state.tickets ?? {} }
+  state.tickets ??= {}
   // A finding that holds again needs no proposal any more.
   const open = findings.filter((f) => f.status === "fail" && f.owner === OWNER && ["rule", "meaning"].includes(f.kind))
   state.proposals = state.proposals.filter((p) => open.some((f) => f.id === p.finding_id))
+  for (const id of Object.keys(state.tickets)) if (!open.some((f) => f.id === id)) delete state.tickets[id]
   const next = open.find((f) => !state.tried[f.id])
-  const stats = { open: open.length, proposed: state.proposals.length, drafted: null, error: null }
+  const stats = { open: open.length, proposed: state.proposals.length, drafted: null, error: null, tickets: 0, no_ticket: null }
   const save = () => writeFileSync(OUT, JSON.stringify(state, null, 1))
+  // The backlog first: every proposal, and every finding the agent had no change for, gets its ticket.
+  // What was already written to the board in the same words is not written again.
+  const file = async () => {
+    const wanted = [
+      ...state.proposals.map((p) => ({ id: p.finding_id, title: p.finding, seen: p.seen, proposal: p })),
+      ...open.filter((f) => state.declined?.[f.id] && !state.proposals.some((p) => p.finding_id === f.id)).map((f) => ({ id: f.id, title: f.title, seen: f.evidence, why_not: state.declined[f.id] })),
+    ]
+    let written = 0
+    for (const w of wanted) {
+      const t = findingTicket(w)
+      const mark = short(t.description)
+      if (state.tickets[w.id]?.mark !== mark && written < MAX_TICKETS) {
+        written++
+        const r = await Promise.resolve(ticket(t)).catch(() => ({ created: false, why: "The ticket board did not answer." }))
+        if (r?.created && r.key) { state.tickets[w.id] = { key: r.key, mark }; stats.tickets++ } else stats.no_ticket = String(r?.why ?? "The ticket board did not answer.").slice(0, 120)
+      }
+      // A proposal without a ticket stays here: no pull request is opened for it.
+      if (w.proposal) w.proposal.ticket = state.tickets[w.id]?.key ?? null
+    }
+  }
+  await file()
   if (!next || state.proposals.length >= MAX_OPEN) { save(); return stats }
   if (!AGENT_URL && !process.env.DEVELOPER_FIXTURE) { save(); return { ...stats, error: "no model to draft with" } }
   try {
@@ -99,6 +155,7 @@ export async function develop({ findings, rules, now }) {
       state.declined = { ...(state.declined ?? {}), [next.id]: String(d.why_not ?? "The proposed change did not apply to the code.").slice(0, 300) }
     }
     stats.proposed = state.proposals.length
+    await file()
     save()
     return stats
   } catch (error) {

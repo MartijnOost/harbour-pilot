@@ -1,5 +1,6 @@
 name: Developer agent proposals to pull requests
-# Turns what the developer agent drafted into pull requests. It never merges: a person on the team reviews and decides.
+# Turns what the developer agent drafted into draft pull requests, each naming its ticket on the team's board.
+# A proposal without a ticket is skipped. It never merges: a person on the team reviews and decides.
 on:
   schedule:
     - cron: "37 * * * *"
