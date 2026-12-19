@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, LAND, DRAFT } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { standInShop } from "./standin-shop.mjs"
@@ -465,4 +465,12 @@ test("only a Harbour team's request for a change becomes a change request", asyn
     assert.equal((await turn({ role: team, messages }, { ...deps, changeRequest: () => ({ queued: false }) })).routed.change_request, undefined)
     assert.equal(queued.length, 2)
   } finally { delete process.env.VISITOR_AGENT_FIXTURE; delete process.env.VISITOR_LINT_FIXTURE }
+})
+
+test("a ticket's title says what is asked, and is never cut in the middle of a word", () => {
+  assert.equal(titleOf("On behalf of the Harbour Fresh marketing team: please make the home page of our shop show products grouped by aisle (Dairy, Bakery, Produce and so on), instead of the empty page it shows now."), "Change request: Make the home page of our shop show products grouped by aisle (Dairy, Bakery, Produce and so on), instead of…")
+  assert.equal(titleOf("Remove the Medusa links from the footer."), "Change request: Remove the Medusa links from the footer.")
+  assert.equal(titleOf("  "), "Change request: A change")
+  assert.ok(titleOf("word ".repeat(100)).length <= 127)
+  assert.equal(partTicket({ ref: "H-7K3Q9A", request: "On behalf of us: please remove the footer", as: "a", landing: {}, part: { service: "shop", way: "none", why: "x" } }).summary, "Change request: Remove the footer")
 })

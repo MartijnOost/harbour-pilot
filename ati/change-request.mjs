@@ -52,6 +52,15 @@ const parse = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"),
 /** A model sometimes answers in a form that cannot be read. One more try, then it is an error. */
 const readable = async (ask) => { try { return parse(await ask()) } catch (error) { if (!(error instanceof SyntaxError)) throw error; return parse(await ask()) } }
 const themeOf = (ref) => `req-${String(ref).toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20)}`
+/**
+ * The title of a ticket: what is asked, without the opening that only says for whom, and cut at a word, never in one.
+ */
+export function titleOf(request, n = 110) {
+  let t = clip(request, 500).replace(/^on behalf of [^:]{1,80}:\s*/i, "").replace(/^please\s+/i, "")
+  t = t ? t[0].toUpperCase() + t.slice(1) : "A change"
+  if (t.length > n) t = `${t.slice(0, n).replace(/\s+\S*$/, "").replace(/[,;:(]+$/, "")}…`
+  return `Change request: ${t}`
+}
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 export const LAND = `You are the developer agent of Harbour Group, a food retailer. Someone at Harbour asked for a change to the online shop. You work out where the change has to happen. You do not make it.
@@ -256,7 +265,7 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
     lines.push(order)
   }
   return {
-    summary: `Change request: ${cut(request, 100)}`.slice(0, 120), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"],
+    summary: titleOf(request), description: lines.join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"],
     product: part.service, count: false, theme: themeOf(ref), ...(other?.key ? { relates: [other.key] } : {}),
   }
 }
@@ -284,7 +293,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
   /** A line on a ticket that is already on the board. The board keeps one ticket per request and team; what follows becomes a comment. */
   const comment = async (r, p, lines) => {
     if (!p?.key) return
-    const sent = await Promise.resolve(ticket({ summary: `Change request: ${r.request}`.slice(0, 120), description: lines.filter(Boolean).join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product: p.service, count: false, theme: themeOf(r.ref) })).catch(() => null)
+    const sent = await Promise.resolve(ticket({ summary: titleOf(r.request), description: lines.filter(Boolean).join("\n").slice(0, 5800), labels: ["change-request", "developer-agent"], product: p.service, count: false, theme: themeOf(r.ref) })).catch(() => null)
     if (!sent?.created) log(`Change request ${r.ref}: a comment for ${p.key} did not reach the board.`)
   }
 
@@ -447,7 +456,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
         if (!p) continue
         const other = r.parts.find((x) => x !== p && x.key)
         out.push({
-          finding_id: themeOf(r.ref), finding: `Change request: ${clip(r.request, 90)}`, seen: `${r.as} asked: ${r.request}`,
+          finding_id: themeOf(r.ref), finding: titleOf(r.request), seen: `${r.as} asked: ${r.request}`,
           changes: p.proposal.changes, file: p.proposal.changes[0].file, edits: p.proposal.changes[0].edits,
           explanation: p.proposal.explanation, also_affects: p.proposal.also_affects, drafted_at: p.proposal.drafted_at, request: true, ticket: p.key,
           ...(other ? { other_ticket: other.key, other_team: labelOf(other) } : {}),

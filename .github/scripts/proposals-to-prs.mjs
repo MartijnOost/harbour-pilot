@@ -71,7 +71,7 @@ for (const p of proposals) {
     "", `**Syntax check:** ${syntax}. The code was not run and no tests were run.`,
     "", `Drafted by the Harbour developer agent from ${p.request ? "the request, the code and what the shop held when it was asked" : "the finding, the rules the team confirmed and the code"}. It is a draft: an engineer on the team takes it over, changes or replaces it, and the team reviews and tests it like any other work. Nothing is deployed until this is merged${p.request ? "." : "; after that the QA agent checks within the hour whether the finding holds."}`,
   ].join("\n")
-  const made = await api("/pulls", { method: "POST", body: JSON.stringify({ title: `${p.ticket}: Proposed fix: ${p.finding}`.slice(0, 120), head: branch, base: "main", body, draft: true }) })
+  const made = await api("/pulls", { method: "POST", body: JSON.stringify({ title: p.request ? `${p.ticket}: ${p.finding}`.slice(0, 200) : `${p.ticket}: Proposed fix: ${p.finding}`.slice(0, 120), head: branch, base: "main", body, draft: true }) })
   const json = await made.json().catch(() => ({}))
   if (made.ok) {
     console.log(`Opened pull request #${json.number}.`)
