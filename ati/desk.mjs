@@ -43,7 +43,7 @@ const shown = (setting) => (setting ? (setting.value === undefined ? setting.lab
  *   people      the named people of the service, by name
  *   others      the labels of the services that are not on the desk
  */
-export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [] }) {
+export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [], choices = {} }) {
   const counted = checks?.by_rule && typeof checks.by_rule === "object" ? checks.by_rule : null
   const times = (id) => (counted ? (Number(counted[id]?.confirmed) || 0) + (Number(counted[id]?.built_in) || 0) : null)
   const asData = (id) => confirmed.find((r) => r.id === id) ?? null
@@ -72,11 +72,18 @@ export function deskView({ register, confirmed = [], checks = null, questions = 
     rules.push({ id: `answer-${++answer}`, name: clip(asked?.about, 60) || "Answer of the team", rule: statement, setting: "", kept_as: "answer", checked: null })
   }
 
-  const open = questions.filter((q) => q && !q.answered && clip(q.question, 1)).map((q) => ({
-    kind: "decision", id: String(q.id ?? ""), name: clip(q.about, 80) || "A question for the team", question: clip(q.question, 400), why: clip(q.why_it_matters, 400),
-    today: ["yes", "no"].includes(q.today) ? q.today : "unknown", from: q.from === "a QA finding" ? "a QA finding" : "the explorer",
-    ...(q.since ? { since: q.since } : {}),
-  }))
+  const open = questions.filter((q) => q && !q.answered && clip(q.question, 1)).map((q) => {
+    const c = choices[q.id]
+    return {
+      kind: c?.state === "in review" ? "review" : "decision", id: String(q.id ?? ""), name: clip(q.about, 80) || "A question for the team", question: clip(q.question, 400), why: clip(q.why_it_matters, 400),
+      today: ["yes", "no"].includes(q.today) ? q.today : "unknown", from: q.from === "a QA finding" ? "a QA finding" : "the explorer",
+      ...(q.since ? { since: q.since } : {}),
+      // The two rules the question can become. Only a yes-or-no question can be chosen on the desk.
+      ...(q.yes_no && q.if_yes && q.if_no ? { if_yes: clip(q.if_yes, 400), if_no: clip(q.if_no, 400) } : {}),
+      ...(c?.state === "in review" ? { chosen: { value: c.value, statement: c.statement, by: c.chosen_by, at: c.chosen_at } } : {}),
+      ...(c?.state === "sent back" ? { sent_back: { statement: c.statement, by: c.reviewed_by, at: c.reviewed_at, remark: c.remark, chosen_by: c.chosen_by } } : {}),
+    }
+  })
   // Oldest first where the day is known; the others keep the order they came in.
   const dated = open.filter((w) => w.since).sort((a, b) => a.since.localeCompare(b.since))
   const waiting = [...dated, ...open.filter((w) => !w.since)]
@@ -125,6 +132,9 @@ h3{font-size:15px;line-height:1.35;font-weight:600;margin-bottom:6px}
 .meta{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;font-size:12px}
 .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:600}
 .amber{background:#3a2f14;color:#f0cf8a}.green{background:#1f3a2e;color:#9be3bd}.grey{background:#222a27;color:#c4cec9}.line{box-shadow:inset 0 0 0 1px #3b4a44;color:#e9eeeb}
+.rule{margin:2px 0 8px;padding:10px 12px;border-radius:8px;background:#18241f;border:1px solid #2f5e49}.rule p{margin:0}.green-t{color:#9be3bd}
+textarea{display:block;width:100%;min-height:70px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;font:inherit}
+.two{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}.two .rule{flex:1 1 320px;margin:0;display:flex;flex-direction:column;gap:8px}.two .rule p.big{font-size:17px;line-height:1.4;font-weight:500}.two .btn{align-self:flex-start;margin-top:auto}
 .item .go{margin-top:auto;padding-top:6px;text-align:right}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #6fcf9f;background:transparent;color:#9be3bd;font-weight:600;text-decoration:none}
 .btn.plain{border-color:#3b4a44;color:#e9eeeb;font-weight:400}
@@ -219,12 +229,14 @@ export function deskPage(view, { answerUrl = "", canName = true, nonce = "" } = 
     : oldest ? `The oldest is from ${day(oldest.since)}: "${oldest.name}".` : "Each one came from the QA agent or the explorer."
 
   const items = view.waiting.map((w) => `<article class="item">
-<div class="meta"><span class="pill amber">Decision needed</span><span class="muted">From ${esc(w.from)}${w.since ? ` · open since ${esc(day(w.since))}` : ""}</span></div>
+<div class="meta"><span class="pill amber">${w.kind === "review" ? "Review" : "Decision needed"}</span><span class="muted">From ${esc(w.from)}${w.since ? ` · open since ${esc(day(w.since))}` : ""}</span></div>
 <h3>${esc(w.name)}</h3>
 <p>${esc(w.question)}</p>
 ${w.why ? `<p><span class="muted">Why it matters: </span>${esc(w.why)}</p>` : ""}
 <p><span class="muted">Today: </span>${w.today === "unknown" ? "what the shop does gives no clear answer." : `the shop acts as if the answer is ${w.today}.`}</p>
-${answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-label="Answer on the Harbour page: ${esc(w.name)}">Answer on the Harbour page</a></div>` : ""}
+${w.chosen ? `<div class="rule"><p class="tiny green-t">Chosen by ${esc(w.chosen.by)}, waiting for a colleague's review</p><p>${esc(w.chosen.statement)}</p></div>` : ""}
+${w.sent_back ? `<p><span class="muted">Sent back by ${esc(w.sent_back.by)}: </span>${esc(w.sent_back.remark)}</p>` : ""}
+${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeURIComponent(w.id)}" aria-label="Open: ${esc(w.name)}">Open</a></div>` : answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-label="Answer on the Harbour page: ${esc(w.name)}">Answer on the Harbour page</a></div>` : ""}
 </article>`).join("\n")
 
   const data = view.rules.filter((r) => r.kept_as === "data").length
@@ -266,7 +278,7 @@ ${answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-labe
 
 <section class="card">
 <h2>Waiting <span data-for="for you">for the team</span></h2>
-<p class="sub">Each decision asks the team for a yes or a no, or for the rule in its own words. Until then the shop keeps doing what it does today.</p>
+<p class="sub">A decision becomes a rule when one named person chooses it and a colleague approves it. Until then the shop keeps doing what it does today.</p>
 ${n ? `<div class="items">\n${items}\n</div>` : '<p class="muted">Nothing waits.</p>'}
 </section>
 
@@ -313,9 +325,79 @@ ${canName ? `<h3>Add or remove a person</h3>
 </section>
 </div>
 
-<p class="foot">This is the first part of the rules desk: it reads what Harbour knows today. Choosing a rule here with a colleague's review, conflicts between rules, and questions to the rules agent are not built yet.</p>
+<p class="foot">A rule is chosen here by one named person and approved by a second. The consequences of a rule, conflicts between rules, and questions to the rules agent are not built yet.</p>
 </div>
 <script${nonce ? ` nonce="${esc(nonce)}"` : ""}>${SCRIPT}</script>
+</body>
+</html>`
+}
+
+
+// ---- One decision -----------------------------------------------------------------------------
+
+const DECIDE = `
+(() => {
+  const STORE = 'harbour-desk-key';
+  const $ = (id) => document.getElementById(id);
+  let key = null; try { key = localStorage.getItem(STORE); } catch {}
+  const post = (path, body) => fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
+  const said = (text, ok) => { const el = $('said'); el.textContent = text; el.className = 'said ' + (ok ? 'ok' : 'no'); el.hidden = false; };
+  const id = document.body.getAttribute('data-id');
+  const act = (path, body) => { if (!key) return said('Open your own link to the desk first. Only a named person can do this.', false);
+    post(path, { key, id, ...body }).then(({ status, body: b }) => { if (status === 200) location.reload(); else said(b.error || 'That did not work.', false); }).catch(() => said('The desk did not answer. Try again.', false)); };
+  if (!key) $('who').textContent = 'Not signed in. Open your own link to sign in.';
+  else post('/ati/desk/me', { key }).then(({ status, body }) => { $('who').textContent = status === 200 && body.person ? 'Signed in as ' + body.person.name : 'Your link no longer works.'; }).catch(() => {});
+  for (const b of document.querySelectorAll('[data-choose]')) b.addEventListener('click', () => act('/ati/desk/choose', { value: b.getAttribute('data-choose') }));
+  if ($('approve')) $('approve').addEventListener('click', () => act('/ati/desk/review', { do: 'approve' }));
+  if ($('back')) $('back').addEventListener('click', () => act('/ati/desk/review', { do: 'back', remark: $('remark').value }));
+})();
+`
+
+const stamp = (iso) => (iso ? moment(iso) : "")
+
+/** One decision as a page: the question, the two rules it can become, and where it stands. `item` is one of view.waiting, or null. */
+export function decisionPage(item, { done = null, nonce = "" } = {}) {
+  const head = (title) => `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>${esc(title)} · Rules desk · Harbour</title>
+<style>${STYLE}</style>
+</head>`
+  const top = `<header class="top"><div><span class="brand">Rules desk</span><a class="btn plain" href="/ati/desk">Overview</a></div><div class="me"><span id="who" class="small soft"></span></div></header>`
+  if (!item) {
+    return `${head("Decision")}<body><div class="page">${top}<section class="card"><h1>${done ? "This rule is in force" : "No decision waits under this address"}</h1>${done ? `<div class="rule"><p>${esc(done.statement)}</p></div><p class="soft">Chosen by ${esc(done.chosen_by)}${done.chosen_at ? ` on ${esc(stamp(done.chosen_at))}` : ""}. Approved by ${esc(done.reviewed_by)}${done.reviewed_at ? ` on ${esc(stamp(done.reviewed_at))}` : ""}.</p>` : ""}</section></div></body></html>`
+  }
+  const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
+  const body = item.chosen
+    ? `<div class="rule"><p class="tiny green-t">In review · chosen by ${esc(item.chosen.by)} on ${esc(stamp(item.chosen.at))}</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p></div>
+<p class="sub" style="margin-top:14px">A colleague of ${esc(item.chosen.by)} reviews this. ${esc(item.chosen.by)} cannot approve it.</p>
+<div class="acts"><button id="approve" class="btn" type="button">Approve this rule</button></div>
+<label for="remark">Or send it back, with a remark</label>
+<textarea id="remark" maxlength="300"></textarea>
+<div class="acts"><button id="back" class="btn plain" type="button">Send back with this remark</button></div>`
+    : `${item.sent_back ? `<p class="said no" style="margin-top:14px">Sent back by ${esc(item.sent_back.by)} on ${esc(stamp(item.sent_back.at))}: ${esc(item.sent_back.remark)} (${esc(item.sent_back.chosen_by)} had chosen: ${esc(item.sent_back.statement)})</p>` : ""}
+<div class="two">${rule("yes", item.if_yes)}${rule("no", item.if_no)}</div>
+<p class="small muted" style="margin-top:12px">Your choice goes to a colleague for review. It is in force only after that.</p>`
+  return `${head(item.name)}
+<body data-id="${esc(item.id)}">
+<div class="page">
+${top}
+<section class="card">
+<div class="meta"><span class="pill amber">${item.chosen ? "Review" : "Decision needed"}</span><span class="muted">From ${esc(item.from)}${item.since ? ` · open since ${esc(day(item.since))}` : ""}</span></div>
+<h1>${esc(item.name)}</h1>
+<p>${esc(item.question)}</p>
+${item.why ? `<p style="margin-top:6px"><span class="muted">Why it matters: </span>${esc(item.why)}</p>` : ""}
+<p style="margin-top:6px"><span class="muted">Today: </span>${item.today === "unknown" ? "what the shop does gives no clear answer." : `the shop acts as if the answer is ${item.today}.`}</p>
+${body}
+<p id="said" class="said" role="status" hidden></p>
+</section>
+<p class="foot">The consequences of each rule, worked out by a rules agent, are not built yet. Read the two rules as they stand.</p>
+</div>
+<script${nonce ? ` nonce="${esc(nonce)}"` : ""}>${DECIDE}</script>
 </body>
 </html>`
 }

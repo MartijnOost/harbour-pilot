@@ -34,7 +34,8 @@ import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
-import { deskRegister, deskView, deskPage } from "./desk.mjs"
+import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
+import { makeChoices } from "./desk-choices.mjs"
 import { makePeople } from "./people.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -422,7 +423,7 @@ const isTeam = (key) => !!TEAM_KEY_SHA256 && typeof key === "string" && createHa
  * An answer that says the API should behave differently from today goes through Promotions & Pricing
  * as a request to change the product.
  */
-async function handleAnswer(input, ip) {
+async function handleAnswer(input, ip, by = null) {
   const question = (currentDraft()?.questions ?? []).find((q) => q.id === input.question_id)
   if (!question) return [404, { error: "That question is not in the current draft." }]
   const value = ["yes", "no"].includes(input.value) ? input.value : "wording"
@@ -431,7 +432,9 @@ async function handleAnswer(input, ip) {
   const given = { value, letter: clip(input.letter, 300), intent: clip(input.intent, 300), matches_today: input.matches_today }
   if (value === "wording" && !given.letter) return [400, { error: "A wording is missing." }]
   const effect = effectOf(question, given)
-  const team = isTeam(input.key)
+  // A yes or a no takes two named people on the rules desk (desk-choices.mjs): the team's key alone no longer does it.
+  if (!by && value !== "wording" && isTeam(input.key)) return [200, { mode: "desk", desk: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/desk/decision/${question.id}` }]
+  const team = !!by || isTeam(input.key)
   let ati = null
   if (effect.matches_today === false) {
     const [, result] = await handleRequest({
@@ -441,7 +444,7 @@ async function handleAnswer(input, ip) {
     }, ip)
     ati = { id: result.id, verdict: result.verdict, reason: result.reason }
   }
-  const answer = { ...effect, value, text: value === "wording" ? given.letter : value === "yes" ? "Yes" : "No", at: new Date().toISOString(), request: ati?.id ?? null }
+  const answer = { ...effect, value, text: value === "wording" ? given.letter : value === "yes" ? "Yes" : "No", at: new Date().toISOString(), request: ati?.id ?? null, ...(by ? { chosen_by: by.chosen_by, reviewed_by: by.reviewed_by } : {}) }
   if (team) saveAnswer(question.id, answer)
   return [200, { mode: team ? "team" : "sandbox", answer, ati }]
 }
@@ -628,6 +631,8 @@ const DESK = deskRegister()
 // The named people of the service. Only names and the fingerprints of their keys are kept (people.mjs).
 const people = makePeople({ file: new URL("./people.json", import.meta.url) })
 // Where the team answers a question today: the Ontology tab of the Harbour page.
+// What a named person chose and a colleague reviewed (desk-choices.mjs).
+const choices = makeChoices({ file: new URL("./desk-choices.json", import.meta.url) })
 const DESK_ANSWER_URL = process.env.DESK_ANSWER_URL ?? "https://transformaitive.com/ati-api-demo#ontology"
 
 /** What the desk shows: the open questions, the rules in force with their counts, and the named people. */
@@ -637,6 +642,7 @@ async function deskData() {
     register: DESK, confirmed: confirmedRules(), checks,
     questions: currentDraft()?.questions ?? standingQuestions(),
     held: teamRules(),
+    choices: choices.all(),
     people: people.names(DESK.service.id),
     others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
   })
@@ -881,6 +887,47 @@ createServer(async (req, res) => {
       })
       // A guest copy has no Harbour page of its own to answer on, so its items carry no link.
       return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, canName: !!TEAM_KEY_SHA256, nonce }))
+    }
+    // One decision: the two rules it can become, and where it stands.
+    if (req.method === "GET" && path.startsWith("/ati/desk/decision/")) {
+      const id = decodeURIComponent(path.slice("/ati/desk/decision/".length)).slice(0, 40)
+      const item = (await deskData()).waiting.find((w) => w.id === id && w.if_yes) ?? null
+      const done = !item && choices.get(id)?.state === "in force" ? choices.get(id) : null
+      if (!String(req.headers.accept ?? "").includes("text/html")) return item ? send(200, item) : send(404, { error: "No decision waits under this address." })
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(item || done ? 200 : 404, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(decisionPage(item, { done, nonce }))
+    }
+    // A named person chooses a rule; a second named person approves it or sends it back. Only then is it in force.
+    if (req.method === "POST" && ["/ati/desk/choose", "/ati/desk/review"].includes(path)) {
+      if (limited(ip, "dc", 30, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const who = people.who(input?.key)
+      const person = who?.service === DESK.service.id ? who : null
+      const id = String(input?.id ?? "").slice(0, 40)
+      const question = (currentDraft()?.questions ?? []).find((q) => q.id === id && !q.answered && q.yes_no) ?? null
+      if (path.endsWith("/choose")) {
+        const result = choices.choose(question, input?.value, person)
+        return send(result.status, result.status === 200 ? { message: result.message } : { error: result.message })
+      }
+      const result = choices.review(id, input?.do, input?.remark, person)
+      if (result.status !== 200) return send(result.status, { error: result.message })
+      if (input.do !== "approve") return send(200, { message: result.message })
+      if (!question) return send(409, { error: "This decision is not open any more." })
+      // Approved: from here it goes the way an answer of the team always went, with who chose and who approved.
+      const [status, body] = await handleAnswer({ question_id: id, value: result.choice.value }, ip, { chosen_by: result.choice.chosen_by, reviewed_by: person.name })
+      if (status !== 200) return send(status, body)
+      choices.done(id, person)
+      return send(200, { message: "Approved. The rule is in force." })
     }
     // Who a person's own link belongs to, and the named people of the service: added and removed with the team's key.
     if (req.method === "POST" && ["/ati/desk/me", "/ati/desk/people", "/ati/desk/people/remove"].includes(path)) {
