@@ -36,6 +36,7 @@ import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } fr
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
+import { makeRulesAgent } from "./rules-agent.mjs"
 import { makePeople } from "./people.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -633,6 +634,20 @@ const people = makePeople({ file: new URL("./people.json", import.meta.url) })
 // Where the team answers a question today: the Ontology tab of the Harbour page.
 // What a named person chose and a colleague reviewed (desk-choices.mjs).
 const choices = makeChoices({ file: new URL("./desk-choices.json", import.meta.url) })
+// The rules agent: what each draft rule would change, and questions about it (rules-agent.mjs). The conversation tier of the model.
+const rulesAgent = makeRulesAgent({
+  file: new URL("./rules-agent.json", import.meta.url),
+  model: process.env.RULES_AGENT_FIXTURE || process.env.AGENT_URL ? async (system, user, max_tokens) => {
+    if (process.env.RULES_AGENT_FIXTURE) return readFileSync(process.env.RULES_AGENT_FIXTURE, "utf8")
+    const response = await fetch(process.env.AGENT_URL, {
+      method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
+      body: JSON.stringify({ tier: "talk", system, user: user.slice(0, 19500), max_tokens }), signal: AbortSignal.timeout(80000),
+    })
+    const body = await response.json().catch(() => ({}))
+    if (!response.ok) throw Object.assign(new Error(body.error ?? `HTTP ${response.status}`), { limit: body.error === "limit" })
+    return body.text
+  } : null,
+})
 const DESK_ANSWER_URL = process.env.DESK_ANSWER_URL ?? "https://transformaitive.com/ati-api-demo#ontology"
 
 /** What the desk shows: the open questions, the rules in force with their counts, and the named people. */
@@ -901,6 +916,32 @@ createServer(async (req, res) => {
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(decisionPage(item, { done, nonce, people: view.people }))
+    }
+    // The rules agent: what each of the two draft rules would change. Anyone may read it.
+    if (req.method === "GET" && path.startsWith("/ati/desk/consequences/")) {
+      if (limited(ip, "rc", 40, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
+      const id = decodeURIComponent(path.slice("/ati/desk/consequences/".length)).slice(0, 40)
+      const view = await deskData()
+      const item = view.waiting.find((w) => w.id === id && w.if_yes)
+      if (!item) return send(404, { error: "No decision waits under this address." })
+      const [status, body] = await rulesAgent.consequences(item, view)
+      return send(status, body)
+    }
+    // A question to the rules agent about one decision. Anyone may ask; nothing of it is kept.
+    if (req.method === "POST" && path === "/ati/desk/ask") {
+      if (limited(ip, "ra", 12, 10 * 60e3)) return send(429, { error: "Too many questions. Try again in a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const view = await deskData()
+      const item = view.waiting.find((w) => w.id === String(input?.id ?? "").slice(0, 40) && w.if_yes)
+      if (!item) return send(404, { error: "No decision waits under this address." })
+      const [status, body] = await rulesAgent.answer(item, view, input?.question, input?.messages)
+      return send(status, body)
     }
     // A named person chooses a rule; a second named person approves it or sends it back. Only then is it in force.
     if (req.method === "POST" && ["/ati/desk/choose", "/ati/desk/review"].includes(path)) {

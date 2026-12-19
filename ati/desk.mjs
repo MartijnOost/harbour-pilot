@@ -135,6 +135,9 @@ h3{font-size:15px;line-height:1.35;font-weight:600;margin-bottom:6px}
 .rule{margin:2px 0 8px;padding:10px 12px;border-radius:8px;background:#18241f;border:1px solid #2f5e49}.rule p{margin:0}.green-t{color:#9be3bd}
 textarea{display:block;width:100%;min-height:70px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;font:inherit}
 .two{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}.two .rule{flex:1 1 320px;margin:0;display:flex;flex-direction:column;gap:8px}.two .rule p.big{font-size:17px;line-height:1.4;font-weight:500}.two .btn{align-self:flex-start;margin-top:auto}
+.cons{margin:2px 0 10px;padding-left:18px;font-size:14px;line-height:1.45}.cons li{margin:3px 0}.touch{margin-left:6px;padding:1px 7px;border-radius:99px;border:1px solid #3b4a44;color:#a9b5af;font-size:11px;white-space:nowrap}
+.plainrule{background:#151917;border-color:#26302c;margin-top:10px}.agent{margin-top:14px}.askrow{display:flex;gap:8px}.askrow input{flex:1;min-width:0}
+.turn{margin:8px 0 0;font-size:14px;line-height:1.45}.turn.you{color:#cfd8d3}.turn b{font-weight:600}
 .item .go{margin-top:auto;padding-top:6px;text-align:right}
 .btn{display:inline-flex;align-items:center;min-height:44px;padding:8px 16px;border-radius:8px;border:1px solid #6fcf9f;background:transparent;color:#9be3bd;font-weight:600;text-decoration:none}
 .btn.plain{border-color:#3b4a44;color:#e9eeeb;font-weight:400}
@@ -340,7 +343,7 @@ ${canName ? `<h3>Add or remove a person</h3>
 </section>
 </div>
 
-<p class="foot">A rule is chosen here by one named person and approved by a second. The consequences of a rule, conflicts between rules, and questions to the rules agent are not built yet.</p>
+<p class="foot">A rule is chosen here by one named person and approved by a second. On each decision a rules agent shows what each rule would change and answers questions. Conflicts between rules and rules proposed by the agent are not built yet.</p>
 </div>
 <script${nonce ? ` nonce="${esc(nonce)}"` : ""}>${SCRIPT}</script>
 </body>
@@ -368,6 +371,25 @@ ${REVIEW_TEXT}
   if (!key) $('who').textContent = 'Not signed in. Open your own link to sign in.';
   else post('/ati/desk/me', { key }).then(({ status, body }) => { const me = status === 200 && body.person ? body.person.name : '';
     $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me); }).catch(() => {});
+
+  // The rules agent: what each draft rule would change, and questions to it.
+  const line = (ul, text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; ul.appendChild(li); return li; };
+  const lists = document.querySelectorAll('[data-cons]');
+  const fill = (text, cls) => { for (const ul of lists) { ul.textContent = ''; line(ul, text, cls); } };
+  if (lists.length) fetch('/ati/desk/consequences/' + encodeURIComponent(id)).then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) })).then(({ status, body }) => {
+    if (status !== 200) return fill(body.error || 'The rules agent did not answer.', 'muted');
+    for (const ul of lists) { ul.textContent = ''; for (const p of body['if_' + ul.getAttribute('data-cons')] || []) { const li = line(ul, p.point); if (p.touches) { const t = document.createElement('span'); t.className = 'touch'; t.textContent = p.touches; li.appendChild(t); } } }
+    const rel = $('related'); if (rel && (body.related || []).length) { rel.hidden = false; const ul = rel.querySelector('ul');
+      for (const r of body.related) { const li = document.createElement('li'); const a = document.createElement('a'); a.href = '/ati/desk/decision/' + encodeURIComponent(r.id); a.textContent = r.name; li.appendChild(a); li.appendChild(document.createTextNode(': ' + r.why)); ul.appendChild(li); } }
+  }).catch(() => fill('The rules agent did not answer.', 'muted'));
+  const talk = [];
+  const say = (who, text) => { const p = document.createElement('p'); p.className = 'turn ' + who; const b = document.createElement('b'); b.textContent = who === 'agent' ? 'Rules agent: ' : 'You: '; p.appendChild(b); p.appendChild(document.createTextNode(text)); $('talk').appendChild(p); p.scrollIntoView({ block: 'nearest' }); return p; };
+  const ask = () => { const q = $('q').value.trim(); if (q.length < 3) return; $('q').value = ''; $('send').disabled = true; say('you', q);
+    const wait = say('agent', 'working on it…');
+    post('/ati/desk/ask', { id, question: q, messages: talk.slice(-6) }).then(({ status, body }) => { const text = status === 200 ? body.say : (body.error || 'The rules agent did not answer.');
+      wait.lastChild.textContent = text; if (status === 200) talk.push({ who: 'person', text: q }, { who: 'agent', text }); })
+      .catch(() => { wait.lastChild.textContent = 'The rules agent did not answer. Try again.'; }).finally(() => { $('send').disabled = false; }); };
+  if ($('send')) { $('send').addEventListener('click', ask); $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }); }
   for (const b of document.querySelectorAll('[data-choose]')) b.addEventListener('click', () => act('/ati/desk/choose', { value: b.getAttribute('data-choose') }));
   if ($('approve')) $('approve').addEventListener('click', () => act('/ati/desk/review', { do: 'approve' }));
   if ($('back')) $('back').addEventListener('click', () => act('/ati/desk/review', { do: 'back', remark: $('remark').value }));
@@ -391,9 +413,11 @@ export function decisionPage(item, { done = null, nonce = "", people = [] } = {}
   if (!item) {
     return `${head("Decision")}<body><div class="page">${top}<section class="card"><h1>${done ? "This rule is in force" : "No decision waits under this address"}</h1>${done ? `<div class="rule"><p>${esc(done.statement)}</p></div><p class="soft">Chosen by ${esc(done.chosen_by)}${done.chosen_at ? ` on ${esc(stamp(done.chosen_at))}` : ""}. Approved by ${esc(done.reviewed_by)}${done.reviewed_at ? ` on ${esc(stamp(done.reviewed_at))}` : ""}.</p>` : ""}</section></div></body></html>`
   }
-  const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
+  const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${value}"><li class="muted">The rules agent is working this out…</li></ul><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
+  const other = item.chosen ? (item.chosen.value === "yes" ? "no" : "yes") : ""
   const body = item.chosen
-    ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p></div>
+    ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${item.chosen.value}"><li class="muted">The rules agent is working this out…</li></ul></div>
+<div class="rule plainrule"><p class="tiny muted">The draft rule that was not chosen</p><p>${esc(other === "yes" ? item.if_yes : item.if_no)}</p><p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${other}"><li class="muted">The rules agent is working this out…</li></ul></div>
 <p id="asked" class="sub" style="margin-top:14px" data-by="${esc(item.chosen.by)}" data-when="${esc(stamp(item.chosen.at))}" data-reviewers="${esc(JSON.stringify(people.map((p) => p.name).filter((n) => n.toLowerCase() !== item.chosen.by.toLowerCase())))}">${esc(item.chosen.by)} chose this rule on ${esc(stamp(item.chosen.at))}. It waits for a colleague's review. Open your own link to review it.</p>
 <div id="review" hidden>
 <div class="acts"><button id="approve" class="btn" type="button">Approve this rule</button></div>
@@ -417,7 +441,15 @@ ${item.why ? `<p style="margin-top:6px"><span class="muted">Why it matters: </sp
 ${body}
 <p id="said" class="said" role="status" hidden></p>
 </section>
-<p class="foot">The consequences of each rule, worked out by a rules agent, are not built yet. Read the two rules as they stand.</p>
+<section class="card agent">
+<h2>Rules agent</h2>
+<p class="sub">It worked out what each rule would change from the rules in force and the other open decisions. It names no favourite: you choose.</p>
+<div id="related" hidden><p class="tiny muted" style="margin-top:10px">Other open decisions that touch this one</p><ul class="cons"></ul></div>
+<div id="talk" aria-live="polite"></div>
+<label for="q">Ask the rules agent about this decision</label>
+<div class="askrow"><input id="q" type="text" maxlength="500" autocomplete="off" placeholder="For example: what happens to promotions that already run?"><button id="send" class="btn" type="button">Send</button></div>
+</section>
+<p class="foot">The sentences of the rules agent are written by AI and can be wrong: check what matters before you choose. Your questions and its answers are not kept. Conflicts between rules and rules proposed by the agent are not built yet.</p>
 </div>
 <script${nonce ? ` nonce="${esc(nonce)}"` : ""}>${DECIDE}</script>
 </body>

@@ -168,7 +168,7 @@ test("the people of the service are shown by name, and can only be named where a
 })
 
 test("the page says plainly what is not built yet", () => {
-  assert.match(deskPage(view()), /The consequences of a rule, conflicts between rules, and questions to the rules agent are not built yet\./)
+  assert.match(deskPage(view()), /Conflicts between rules and rules proposed by the agent are not built yet\./)
 })
 
 test("a wording file that cannot be read gives a desk without wording, not an error", () => {
@@ -258,4 +258,13 @@ test("a decision's page shows the two rules, then the review, then who put it in
   assert.match(done, /This rule is in force[^]*They may not\.[^]*Chosen by Martijn on 19 December at 10:00\. Approved by Reviewer on 19 December at 10:30\./)
   assert.match(decisionPage(null), /No decision waits under this address/)
   for (const page of [first, review]) assert.equal((page.match(/<script/g) ?? []).length, 1)
+})
+
+test("a decision's page leaves room for the rules agent under each draft rule, and a place to ask", () => {
+  const first = decisionPage(view({ questions: [q()] }).waiting[0])
+  assert.deepEqual((first.match(/data-cons="(yes|no)"/g) ?? []), ['data-cons="yes"', 'data-cons="no"'])
+  assert.match(first, /<h2>Rules agent<\/h2>[^]*It names no favourite: you choose\.[^]*id="q"[^]*id="send"/)
+  assert.match(first, /written by AI and can be wrong: check what matters before you choose\. Your questions and its answers are not kept\./)
+  const review = decisionPage(view({ questions: [q()], choices: { q1: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" } } }).waiting[0])
+  assert.match(review, /They may not\.<\/p>[^]*data-cons="no"[^]*The draft rule that was not chosen<\/p><p>They may\.<\/p>[^]*data-cons="yes"/, "the reviewer sees both rules and what each would change")
 })
