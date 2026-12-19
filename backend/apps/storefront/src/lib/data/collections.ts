@@ -35,7 +35,7 @@ export const listCollections = async (
       "/store/collections",
       {
         query: queryParams,
-        next,
+        next: { ...next, revalidate: 60 },
         cache: "force-cache",
       }
     )
