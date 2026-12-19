@@ -164,6 +164,19 @@ input[type=text],input[type=password]{display:block;width:100%;min-height:44px;p
 
 // What the page does in the browser: it finds out who is looking, and lets the holder of the team's key add or
 // remove a named person. It builds no markup from what it is told: every text goes in as text.
+// Who the text speaks to: the reviewer, the person who chose, or someone not signed in. Shared by both pages.
+const REVIEW_TEXT = `
+  const others = (el) => { try { return JSON.parse(el.getAttribute('data-reviewers') || '[]'); } catch { return []; } };
+  const list = (names) => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1];
+  const reviewText = (el, me) => {
+    const by = el.getAttribute('data-by'), when = el.getAttribute('data-when'), on = when ? ' on ' + when : '';
+    if (me && me.toLowerCase() === by.toLowerCase()) { const r = others(el);
+      return me + ', you chose this rule' + on + '. ' + (r.length ? 'It now waits for a review by ' + list(r) + '.' : 'No colleague is named yet who can review it.') + ' You cannot approve your own choice.'; }
+    if (me) return me + ', ' + by + ' chose this rule' + on + '. Please review it: approve it, or send it back to ' + by + ' with a remark.';
+    return by + ' chose this rule' + on + ". It waits for a colleague's review. Open your own link to review it.";
+  };
+`
+
 const SCRIPT = `
 (() => {
   const STORE = 'harbour-desk-key';
@@ -176,6 +189,7 @@ const SCRIPT = `
   const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
   if (fromLink) { keep.set(fromLink[1]); try { history.replaceState(null, '', location.pathname); } catch { location.hash = ''; } }
 
+${REVIEW_TEXT}
   const signedOut = (text) => { $('who').textContent = text; $('out').hidden = true; };
   const key = keep.get();
   if (!key) signedOut('Not signed in. Open your own link to sign in.');
@@ -184,6 +198,7 @@ const SCRIPT = `
     $('who').textContent = 'Signed in as ' + body.person.name;
     $('out').hidden = false;
     for (const el of document.querySelectorAll('[data-for]')) el.textContent = el.getAttribute('data-for');
+    for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name).replace(' Open your own link to review it.', '');
   }).catch(() => signedOut('Could not check who you are just now.'));
   $('out').addEventListener('click', () => { keep.drop(); location.reload(); });
 
@@ -234,7 +249,7 @@ export function deskPage(view, { answerUrl = "", canName = true, nonce = "" } = 
 <p>${esc(w.question)}</p>
 ${w.why ? `<p><span class="muted">Why it matters: </span>${esc(w.why)}</p>` : ""}
 <p><span class="muted">Today: </span>${w.today === "unknown" ? "what the shop does gives no clear answer." : `the shop acts as if the answer is ${w.today}.`}</p>
-${w.chosen ? `<div class="rule"><p class="tiny green-t">Chosen by ${esc(w.chosen.by)}, waiting for a colleague's review</p><p>${esc(w.chosen.statement)}</p></div>` : ""}
+${w.chosen ? `<div class="rule"><p class="tiny green-t" data-by="${esc(w.chosen.by)}" data-when="" data-reviewers="${esc(JSON.stringify(view.people.map((p) => p.name).filter((n) => n.toLowerCase() !== w.chosen.by.toLowerCase())))}">${esc(w.chosen.by)} chose this rule. It waits for a colleague's review.</p><p>${esc(w.chosen.statement)}</p></div>` : ""}
 ${w.sent_back ? `<p><span class="muted">Sent back by ${esc(w.sent_back.by)}: </span>${esc(w.sent_back.remark)}</p>` : ""}
 ${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeURIComponent(w.id)}" aria-label="Open: ${esc(w.name)}">Open</a></div>` : answerUrl ? `<div class="go"><a class="btn" href="${esc(answerUrl)}" aria-label="Answer on the Harbour page: ${esc(w.name)}">Answer on the Harbour page</a></div>` : ""}
 </article>`).join("\n")
@@ -344,10 +359,15 @@ const DECIDE = `
     .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   const said = (text, ok) => { const el = $('said'); el.textContent = text; el.className = 'said ' + (ok ? 'ok' : 'no'); el.hidden = false; };
   const id = document.body.getAttribute('data-id');
+${REVIEW_TEXT}
+  const asked = $('asked');
+  const speak = (me) => { if (!asked) return; asked.textContent = reviewText(asked, me);
+    $('review').hidden = !me || me.toLowerCase() === asked.getAttribute('data-by').toLowerCase(); };
   const act = (path, body) => { if (!key) return said('Open your own link to the desk first. Only a named person can do this.', false);
     post(path, { key, id, ...body }).then(({ status, body: b }) => { if (status === 200) location.reload(); else said(b.error || 'That did not work.', false); }).catch(() => said('The desk did not answer. Try again.', false)); };
   if (!key) $('who').textContent = 'Not signed in. Open your own link to sign in.';
-  else post('/ati/desk/me', { key }).then(({ status, body }) => { $('who').textContent = status === 200 && body.person ? 'Signed in as ' + body.person.name : 'Your link no longer works.'; }).catch(() => {});
+  else post('/ati/desk/me', { key }).then(({ status, body }) => { const me = status === 200 && body.person ? body.person.name : '';
+    $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me); }).catch(() => {});
   for (const b of document.querySelectorAll('[data-choose]')) b.addEventListener('click', () => act('/ati/desk/choose', { value: b.getAttribute('data-choose') }));
   if ($('approve')) $('approve').addEventListener('click', () => act('/ati/desk/review', { do: 'approve' }));
   if ($('back')) $('back').addEventListener('click', () => act('/ati/desk/review', { do: 'back', remark: $('remark').value }));
@@ -357,7 +377,7 @@ const DECIDE = `
 const stamp = (iso) => (iso ? moment(iso) : "")
 
 /** One decision as a page: the question, the two rules it can become, and where it stands. `item` is one of view.waiting, or null. */
-export function decisionPage(item, { done = null, nonce = "" } = {}) {
+export function decisionPage(item, { done = null, nonce = "", people = [] } = {}) {
   const head = (title) => `<!doctype html>
 <html lang="en">
 <head>
@@ -373,12 +393,14 @@ export function decisionPage(item, { done = null, nonce = "" } = {}) {
   }
   const rule = (value, text) => `<div class="rule"><p class="tiny green-t">Draft rule · if the answer is ${value}${item.today === value ? " · what the shop does today" : ""}</p><p class="big">${esc(text)}</p><button class="btn" type="button" data-choose="${value}">Choose this rule</button></div>`
   const body = item.chosen
-    ? `<div class="rule"><p class="tiny green-t">In review · chosen by ${esc(item.chosen.by)} on ${esc(stamp(item.chosen.at))}</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p></div>
-<p class="sub" style="margin-top:14px">A colleague of ${esc(item.chosen.by)} reviews this. ${esc(item.chosen.by)} cannot approve it.</p>
+    ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p></div>
+<p id="asked" class="sub" style="margin-top:14px" data-by="${esc(item.chosen.by)}" data-when="${esc(stamp(item.chosen.at))}" data-reviewers="${esc(JSON.stringify(people.map((p) => p.name).filter((n) => n.toLowerCase() !== item.chosen.by.toLowerCase())))}">${esc(item.chosen.by)} chose this rule on ${esc(stamp(item.chosen.at))}. It waits for a colleague's review. Open your own link to review it.</p>
+<div id="review" hidden>
 <div class="acts"><button id="approve" class="btn" type="button">Approve this rule</button></div>
-<label for="remark">Or send it back, with a remark</label>
+<label for="remark">Or send it back to ${esc(item.chosen.by)}, with a remark</label>
 <textarea id="remark" maxlength="300"></textarea>
-<div class="acts"><button id="back" class="btn plain" type="button">Send back with this remark</button></div>`
+<div class="acts"><button id="back" class="btn plain" type="button">Send back to ${esc(item.chosen.by)}</button></div>
+</div>`
     : `${item.sent_back ? `<p class="said no" style="margin-top:14px">Sent back by ${esc(item.sent_back.by)} on ${esc(stamp(item.sent_back.at))}: ${esc(item.sent_back.remark)} (${esc(item.sent_back.chosen_by)} had chosen: ${esc(item.sent_back.statement)})</p>` : ""}
 <div class="two">${rule("yes", item.if_yes)}${rule("no", item.if_no)}</div>
 <p class="small muted" style="margin-top:12px">Your choice goes to a colleague for review. It is in force only after that.</p>`
