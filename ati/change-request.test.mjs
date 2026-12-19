@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, LAND, DRAFT } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { standInShop } from "./standin-shop.mjs"
@@ -171,7 +171,7 @@ test("a request that needs two teams: two tickets that name each other, the data
       "A person of Catalogue and stock got a mail with the prepared change",
     ])
     assert.equal(trail.steps[0].reason, "24 pages of the shop front and the code behind them, and what the shop holds: no collections, no locales, 4 product categories, 10 products, 1 region.")
-    assert.deepEqual(trail.parts, [{ team: "Catalogue and stock", way: "data", ticket: "CAT-1" }, { team: "Shop front", way: "code", ticket: "SHOP-1" }])
+    assert.deepEqual(trail.parts, [{ team: "Catalogue and stock", way: "data", ticket: "CAT-1", url: "https://transformaitive.atlassian.net/browse/CAT-1" }, { team: "Shop front", way: "code", ticket: "SHOP-1", url: "https://transformaitive.atlassian.net/browse/SHOP-1", draft: true }])
     assert.equal(w.changes.trail("H-000000"), null)
   } finally { await w.close() }
 })
@@ -293,6 +293,38 @@ test("an answer that cannot be read is asked for once more", async () => {
     await taken.done
     assert.equal(n, 4)
     assert.deepEqual(changes.find(taken.ref).parts.map((p) => [p.way, p.key, p.steps?.length ?? p.proposal?.changes.length]), [["data", "CAT-1", 4], ["code", "SHOP-1", 1]])
+  } finally { await shop.close() }
+})
+
+test("the draft pull request follows its ticket at once, and its link goes on the ticket", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], asked = []
+    let looks = 0
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      ticket: async (t) => { tickets.push(t); return { created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] } },
+      start: async () => { asked.push("start"); return { started: true } },
+      // The pull request is there at the third look.
+      pulls: async (branch) => { asked.push(branch); return ++looks < 3 ? null : "https://github.com/MartijnOost/harbour-pilot/pull/81" } })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    const r = changes.find(taken.ref)
+    await r.following
+    const branch = `agent-fix/req-${taken.ref.toLowerCase().replace("-", "")}`
+    assert.deepEqual(asked, ["start", branch, branch, branch], "the job is started once, after the ticket is on the board")
+    assert.equal(tickets.length, 3)
+    assert.equal(tickets[2].product, "shop")
+    assert.equal(tickets[2].description, "The draft pull request for this ticket: https://github.com/MartijnOost/harbour-pilot/pull/81\nIt is a draft: the team reviews, tests and merges it, or closes it.")
+    const trail = changes.trail(taken.ref)
+    assert.deepEqual(trail.steps.slice(-2).map((s) => s.what), ["The draft pull request is being opened", "The draft pull request is open, and its link is on the ticket"])
+    assert.equal(trail.parts[1].pull_request, "https://github.com/MartijnOost/harbour-pilot/pull/81")
+    // Looking again finds nothing more to do.
+    assert.equal(await changes.retry(), 0); assert.equal(tickets.length, 3)
+    // An address that is not a pull request on GitHub is not taken for one; without a start the job's own round is named.
+    const odd = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), wait: async () => {}, ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] }), pulls: async () => "https://evil.example/pull/1" })
+    const t2 = odd.take({ request: R1, as: AS, product: "shop" }); await t2.done; await odd.find(t2.ref).following
+    assert.equal(odd.trail(t2.ref).parts[1].pull_request, undefined)
+    assert.equal(odd.trail(t2.ref).steps.at(-1).what, "The draft pull request is opened on the next round, within about ten minutes")
   } finally { await shop.close() }
 })
 
@@ -423,7 +455,7 @@ test("the ticket for one team's part reads as plain words, and its theme is one 
   assert.deepEqual(noSteps.relates, ["SHOP-2"])
   const many = partTicket({ ref: "H-7K3Q9A", request: "x", as: "a", landing, part: { service: "shop", way: "code", why: "w", what: "wh", proposal: { explanation: "e", changes: [{ file: "a.tsx", edits: Array.from({ length: 4 }, (_, i) => ({ find: `f${i}`, replace: `r${i}` })) }, { file: "b.tsx", edits: [{ find: "f9", replace: "r9" }] }] } } })
   assert.match(many.description, /File: a\.tsx\nReplace:\nf0\nWith:\nr0/); assert.match(many.description, /File: b\.tsx\n\(and 1 more edit: see the draft pull request\)/)
-  assert.match(many.description, /head%3Aagent-fix%2Freq-h7k3q9a/)
+  assert.match(many.description, /A draft pull request with this change is opened right after this ticket and names it\. Its link follows here as a comment\./)
 })
 
 test("only a Harbour team's request for a change becomes a change request", async () => {
@@ -465,4 +497,12 @@ test("only a Harbour team's request for a change becomes a change request", asyn
     assert.equal((await turn({ role: team, messages }, { ...deps, changeRequest: () => ({ queued: false }) })).routed.change_request, undefined)
     assert.equal(queued.length, 2)
   } finally { delete process.env.VISITOR_AGENT_FIXTURE; delete process.env.VISITOR_LINT_FIXTURE }
+})
+
+test("a ticket's title says what is asked, and is never cut in the middle of a word", () => {
+  assert.equal(titleOf("On behalf of the Harbour Fresh marketing team: please make the home page of our shop show products grouped by aisle (Dairy, Bakery, Produce and so on), instead of the empty page it shows now."), "Change request: Make the home page of our shop show products grouped by aisle (Dairy, Bakery, Produce and so on), instead of…")
+  assert.equal(titleOf("Remove the Medusa links from the footer."), "Change request: Remove the Medusa links from the footer.")
+  assert.equal(titleOf("  "), "Change request: A change")
+  assert.ok(titleOf("word ".repeat(100)).length <= 127)
+  assert.equal(partTicket({ ref: "H-7K3Q9A", request: "On behalf of us: please remove the footer", as: "a", landing: {}, part: { service: "shop", way: "none", why: "x" } }).summary, "Change request: Remove the footer")
 })

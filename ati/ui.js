@@ -377,13 +377,22 @@
     let handovers = [];
     const offer_ = (u) => (u?.percentage != null ? `${u.percentage}% off for ${u.audience === 'Members' ? 'members' : 'everyone'}${u.period?.starts_at ? `, ${String(u.period.starts_at).slice(0, 10)} to ${String(u.period.ends_at).slice(0, 10)}` : ''}` : '');
 
+    // The agent's words are shown as text. Only the address of a request's own trail on this service becomes a link.
+    const withTrail = (text) => esc(text).replace(/https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}(?![\w-])/g, (url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+
+    // The tickets of a change request, once they are on the boards: each key a link to its ticket.
+    const boards = (r) => {
+      const on = (r.boards ?? []).filter((p) => /^[A-Z][A-Z0-9]{1,9}-\d{1,9}$/.test(p.ticket ?? '') && /^https:\/\/[\w.-]+\/browse\/[A-Z0-9-]+$/.test(p.url ?? ''));
+      return on.length ? `<br><b>On the board${on.length > 1 ? 's' : ''}:</b> ${on.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.ticket)}</a> (${esc(p.team)})${/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.pull_request ?? '') ? `, with its <a href="${esc(p.pull_request)}" target="_blank" rel="noopener">draft pull request</a>` : ''}`).join(' and ')}.` : '';
+    };
+
     function detail(r) {
       if (!r.request) return '';
       const parts = [`<div class="side"><b>What I asked in your name</b><br>${esc(r.request)}</div>`];
       if (r.added) parts.push(`<div class="side"><b>Held by code</b><br>The request had ${esc([...(r.added.numbers ?? []), ...(r.added.brands ?? [])].join(', '))} in it, which you did not say. Nothing was sent.</div>`);
       if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.change_request ? 'Code sent it to the developer agent, as a change request.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no agent yet)' : ''}.` : ''}</div>`);
       // A change request: the developer agent works out which team has to change what. The trail shows it as it happens.
-      if (r.routed?.change_request) parts.push(`<div class="note"><b>Change request ${esc(r.routed.ref ?? '')}</b><br>The developer agent reads the system as it is now and works out where the change has to happen: in the shop's data, in the shop front's code, or in both. Each team gets its own ticket. Nothing changes until that team says yes.${/^https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}$/.test(r.routed.trail ?? '') ? `<br><a href="${esc(r.routed.trail)}" target="_blank" rel="noopener">Follow it step by step</a> (it takes a few minutes to get onto the boards).` : ''}</div>`);
+      if (r.routed?.change_request) parts.push(`<div class="note"><b>Change request ${esc(r.routed.ref ?? '')}</b><br>The developer agent reads the system as it is now and works out where the change has to happen: in the shop's data, in the shop front's code, or in both. Each team gets its own ticket. Nothing changes until that team says yes.${/^https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}$/.test(r.routed.trail ?? '') ? `<br><a href="${esc(r.routed.trail)}" target="_blank" rel="noopener">Follow it step by step</a> (it takes a few minutes to get onto the boards).` : ''}${boards(r)}</div>`);
       const f = r.front_door;
       if (f) {
         parts.push(`<div class="side"><b>Promotions &amp; Pricing's own check</b><br>Promotions &amp; Pricing ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
@@ -452,7 +461,7 @@
         if (!speaker) return;
         el('say').placeholder = 'For example: ' + (speaker.example ?? 'which promotions are running right now?');
         el('talk').innerHTML = messages.length
-          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${esc(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.front_door?.with_person ? `<div class="side">A person on the team got a mail about this. ${m.outcome ? esc(m.outcome) : `<button data-outcome="${esc(m.r.front_door.id)}">What became of it?</button>`}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
+          ? messages.map((m, n) => `<div class="m ${m.who}"><i>${m.who === 'you' ? 'You, as ' + esc(speaker.label) : 'Your agent'}</i>${m.who === 'you' ? esc(m.text) : withTrail(m.text)}${m.r ? detail(m.r) : ''}${m.done ? `<div class="side">${esc(m.done)}</div>` : ''}${m.r?.front_door?.with_person ? `<div class="side">A person on the team got a mail about this. ${m.outcome ? esc(m.outcome) : `<button data-outcome="${esc(m.r.front_door.id)}">What became of it?</button>`}</div>` : ''}${m.r?.choices && n === messages.length - 1 ? `<div class="row picks" role="group" aria-label="Which service is this for?">${m.r.choices.map((c) => `<button class="chip" data-pick="${esc(c.id)}" data-label="${esc(c.label)}">${esc(c.label)}${c.agent === false ? ' <span class="reading">(no agent yet)</span>' : ''}</button>`).join('')}</div>` : ''}</div>`).join('')
           : `<p class="reading" style="margin:0">Your agent represents: ${esc(speaker.label)}. Nothing has been said yet.</p>`;
         el('talk').lastElementChild?.scrollIntoView({ block: 'nearest' });
       };
@@ -505,6 +514,21 @@
           if (pick) said = said.slice(0, said.map((m) => m.who).lastIndexOf('you') + 1);
           const r = await post('/ati/agent/talk', { role: role.id, messages: said.slice(-12).map((m) => ({ who: m.who, text: m.text })), ...(pick ? { product: pick.id } : {}), ...(agentKey ? { key: agentKey } : {}) });
           messages.push({ who: 'agent', text: r.say || '…', r });
+          // A change request gets its tickets a little later: look again until they are on the boards, then show them.
+          if (r.routed?.change_request && /^H-[0-9A-F]{6}$/.test(r.routed.ref ?? '')) {
+            let tries = 0;
+            const look = async () => {
+              try {
+                const t = await (await fetch(ATI_URL + '/ati/ref/' + r.routed.ref)).json();
+                const on = (t.parts ?? []).filter((p) => p.ticket);
+                if (JSON.stringify(on) !== JSON.stringify(r.boards ?? [])) { r.boards = on; draw(); }
+                // Done when the tickets are there, and the draft pull request of the one that gets one.
+                if (!['reading', 'landed'].includes(t.state) && !on.some((p) => p.draft && !p.pull_request)) return;
+              } catch { /* look again */ }
+              if (++tries < 60) setTimeout(look, 5000);
+            };
+            setTimeout(look, 5000);
+          }
           if (typeof r.messages_left === 'number') left = r.messages_left;
           if (r.handover) { handovers = [r.handover, ...handovers.filter((h) => h.id !== r.handover.id)]; }
         } catch (e) {

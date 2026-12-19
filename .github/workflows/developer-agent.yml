@@ -3,7 +3,8 @@ name: Developer agent proposals to pull requests
 # A proposal without a ticket is skipped. It never merges: a person on the team reviews and decides.
 on:
   schedule:
-    - cron: "37 * * * *"
+    # Every ten minutes: a draft should follow its ticket soon. A run with nothing to do takes a few seconds.
+    - cron: "7-57/10 * * * *"
   workflow_dispatch:
 permissions:
   contents: write

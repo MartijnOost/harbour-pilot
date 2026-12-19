@@ -28,6 +28,9 @@ def jira(req, timeout=None):
     if mode == "refused": raise urllib.error.HTTPError(req.full_url, 400, "Bad", {}, io.BytesIO(b'{"errors":{"issuetype":"valid issue type is required"}}'))
     if mode == "odd": return Reply(b"{}")
     if mode == "gone" and req.full_url.endswith("/comment"): raise urllib.error.HTTPError(req.full_url, 404, "Gone", {}, io.BytesIO(b"{}"))
+    if "api.github.com" in req.full_url:
+        if mode == "gh-refused": raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"{}"))
+        r = Reply(b""); r.status = 204; return r
     if req.get_method() == "PUT": r = Reply(b""); r.status = 204; return r
     if req.full_url.endswith("/issueLink"):
         if mode == "no-link": raise urllib.error.HTTPError(req.full_url, 404, "No link type", {}, io.BytesIO(b'{"errorMessages":["No issue link type with name Relates found."]}'))
@@ -133,4 +136,23 @@ for bad in ["CAT-7", ["cat-7"], ["CAT-7; DROP"], [7], ["https://example.com/CAT-
 m.E["JIRA_LINK_TYPE"] = "Blocks"; call({**part, "theme": "req-h000005", "relates": ["CAT-7"]})
 t("the kind of link is a setting", json.loads(sent[-1].data.decode())["type"] == {"name": "Blocks"})
 del m.E["JIRA_LINK_TYPE"]
+
+# An address in a ticket is a link a person can click.
+call({**part, "theme": "req-h000006", "description": "A draft pull request: https://github.com/MartijnOost/harbour-pilot/pull/81.\nSee (https://ati.example/ati/ref/H-49F41B) and http://not.secure/x\nNo address here."})
+doc = json.loads(sent[-1].data.decode())["fields"]["description"]["content"]
+t("an https address becomes a link, and the full stop stays outside it", doc[0]["content"] == [{"type": "text", "text": "A draft pull request: "}, {"type": "text", "text": "https://github.com/MartijnOost/harbour-pilot/pull/81", "marks": [{"type": "link", "attrs": {"href": "https://github.com/MartijnOost/harbour-pilot/pull/81"}}]}, {"type": "text", "text": "."}])
+t("a bracket around an address stays outside it, and only https is linked", [n.get("marks", [{}])[0].get("attrs", {}).get("href") for n in doc[1]["content"]] == [None, "https://ati.example/ati/ref/H-49F41B", None] and doc[1]["content"][2]["text"] == ") and http://not.secure/x")
+t("a line without an address is plain text", doc[2]["content"] == [{"type": "text", "text": "No address here."}])
+
+# The server can start the job that opens the draft pull requests.
+m.E.pop("GITHUB_TOKEN", None)  # a key that happens to be set where the tests run is not this function's
+n = len(sent)
+t("without a GitHub key: not connected, nothing sent", call({"action": "open-pull-requests"}) == (503, {"error": "not connected"}) and len(sent) == n)
+m.E["GITHUB_TOKEN"] = "gh-secret"
+r = call({"action": "open-pull-requests"}); req = sent[-1]
+t("with the key the job is started, on main, in the one repository", r == (200, {"started": True}) and req.full_url == "https://api.github.com/repos/MartijnOost/harbour-pilot/actions/workflows/developer-agent.yml/dispatches" and req.get_method() == "POST" and json.loads(req.data.decode()) == {"ref": "main"} and req.get_header("Authorization") == "Bearer gh-secret")
+t("no ticket is written for it", len(sent) == n + 1)
+mode = "gh-refused"; t("GitHub says no: an error, and the key is not in the answer", call({"action": "open-pull-requests"}) == (502, {"error": "github"})); mode = "ok"
+t("only the server gets in", call({"action": "open-pull-requests"}, key="guess") == (403, {"error": "key"}))
+m.E["STARTS_PER_DAY"] = "0"; n = len(sent); t("a day has a limit", call({"action": "open-pull-requests"}) == (429, {"error": "limit"}) and len(sent) == n); del m.E["STARTS_PER_DAY"]
 print(sum(ok), "of", len(ok))

@@ -323,6 +323,16 @@ export async function openTicket(ticket) {
   } catch { return { created: false, why: "The ticket board did not answer." } }
 }
 
+/** Asks, through the relay, for the job that opens the developer agent's draft pull requests to run now. Never throws. */
+export async function startPullRequests() {
+  if (!process.env.TICKET_URL) return { started: false }
+  try {
+    const response = await fetch(process.env.TICKET_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ action: "open-pull-requests" }), signal: AbortSignal.timeout(20000) })
+    const json = await response.json().catch(() => ({}))
+    return { started: response.ok && json.started === true }
+  } catch { return { started: false } }
+}
+
 /** What the receiving team's agent did with a handover, in plain words. */
 export function handed(h) {
   const them = `${h.to_label}'s agent`
