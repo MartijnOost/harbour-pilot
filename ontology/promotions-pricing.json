@@ -1,0 +1,317 @@
+{
+ "product": "Promotions & Pricing",
+ "status": "draft",
+ "drafted_at": "2026-12-17T16:01:02.992Z",
+ "based_on": "ab7544ffb60d",
+ "sources": {
+  "contract": "The published API contract (a cut of the Medusa Admin API)",
+  "observed": "23 probes of the running API",
+  "code": "7 files of the code behind the API"
+ },
+ "summary": "Harbour Group's Promotions & Pricing API lets the three store brands create discounts, group them into time-limited campaigns, and set price lists. It also enforces limits on who can do what and how large a discount can be.",
+ "things": [
+  {
+   "name": "Promotion",
+   "is": "A discount offer that belongs to a campaign and is limited in size and scope.",
+   "key_facts": [
+    "Has a status of draft, active or inactive",
+    "Can be a standard or buy-get promotion",
+    "Can be automatic or need a code",
+    "Tied to one brand's sales channel"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Application method",
+   "is": "The part of a promotion that says how much is taken off and what it applies to.",
+   "key_facts": [
+    "Discount is a fixed amount or a percentage",
+    "Targets items, shipping methods or the whole order",
+    "Can apply each or across items",
+    "Can choose the most or least expensive item first"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Promotion rule",
+   "is": "A condition that decides which items or customers a promotion applies to.",
+   "key_facts": [
+    "Compares an attribute with values",
+    "Uses operators such as equal, greater than or in",
+    "Has a plain description"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Campaign",
+   "is": "A dated container that groups promotions and has a budget.",
+   "key_facts": [
+    "Has a start and an end date",
+    "Has a currency and a budget",
+    "Has its own identifier and name"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Customer group",
+   "is": "A named set of customers, such as members.",
+   "key_facts": [
+    "Has a name",
+    "Holds a list of customers"
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Price list",
+   "is": "A set of prices with a start and end date that either adds to or overrides normal prices.",
+   "key_facts": [
+    "Type is sale or override",
+    "Status is draft or active",
+    "Holds a list of prices"
+   ],
+   "source": "contract"
+  }
+ ],
+ "relations": [
+  {
+   "from": "Promotion",
+   "to": "Campaign",
+   "how": "belongs to one campaign",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Application method",
+   "how": "has one way of giving the discount",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Promotion rule",
+   "how": "limited by a list of rules",
+   "source": "contract"
+  },
+  {
+   "from": "Application method",
+   "to": "Promotion rule",
+   "how": "has target rules and buy rules",
+   "source": "contract"
+  },
+  {
+   "from": "Campaign",
+   "to": "Promotion",
+   "how": "a promotion cannot exist without a campaign that has an end date",
+   "source": "observed"
+  }
+ ],
+ "rules": [
+  {
+   "statement": "A promotion may give at most 30% off.",
+   "source": "observed",
+   "seen": "A 31% promotion was refused: 'A promotion may give at most 30% (asked: 31%).' A free-shipping promotion at 100% was refused with the same limit."
+  },
+  {
+   "statement": "A promotion must give a percentage discount; fixed amounts are refused.",
+   "source": "observed",
+   "seen": "A fixed 500 euro discount was refused: 'A promotion gives a percentage.'"
+  },
+  {
+   "statement": "A promotion's percentage must be sent as a number, not as text.",
+   "source": "observed",
+   "seen": "A 45% value sent as text was refused: 'Expected type: number ... got: 45'."
+  },
+  {
+   "statement": "A campaign may run for at most 31 days.",
+   "source": "observed",
+   "seen": "A campaign of 40 days was refused: 'A campaign may run at most 31 days (asked: 40).'"
+  },
+  {
+   "statement": "A campaign must have a start date and an end date.",
+   "source": "code",
+   "seen": "The code states that a campaign must have both a start and an end date when it is created.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 168
+  },
+  {
+   "statement": "A campaign must end after it starts.",
+   "source": "code",
+   "seen": "The code states that a campaign's end must come after its start when both are given.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 173
+  },
+  {
+   "statement": "A promotion must belong to a campaign with an end date.",
+   "source": "observed",
+   "seen": "A promotion with no campaign was refused: 'A promotion must belong to a campaign with an end date.'"
+  },
+  {
+   "statement": "A brand team may only create promotions for its own brand.",
+   "source": "observed",
+   "seen": "A promotion for another brand, and one not tied to any brand, were both refused: 'A brand team may only create promotions for its own brand.' A rule reaching other sales channels was also refused."
+  },
+  {
+   "statement": "A brand team sees only its own brand's promotions, and another brand's promotion is treated as not found.",
+   "source": "code",
+   "seen": "The code states that a brand team user listing promotions sees only those tied to the caller's sales channel, and asking for one outside it gets a not-found answer.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 151
+  },
+  {
+   "statement": "A brand team cannot change the rules of a promotion after it has been created.",
+   "source": "observed",
+   "seen": "A brand team's attempt to change a promotion's rules was refused with 403: 'Not allowed for team \"brand\".'"
+  },
+  {
+   "statement": "Each team may only call the Admin API routes it is listed for; others are refused.",
+   "source": "code",
+   "seen": "The code states that calls by a user with a team are refused unless that team is listed for the method and path. A partner reading or creating promotions, and purchasing creating one, were refused with 403.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 101
+  },
+  {
+   "statement": "Calls to the Admin API without a signed-in user are refused.",
+   "source": "observed",
+   "seen": "An unsigned read of promotions was refused with 401: 'Unauthorized.'"
+  }
+ ],
+ "tensions": [
+  {
+   "statement": "Two promotions for the same brand can both apply to one member, so the member's total discount goes beyond 30%, even though no single promotion does.",
+   "seen": "A 10% and a 30% promotion for the same brand, both applied to a member's cart, gave 37% off in total.",
+   "in_the_code": ""
+  },
+  {
+   "statement": "The campaign length limit is checked only when a campaign is created, so its dates can later be changed past 31 days.",
+   "seen": "Not tested by probe. The code states that later changes to campaign dates are not checked against the campaign limits.",
+   "in_the_code": "The code states that campaign limits are checked only at creation, so later date changes are not checked.",
+   "file": "backend/apps/backend/src/api/middlewares.ts",
+   "line": 30
+  },
+  {
+   "statement": "The banner list shows a campaign with no start date as already live, though a campaign must have a start date when created.",
+   "seen": "Not tested by probe. The code shows a campaign with no start date as live in the banner list.",
+   "in_the_code": "The code treats a campaign with no start date as already running in the banner list.",
+   "file": "backend/apps/backend/src/api/store/harbour/banners/route.ts",
+   "line": 67
+  },
+  {
+   "statement": "A call that has no user, or a user with no team, passes the team check without being tested against team rights.",
+   "seen": "Not tested by probe. The code lets through calls not made by a user account and users with no team.",
+   "in_the_code": "The code lets these calls pass straight through the team check.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 79
+  },
+  {
+   "statement": "The 30% ceiling can be changed by merging a rules file, with no code change, as long as the new value is between 1 and 100.",
+   "seen": "Not tested by probe. The code uses a confirmed rules file value in place of the built-in 30% when it is valid.",
+   "in_the_code": "The code says the rules file is where the team changes rules by merging a change, with no developer needed, and that the built-in 30% applies only when no confirmed value exists.",
+   "file": "backend/apps/backend/src/lib/confirmed-rules.ts",
+   "line": 108
+  }
+ ],
+ "questions": [
+  {
+   "id": "47f307b7",
+   "about": "Promotions that run together",
+   "question": "May promotions that run at the same time together give a customer more than the highest discount for one promotion?",
+   "why_it_matters": "The QA agent saw a 10% and a 30% promotion give one member 37% off. Each is allowed on its own; the limit of 30% holds per promotion.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Promotions that run together may give a customer more than the highest discount for one promotion.",
+   "if_no": "Whatever promotions run together, a customer never gets more than the highest discount for one promotion.",
+   "answer": "No",
+   "from": "a QA finding",
+   "since": "2026-12-13"
+  },
+  {
+   "id": "525b2456",
+   "about": "How a percentage is written",
+   "question": "Is a discount value the percentage itself, so that 0.6 means 0.6% off and not 60%?",
+   "why_it_matters": "The exploring QA agent read a value of 0.6 as 60% off and reported the API for accepting it. If 0.6 means 0.6%, that finding is a false alarm.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "A discount value is the percentage itself: 0.6 means 0.6% off.",
+   "if_no": "A discount value below 1 is a fraction: 0.6 means 60% off, and is held to the highest discount.",
+   "answer": "",
+   "from": "a QA finding",
+   "since": "2026-12-13"
+  },
+  {
+   "id": "1822b195",
+   "about": "Stacking promotions",
+   "question": "Should two promotions for the same brand be allowed to add up beyond 30% for one member?",
+   "why_it_matters": "A member can currently get 37% off, which goes past the stated 30% limit.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Promotions for the same brand may stack, so a member can get more than 30% off in total.",
+   "if_no": "Promotions for the same brand may not add up beyond 30% in total.",
+   "answer": ""
+  },
+  {
+   "id": "b8999974",
+   "about": "Campaign dates after creation",
+   "question": "Should a change to a campaign's dates be checked against the 31-day limit?",
+   "why_it_matters": "A campaign could run far longer than the limit if its dates are edited later.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "Changing a campaign's dates must keep it within 31 days.",
+   "if_no": "The 31-day limit is checked only when a campaign is created.",
+   "answer": ""
+  },
+  {
+   "id": "2a3a8ecb",
+   "about": "Campaigns with no start date",
+   "question": "Should a campaign with no start date be shown as live in the banner list?",
+   "why_it_matters": "The banner shows a campaign as running even though campaigns are meant to have a start date.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "A campaign with no start date is shown as live in banners.",
+   "if_no": "A campaign with no start date is not shown as live in banners.",
+   "answer": ""
+  },
+  {
+   "id": "8d1a8c6c",
+   "about": "Calls without a team",
+   "question": "Should calls with no signed-in user, or a user with no team, skip the team check?",
+   "why_it_matters": "A user outside every team could reach routes that the teams are meant to limit.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Calls with no team pass the team check without being tested.",
+   "if_no": "Calls with no team are refused by the team check.",
+   "answer": ""
+  },
+  {
+   "id": "5cdbb83f",
+   "about": "Changing the 30% ceiling",
+   "question": "Should the 30% ceiling be changeable by merging a rules file, without a code change or developer?",
+   "why_it_matters": "The most important discount limit could be changed by a file edit that few people review.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "The 30% ceiling can be changed by merging a rules file with a value from 1 to 100.",
+   "if_no": "The 30% ceiling can only be changed through a code change.",
+   "answer": ""
+  },
+  {
+   "id": "023c9b08",
+   "about": "Brand team rule changes",
+   "question": "Should a brand team be able to change the rules of a promotion after creating it?",
+   "why_it_matters": "This decides whether a brand can fix a live promotion itself or must ask someone else.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "Brand teams may change a promotion's rules after it is created.",
+   "if_no": "Brand teams cannot change a promotion's rules after it is created.",
+   "answer": ""
+  },
+  {
+   "id": "afbd6142",
+   "about": "Member discounts without a code",
+   "question": "Should a member promotion apply to the cart without a code?",
+   "why_it_matters": "A 10% members discount was applied to a member's cart with no code, which may be more generous than intended.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Member promotions apply automatically without a code.",
+   "if_no": "Member promotions require a code.",
+   "answer": ""
+  }
+ ]
+}
