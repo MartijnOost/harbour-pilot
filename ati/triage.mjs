@@ -241,6 +241,8 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
     },
     find: (key) => items.find((i) => i.key === key) ?? null,
     /** For the one who asked: what became of a request that went to a person. */
+    /** When each item came in and where it stands, and nothing else: no keys, no words. */
+    all: () => items.map(({ at, state }) => ({ at, state })),
     byRef: (ref) => { const i = items.find((x) => x.ref === ref); return i ? { kind: i.kind, state: i.state, at: i.at, ...(i.outcome ? { outcome: i.outcome } : {}), ...(i.chosen ? { chosen_at: i.chosen.at } : {}) } : null },
     outcome: (id) => { const i = items.find((x) => x.id === id); return i ? { state: i.state, ...(i.outcome ? { outcome: i.outcome } : {}) } : null },
     waiting: () => items.filter((i) => i.state === "waiting").length,

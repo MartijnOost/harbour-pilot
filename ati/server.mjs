@@ -37,6 +37,7 @@ import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
+import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -648,6 +649,9 @@ const rulesAgent = makeRulesAgent({
     return body.text
   } : null,
 })
+/** The history of the system as the rules agent reads it: counted by code. */
+const historyNow = () => systemHistory({ audit: AUDIT, health: new URL("./health.json", import.meta.url), questions: currentDraft()?.questions ?? standingQuestions(), choices: choices.all(), triage: triage.all() })
+const withHistory = async () => ({ ...(await deskData()), history: historyNow() })
 /** Holds a rule that is now in force against the open decisions, and mails the team when it already answers some. */
 async function heldAgainstOpen(rule) {
   const view = await deskData()
@@ -928,13 +932,13 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(decisionPage(item, { done, nonce, people: view.people }))
+      return res.end(decisionPage(item, { done, nonce, people: view.people, read: historyLine(historyNow()) }))
     }
     // The rules agent: what each of the two draft rules would change. Anyone may read it.
     if (req.method === "GET" && path.startsWith("/ati/desk/consequences/")) {
       if (limited(ip, "rc", 40, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
       const id = decodeURIComponent(path.slice("/ati/desk/consequences/".length)).slice(0, 40)
-      const view = await deskData()
+      const view = await withHistory()
       const item = view.waiting.find((w) => w.id === id && w.if_yes)
       if (!item) return send(404, { error: "No decision waits under this address." })
       const [status, body] = await rulesAgent.consequences(item, view)
@@ -950,7 +954,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const view = await deskData()
+      const view = await withHistory()
       const item = view.waiting.find((w) => w.id === String(input?.id ?? "").slice(0, 40) && w.if_yes)
       if (!item) return send(404, { error: "No decision waits under this address." })
       const [status, body] = await rulesAgent.answer(item, view, input?.question, input?.messages)

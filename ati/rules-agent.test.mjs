@@ -131,3 +131,20 @@ test("the mail names the rule, each decision it answers with a link, and says no
   assert.match(mail.text, /Nothing has changed\. A named person still chooses, and a colleague reviews\./)
   assert.match(answeredMail(rule, [{ id: "a" }, { id: "b" }]).subject, /already answers 2 open decisions/)
 })
+
+test("the history goes to the agent, and a number from it may be used", async () => {
+  let got
+  const history = { period: "the last 30 days", requests: { total: 14 }, asked_more_than_once: [{ asked: "10% off strawberries", times: 4 }] }
+  const agent = makeRulesAgent({ file: file(), model: async (system, user) => { got = JSON.parse(user); return JSON.stringify({ if_yes: ["Asked 4 times in the last 30 days, so this changes a real flow of requests."], if_no: good.if_no, related: [] }) } })
+  const [, body] = await agent.consequences(item, { ...view, history })
+  assert.deepEqual(got.history, history)
+  assert.deepEqual(body.if_yes, ["Asked 4 times in the last 30 days, so this changes a real flow of requests."])
+})
+
+test("what was worked out is worked out again the next day, so the history it used stays recent", async () => {
+  let calls = 0, day = "2026-12-19"
+  const agent = makeRulesAgent({ file: file(), now: () => new Date(`${day}T10:00:00Z`), model: async () => { calls++; return JSON.stringify(good) } })
+  await agent.consequences(item, view); await agent.consequences(item, view)
+  day = "2026-12-20"; await agent.consequences(item, view)
+  assert.equal(calls, 2)
+})
