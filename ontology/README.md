@@ -14,3 +14,11 @@ One light ontology per team: what the product's things are, how they relate, whi
 - If the API cannot read a rule anyway, it falls back to the limit built into the code, and the QA agent reports that within the hour.
 - To change a rule without touching the file yourself: on the pilot page, tab Ontology, ask for the change in your own words ("lower the highest discount to 25%"). AI words the rule; code checks that the value is a number you wrote and that the statement states it; with the team key the proposal is kept, and within the hour a workflow opens the pull request. Merging it is confirming.
 - The first rule here is the highest discount. The others (campaign length, own brand only, team rights) are still in `backend/apps/backend/src/lib/harbour-rules.ts`.
+
+## How the rules desk words the rules
+
+`promotions-pricing.desk.json` gives every rule the shop checks a short name, the rule in general words and the setting it works with. The rules desk (`/ati/desk` on the wrap) shows them that way. The shop enforces the rules; this file only words them for people.
+
+- A rule holds no number: the number is the setting. A rule that is kept as data shows the value from `promotions-pricing.rules.json`, whatever this file says.
+- A test fails when this file names a rule the shop does not check, misses one it does, or holds a number in a rule.
+- `promotions-pricing.questions.json` may carry `since` (a date) for a question: the day it was first put to the team. The desk shows the oldest first.

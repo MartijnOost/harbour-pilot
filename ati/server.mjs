@@ -15,7 +15,7 @@ import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules } from "./decide.mjs"
-import { currentDraft, confirmed, saveAnswer, effectOf, teamRules } from "./ontology.mjs"
+import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
@@ -34,6 +34,8 @@ import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket } from "./visitor-agent.mjs"
+import { deskRegister, deskView, deskPage } from "./desk.mjs"
+import { makePeople } from "./people.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -620,6 +622,26 @@ async function rulesView() {
   }
 }
 
+// ---- The rules desk ---------------------------------------------------------------
+
+const DESK = deskRegister()
+// The named people of the service. Only names and the fingerprints of their keys are kept (people.mjs).
+const people = makePeople({ file: new URL("./people.json", import.meta.url) })
+// Where the team answers a question today: the Ontology tab of the Harbour page.
+const DESK_ANSWER_URL = process.env.DESK_ANSWER_URL ?? "https://transformaitive.com/ati-api-demo#ontology"
+
+/** What the desk shows: the open questions, the rules in force with their counts, and the named people. */
+async function deskData() {
+  const { checks } = await rulesView()
+  return deskView({
+    register: DESK, confirmed: confirmedRules(), checks,
+    questions: currentDraft()?.questions ?? standingQuestions(),
+    held: teamRules(),
+    people: people.names(DESK.service.id),
+    others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
+  })
+}
+
 // ---- The same door for agents: Model Context Protocol ---------------------------
 
 const MCP_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"]
@@ -847,6 +869,41 @@ createServer(async (req, res) => {
       return html(result.status, triagePage(triage.find(key), { message: result.message }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
+    // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
+    // a program that asks for data gets data. It reads only.
+    if (req.method === "GET" && path === "/ati/desk") {
+      const view = await deskData()
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      // A guest copy has no Harbour page of its own to answer on, so its items carry no link.
+      return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, canName: !!TEAM_KEY_SHA256, nonce }))
+    }
+    // Who a person's own link belongs to, and the named people of the service: added and removed with the team's key.
+    if (req.method === "POST" && ["/ati/desk/me", "/ati/desk/people", "/ati/desk/people/remove"].includes(path)) {
+      const me = path === "/ati/desk/me"
+      if (limited(ip, me ? "dm" : "dp", me ? 60 : 10, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      if (me) {
+        const person = people.who(input?.key)
+        return person ? send(200, { person }) : send(404, { error: "This link is not known here." })
+      }
+      if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
+      if (!isTeam(input?.key)) return send(403, { error: "That is not the team key." })
+      const result = path.endsWith("/remove") ? people.remove(DESK.service.id, input.name) : people.add(DESK.service.id, input.name)
+      if (result.status !== 200) return send(result.status, { error: result.message })
+      // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
+      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/desk#me=${result.key}` } : {}) })
+    }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
       if (!workshops) return send(404, { error: "No workshop runs here." })

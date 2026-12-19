@@ -8,6 +8,8 @@
 - `backend/apps/storefront` — Medusa Next.js storefront (MIT) as Harbour Fresh, with the promotion banner
 - `ati/` — the ATI front door (`server.mjs`, `decide.mjs`, `judge.mjs`, `contract.json`)
   - `rule-change.mjs` — a confirmed rule is changed by asking for it in plain language: AI words it, code checks the number, a workflow opens a pull request on the rules file, a person merges
+  - `desk.mjs` — the rules desk, first part: one page (`/ati/desk`) with what waits for the team and the rules in force, read from the running system. It reads only; a program that asks gets the same as data. How the rules are worded for people is in `ontology/promotions-pricing.desk.json`
+  - `people.mjs` — named people per service: whoever holds the team key adds a person by name on the desk, and that person gets an own link to it. Only the name and the fingerprint of the key are kept, on the server (`ati/people.json`); no address, no password
 
 Run: Postgres + Redis, `npm run dev` in backend and storefront, `node server.mjs` in ati
 (team passwords in `ati/.env` as HARBOUR_PW_PLATFORM / FRESH / MARKET / PARTNER, not included).
