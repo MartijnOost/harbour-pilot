@@ -169,6 +169,8 @@
     try {
       const r = await post('/ati/ontology/answer', { question_id: q.id, key: teamOk ? key : undefined, ...body });
       if (r.mode === 'team') { delete chats[q.id]; await load(); return; }
+      // A yes or a no now takes two named people, on the rules desk.
+      if (r.mode === 'desk') { busy.textContent = ''; const a = Object.assign(document.createElement('a'), { href: r.desk, textContent: 'A yes or a no now takes two named people. Choose it on the rules desk.' }); busy.appendChild(a); return; }
       if (teamOk) { teamOk = false; key = ''; store.set('team-key', ''); busy.textContent = 'That is not the team key. You are back in the sandbox.'; setTimeout(paint, 2500); return; }
       mine[q.id] = { ...r.answer, ati: r.ati }; store.set('answers', mine); delete chats[q.id]; paint();
     } catch (e) { busy.textContent = e.message; }

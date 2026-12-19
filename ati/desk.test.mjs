@@ -3,7 +3,8 @@ import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { deskRegister, deskView, deskPage } from "./desk.mjs"
+import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
+import { makeChoices } from "./desk-choices.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { standingQuestions } from "./ontology.mjs"
 
@@ -106,7 +107,7 @@ test("what waits is every question without an answer, the oldest first", () => {
   ]
   const waiting = view({ questions }).waiting
   assert.deepEqual(waiting.map((w) => w.id), ["s1", "s2", "e1", "e2"])
-  assert.deepEqual(waiting[0], { kind: "decision", id: "s1", name: "Promotions that run together", question: "May promotions that run at the same time give more than one promotion may?", why: "A member got 37% off.", today: "yes", from: "a QA finding", since: "2026-12-13" })
+  assert.deepEqual(waiting[0], { kind: "decision", id: "s1", name: "Promotions that run together", question: "May promotions that run at the same time give more than one promotion may?", why: "A member got 37% off.", today: "yes", from: "a QA finding", since: "2026-12-13", if_yes: "They may.", if_no: "They may not." })
   assert.deepEqual([waiting[1].today, waiting[2].from, waiting[3].name, waiting[3].today], ["no", "the explorer", "A question for the team", "unknown"])
 })
 
@@ -116,7 +117,8 @@ test("the page says how many decisions wait, and which is the oldest", () => {
   assert.match(page, /<h1>9 decisions wait <span data-for="for you">for the team<\/span><\/h1>/)
   assert.match(page, /The oldest is from 13 December: &quot;Promotions that run together&quot;\./)
   assert.equal((page.match(/<article class="item">/g) ?? []).length, 9)
-  assert.equal((page.match(/href="https:\/\/example\.test\/harbour#ontology"/g) ?? []).length, 9)
+  assert.equal((page.match(/href="\/ati\/desk\/decision\/q\d"/g) ?? []).length, 9, "a yes-or-no question opens on the desk itself")
+  assert.match(deskPage(view({ questions: [q({ yes_no: false })] }), { answerUrl: "https://example.test/harbour#ontology" }), /href="https:\/\/example\.test\/harbour#ontology"[^>]*>Answer on the Harbour page/, "a question that needs its own wording is still answered on the Harbour page")
   assert.match(page, /From a QA finding · open since 13 December|From the explorer · open since 13 December/)
   assert.match(deskPage(view({ questions: [q()] })), /<h1>1 decision waits /)
   const none = deskPage(view())
@@ -125,8 +127,8 @@ test("the page says how many decisions wait, and which is the oldest", () => {
   assert.doesNotMatch(none, /<article/)
 })
 
-test("without a place to answer, an item carries no link", () => {
-  assert.doesNotMatch(deskPage(view({ questions: [q()] })), /Answer on the Harbour page/)
+test("without a place to answer, a question that needs its own wording carries no link", () => {
+  assert.doesNotMatch(deskPage(view({ questions: [q({ yes_no: false })] })), /Answer on the Harbour page|>Open</)
 })
 
 test("the page shows the six rules with their setting, where they are kept and how often they were checked", () => {
@@ -166,7 +168,7 @@ test("the people of the service are shown by name, and can only be named where a
 })
 
 test("the page says plainly what is not built yet", () => {
-  assert.match(deskPage(view()), /This is the first part of the rules desk: it reads what Harbour knows today\. Choosing a rule here with a colleague's review, conflicts between rules, and questions to the rules agent are not built yet\./)
+  assert.match(deskPage(view()), /The consequences of a rule, conflicts between rules, and questions to the rules agent are not built yet\./)
 })
 
 test("a wording file that cannot be read gives a desk without wording, not an error", () => {
@@ -186,4 +188,75 @@ test("the standing questions carry the day they were first put to the team", () 
   const file = join(mkdtempSync(join(tmpdir(), "standing-")), "q.json")
   writeFileSync(file, JSON.stringify({ questions: [{ question: "A?", if_yes: "Y.", if_no: "N.", since: "yesterday" }, { question: "B?", if_yes: "Y.", if_no: "N." }] }))
   assert.deepEqual(standingQuestions(file).map((s) => s.since), [undefined, undefined], "only a real date is taken")
+})
+
+// ---- Choosing and reviewing --------------------------------------------------------------------
+
+const QN = { id: "q1", if_yes: "They may.", if_no: "They may not." }
+const A = { name: "Martijn" }, B = { name: "Reviewer" }
+const tmp = () => join(mkdtempSync(join(tmpdir(), "choices-")), "c.json")
+
+test("one named person chooses, and the choice waits for a colleague", () => {
+  const c = makeChoices({ file: tmp(), now: () => new Date("2026-12-19T09:00:00Z") })
+  assert.equal(c.choose(QN, "no", null).status, 403, "nobody without a name")
+  assert.equal(c.choose(null, "no", A).status, 404)
+  assert.equal(c.choose(QN, "maybe", A).status, 400)
+  const r = c.choose(QN, "no", A)
+  assert.deepEqual([r.status, r.choice], [200, { id: "q1", value: "no", statement: "They may not.", state: "in review", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00.000Z" }])
+  assert.equal(c.choose(QN, "yes", B).status, 409, "one choice at a time")
+})
+
+test("nobody approves their own choice", () => {
+  const c = makeChoices({ file: tmp() })
+  c.choose(QN, "no", A)
+  assert.deepEqual([c.review("q1", "approve", "", A).status, c.review("q1", "approve", "", { name: "MARTIJN" }).status, c.review("q1", "approve", "", null).status], [403, 403, 403])
+  assert.equal(c.get("q1").state, "in review")
+  const ok = c.review("q1", "approve", "", B)
+  assert.deepEqual([ok.status, ok.choice.value], [200, "no"])
+  assert.equal(c.get("q1").state, "in review", "in force only once the rule itself is kept")
+  assert.deepEqual([c.done("q1", B).state, c.get("q1").reviewed_by], ["in force", "Reviewer"])
+  assert.equal(c.review("q1", "approve", "", B).status, 409)
+  assert.equal(c.choose(QN, "yes", B).status, 409)
+})
+
+test("a colleague sends it back with a remark, and it can be chosen again", () => {
+  const file = tmp()
+  const c = makeChoices({ file })
+  c.choose(QN, "no", A)
+  assert.equal(c.review("q1", "back", "  ", B).status, 400, "not without a remark")
+  assert.equal(c.review("q1", "delete", "x", B).status, 400)
+  const back = c.review("q1", "back", "The members were promised more.", B)
+  assert.deepEqual([back.status, back.message, back.choice.state, back.choice.remark], [200, "Sent back to Martijn with your remark.", "sent back", "The members were promised more."])
+  assert.equal(makeChoices({ file }).get("q1").state, "sent back", "kept over a restart")
+  assert.equal(c.choose(QN, "yes", B).status, 200)
+  assert.equal(c.review("nothing", "approve", "", B).status, 409)
+})
+
+test("the overview shows a choice in review, and a decision that came back", () => {
+  const questions = [q({ id: "a" }), q({ id: "b" })]
+  const choices = { a: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" }, b: { state: "sent back", statement: "They may.", chosen_by: "Martijn", reviewed_by: "Reviewer", reviewed_at: "2026-12-19T10:00:00Z", remark: "<b>No</b>" } }
+  const v = view({ questions, choices })
+  assert.deepEqual([v.waiting[0].kind, v.waiting[0].chosen.by, v.waiting[1].kind, v.waiting[1].sent_back.by], ["review", "Martijn", "decision", "Reviewer"])
+  const page = deskPage(v)
+  assert.match(page, /<span class="pill amber">Review<\/span>/)
+  assert.match(page, /Chosen by Martijn, waiting for a colleague's review<\/p><p>They may not\.<\/p>/)
+  assert.match(page, /Sent back by Reviewer: <\/span>&lt;b&gt;No&lt;\/b&gt;/)
+})
+
+test("a decision's page shows the two rules, then the review, then who put it in force", () => {
+  const open = view({ questions: [q()] }).waiting[0]
+  const first = decisionPage(open, { nonce: "n1" })
+  assert.equal((first.match(/data-choose="(yes|no)"/g) ?? []).length, 2)
+  assert.match(first, /Draft rule · if the answer is yes · what the shop does today<\/p><p class="big">They may\.<\/p>/)
+  assert.match(first, /Your choice goes to a colleague for review\. It is in force only after that\./)
+  assert.doesNotMatch(first, /id="approve"/)
+  const review = decisionPage(view({ questions: [q()], choices: { q1: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" } } }).waiting[0])
+  assert.match(review, /In review · chosen by Martijn on 19 December at 10:00/)
+  assert.match(review, /Martijn cannot approve it\./)
+  assert.match(review, /id="approve"[^]*id="back"/)
+  assert.doesNotMatch(review, /data-choose="/)
+  const done = decisionPage(null, { done: { statement: "They may not.", chosen_by: "Martijn", reviewed_by: "Reviewer", chosen_at: "2026-12-19T09:00:00Z", reviewed_at: "2026-12-19T09:30:00Z" } })
+  assert.match(done, /This rule is in force[^]*They may not\.[^]*Chosen by Martijn on 19 December at 10:00\. Approved by Reviewer on 19 December at 10:30\./)
+  assert.match(decisionPage(null), /No decision waits under this address/)
+  for (const page of [first, review]) assert.equal((page.match(/<script/g) ?? []).length, 1)
 })
