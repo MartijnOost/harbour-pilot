@@ -3,6 +3,7 @@
 // pull request names its ticket. It never merges: a person on the team reviews and decides.
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { mayChange } from "./allowed.mjs"
 
 const [, , file] = process.argv
 const { proposals = [] } = JSON.parse(readFileSync(file, "utf8"))
@@ -12,10 +13,6 @@ const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim()
 const quiet = (...args) => { try { git(...args); return true } catch { return false } }
 const api = (path, init = {}) => fetch(`https://api.github.com/repos/${repo}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "content-type": "application/json" } })
 
-// The agent may only touch the code behind the interface.
-// For a change request also: the shop front's own pages. Never the shop's data: a person of the team that owns
-// the data says yes to a change there, and the system makes it (ati/change-request.mjs).
-const ALLOWED = /^(backend\/apps\/backend\/src\/(lib|api)\/[A-Za-z0-9_.\/-]+\.(ts|js)|backend\/apps\/storefront\/src\/[A-Za-z0-9_.\/()\[\]@-]+\.(ts|tsx))$/
 const MAX_FILES = 4
 
 const TICKET = /^[A-Z][A-Z0-9]{1,9}-[0-9]{1,9}$/
@@ -26,7 +23,7 @@ for (const p of proposals) {
   const branch = `agent-fix/${String(p.finding_id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60)}`
   // A change can touch a few files. All of it is applied, or none.
   const changes = Array.isArray(p.changes) && p.changes.length ? p.changes : [{ file: p.file, edits: p.edits }]
-  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => typeof f !== "string" || !ALLOWED.test(f) || f.split("/").includes("..") || !existsSync(f))
+  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => !mayChange(f) || !existsSync(f))
   if (outside !== undefined || new Set(changes.map((c) => c.file)).size !== changes.length) { console.log(`Skipped ${p.finding_id}: ${outside ?? "a file is named twice"} is outside what the agent may change.`); continue }
   // A change request gets one pull request. When the team closed it, it is not opened again.
   if (p.request) {
