@@ -27,7 +27,7 @@ const OUT = new URL("./proposals.json", import.meta.url)
 const OWNER = "Promotions & Pricing"
 const MAX_OPEN = 3
 const MAX_TICKETS = 2 // per run: the board has a daily limit, shared with visitors' requests
-const PULLS = "https://github.com/MartijnOost/harbour-pilot/pulls"
+const PULLS = "https://github.com/MartijnOost/harbour-shop/pulls"
 
 const SYSTEM = `You are a developer on the team that owns this API. You get one finding (something the API does that it should not), the rules the team confirmed, and the code behind the API.
 

@@ -36,7 +36,7 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest } from "./visitor-agent.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
@@ -561,14 +561,10 @@ const changes = makeChangeRequests({
   look: lookNow,
   open: (prepared) => triage.openPrepared(prepared),
   carry: async (steps) => carryOut(steps, { api: API, token: (await session("catalogue-team")).token }),
-  // The draft pull request follows its ticket at once: the relay starts the job, and the public list of pull requests says when it is there.
+  // The draft pull request follows its ticket at once: the relay starts the job, and says when the pull request is
+  // there. The drafts are in harbour-shop, which is private, so only the relay (with its GitHub key) can look.
   start: startPullRequests,
-  pulls: async (branch) => {
-    const repo = process.env.PULLS_REPO ?? "MartijnOost/harbour-pilot"
-    const r = await fetch(`https://api.github.com/repos/${repo}/pulls?state=all&head=${repo.split("/")[0]}:${encodeURIComponent(branch)}`, { headers: { accept: "application/vnd.github+json", "user-agent": "harbour-ati" }, signal: AbortSignal.timeout(10000) })
-    const list = r.ok ? await r.json() : []
-    return Array.isArray(list) && list[0]?.html_url ? list[0].html_url : null
-  },
+  pulls: findPullRequest,
   log: (line) => console.log(line),
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.

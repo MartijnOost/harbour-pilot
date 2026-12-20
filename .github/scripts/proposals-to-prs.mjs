@@ -6,6 +6,10 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { mayChange } from "./allowed.mjs"
 
 const [, , file] = process.argv
+// A proposal names a file as it sits under backend/ in Harbour's layout. The shop's own repository (harbour-shop)
+// holds the same files without that folder in front: STRIP says what to take off.
+const STRIP = process.env.STRIP ?? ""
+const here = (f) => (STRIP && f.startsWith(STRIP) ? f.slice(STRIP.length) : f)
 const { proposals = [] } = JSON.parse(readFileSync(file, "utf8"))
 const repo = process.env.GITHUB_REPOSITORY
 const token = process.env.TOKEN
@@ -23,7 +27,7 @@ for (const p of proposals) {
   const branch = `agent-fix/${String(p.finding_id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60)}`
   // A change can touch a few files. All of it is applied, or none.
   const changes = Array.isArray(p.changes) && p.changes.length ? p.changes : [{ file: p.file, edits: p.edits }]
-  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => !mayChange(f) || !existsSync(f))
+  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => !mayChange(f) || !existsSync(here(f)))
   if (outside !== undefined || new Set(changes.map((c) => c.file)).size !== changes.length) { console.log(`Skipped ${p.finding_id}: ${outside ?? "a file is named twice"} is outside what the agent may change.`); continue }
   // A change request gets one pull request. When the team closed it, it is not opened again.
   if (p.request) {
@@ -34,7 +38,7 @@ for (const p of proposals) {
   const texts = []
   let applies = true
   for (const c of changes) {
-    let text = readFileSync(c.file, "utf8")
+    let text = readFileSync(here(c.file), "utf8")
     applies = applies && Array.isArray(c.edits) && c.edits.length > 0 && c.edits.length <= 4
     for (const e of applies ? c.edits : []) {
       if (typeof e.find !== "string" || typeof e.replace !== "string" || text.split(e.find).length !== 2) { applies = false; break }
@@ -43,7 +47,7 @@ for (const p of proposals) {
     texts.push(text)
   }
   if (!applies) { console.log(`Skipped ${p.finding_id}: the change no longer applies to main.`); continue }
-  const files = changes.map((c) => c.file)
+  const files = changes.map((c) => here(c.file))
   files.forEach((f, i) => writeFileSync(f, texts[i]))
   // A syntax check only; it does not run the code.
   let syntax = "passes"

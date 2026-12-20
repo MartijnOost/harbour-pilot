@@ -333,6 +333,16 @@ export async function startPullRequests() {
   } catch { return { started: false } }
 }
 
+/** Asks, through the relay, for the address of the draft pull request of a branch in harbour-shop. Null while there is none. */
+export async function findPullRequest(branch) {
+  if (!process.env.TICKET_URL) return null
+  try {
+    const response = await fetch(process.env.TICKET_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ action: "find-pull-request", branch }), signal: AbortSignal.timeout(20000) })
+    const json = await response.json().catch(() => ({}))
+    return response.ok && typeof json.url === "string" ? json.url : null
+  } catch { return null }
+}
+
 /** What the receiving team's agent did with a handover, in plain words. */
 export function handed(h) {
   const them = `${h.to_label}'s agent`

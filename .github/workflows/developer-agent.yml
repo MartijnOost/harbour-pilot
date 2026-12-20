@@ -14,15 +14,20 @@ jobs:
   propose:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch the proposals and open pull requests
+      - name: Fetch the proposals and open pull requests in harbour-shop
         env:
-          TOKEN: ${{ github.token }}
+          PILOT_TOKEN: ${{ github.token }}
+          # A key that may push branches and open pull requests in harbour-shop, and nothing else.
+          TOKEN: ${{ secrets.SHOP_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "$TOKEN" ]; then echo "No SHOP_TOKEN yet: no draft pull requests can be opened in harbour-shop."; exit 0; fi
+          # The scripts are taken from this repository's main, so a proposal cannot change how proposals are handled.
           # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
-          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
-          cd repo
+          git clone -q --depth 1 "https://x-access-token:${PILOT_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pilot
+          mkdir -p /tmp/scripts && cp pilot/.github/scripts/proposals-to-prs.mjs pilot/.github/scripts/allowed.mjs /tmp/scripts/
+          # The shop's code lives in harbour-shop: the drafts are branches and pull requests there.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/MartijnOost/harbour-shop.git" shop
+          cd shop
           curl -fsS https://ati.harbour.transformaitive.nl/ati/proposals -o /tmp/proposals.json
-          # The script is taken from main, so a proposal cannot change how proposals are handled.
-          cp .github/scripts/proposals-to-prs.mjs /tmp/proposals-to-prs.mjs
-          node /tmp/proposals-to-prs.mjs /tmp/proposals.json
+          GITHUB_REPOSITORY=MartijnOost/harbour-shop STRIP=backend/ node /tmp/scripts/proposals-to-prs.mjs /tmp/proposals.json

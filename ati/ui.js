@@ -50,7 +50,8 @@
   const ruleAsk = { text: '', busy: '', result: null };
 
   const src = (s) => `<span class="src ${s}">${{ contract: 'from the contract', observed: 'observed', code: 'from the code', team: 'from the team', you: 'your answer, in this browser only' }[s] ?? 'observed'}</span>`;
-  const where = (x) => (x.file && x.line ? `<a class="where" href="https://github.com/MartijnOost/harbour-pilot/blob/main/${encodeURI(x.file)}#L${x.line}" target="_blank" rel="noopener">${esc(x.file.split('/').pop())}:${x.line}</a>` : '');
+  // The shop's own code (under backend/) is in a private repository: the place is shown, not linked.
+  const where = (x) => (x.file && x.line ? (x.file.startsWith('backend/') ? `<span class="where" title="${esc(x.file)}">${esc(x.file.split('/').pop())}:${x.line}</span>` : `<a class="where" href="https://github.com/MartijnOost/harbour-pilot/blob/main/${encodeURI(x.file)}#L${x.line}" target="_blank" rel="noopener">${esc(x.file.split('/').pop())}:${x.line}</a>`) : '');
   const list = (items, row) => (items?.length ? `<ul>${items.map(row).join('')}</ul>` : '<p class="reading">Nothing yet.</p>');
   const when = (iso) => new Date(iso).toLocaleString('en-GB', { timeZone: 'Europe/Amsterdam', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const post = async (path, body) => {
