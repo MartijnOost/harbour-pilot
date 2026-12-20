@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, deployedHere } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { REPO } from "./code-explorer.mjs"
@@ -314,7 +314,7 @@ test("the draft pull request follows its ticket at once, and its link goes on th
     assert.deepEqual(asked, ["start", branch, branch, branch], "the job is started once, after the ticket is on the board")
     assert.equal(tickets.length, 3)
     assert.equal(tickets[2].product, "shop")
-    assert.equal(tickets[2].description, "The draft pull request for this ticket: https://github.com/MartijnOost/harbour-pilot/pull/81\nIt is a draft: the team reviews, tests and merges it, or closes it.")
+    assert.equal(tickets[2].description, "The draft pull request for this ticket: https://github.com/MartijnOost/harbour-pilot/pull/81\nIt is a draft: the team reviews, tests and merges it, or closes it. It can be merged once this ticket is Validated.")
     const trail = changes.trail(taken.ref)
     assert.deepEqual(trail.steps.slice(-2).map((s) => s.what), ["The draft pull request is being opened", "The draft pull request is open, and its link is on the ticket"])
     assert.equal(trail.parts[1].pull_request, "https://github.com/MartijnOost/harbour-pilot/pull/81")
@@ -517,4 +517,80 @@ test("the job that opens the draft is started once, also when it is looked for a
     await changes.retry(); await new Promise((r) => setTimeout(r, 20))
     assert.equal(starts, 1)
   } finally { await shop.close() }
+})
+
+test("the review: In Review when the draft is open, the check on the draft, and Done after the deploy, each once", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], moves = [], reviews = [], asks = []
+    let pr = { found: true, open: true, merged: false }, deployed = false, verdict = { done: true, found: "The home page shows Dairy, Bakery and Produce." }
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      model: async (system) => { asks.push(system === VERIFY ? "verify" : "other"); return JSON.stringify(system === LAND ? LANDED : system === VERIFY ? verdict : DRAFTED) },
+      ticket: async (t) => { tickets.push(t); return { created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] } },
+      start: async () => ({ started: true }), pulls: async () => "https://github.com/MartijnOost/harbour-shop/pull/5",
+      move: async (key, to) => { moves.push(`${key} ${to}`); return { moved: true } },
+      review: async (branch, key) => { reviews.push(key); return pr },
+      deployed: async (sha) => deployed && sha === "def456" })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    await changes.find(taken.ref).following
+    assert.deepEqual(moves, ["SHOP-9 In Review"], "in review as soon as the draft is open")
+    // Open and not merged: the check is kept up to date, nothing else happens.
+    assert.equal(await changes.watch(), 1)
+    assert.deepEqual(reviews, ["SHOP-9"]); assert.deepEqual(moves, ["SHOP-9 In Review"]); assert.ok(!asks.includes("verify"))
+    // Merged, not yet deployed: no check of the shop yet.
+    pr = { found: true, open: false, merged: true, merged_sha: "def456" }
+    await changes.watch()
+    assert.ok(!asks.includes("verify"))
+    assert.equal(changes.trail(taken.ref).steps.at(-1).what, "The draft pull request is merged")
+    // Deployed: the agent checks the shop, says so on the ticket, and the ticket is done.
+    deployed = true
+    const before = tickets.length
+    await changes.watch()
+    assert.equal(asks.filter((a) => a === "verify").length, 1)
+    assert.deepEqual(moves, ["SHOP-9 In Review", "SHOP-9 Done"])
+    assert.equal(tickets.length, before + 1)
+    assert.match(tickets.at(-1).description, /^Checked after the deploy: the shop does what was asked\.\nWhat the agent saw: The home page shows Dairy, Bakery and Produce\./)
+    // Looking again does nothing more: no second check, no second move, no second comment.
+    assert.equal(await changes.watch(), 0)
+    assert.equal(asks.filter((a) => a === "verify").length, 1); assert.equal(moves.length, 2); assert.equal(tickets.length, before + 1)
+  } finally { await shop.close() }
+})
+
+test("after the deploy, a shop that does not do it yet sends the ticket back to In Progress", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], moves = []
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      model: async (system) => JSON.stringify(system === LAND ? LANDED : system === VERIFY ? { done: false, found: "The home page is still empty." } : DRAFTED),
+      ticket: async (t) => { tickets.push(t); return { created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] } },
+      start: async () => ({ started: true }), pulls: async () => "https://github.com/MartijnOost/harbour-shop/pull/5",
+      move: async (key, to) => { moves.push(to); return { moved: true } },
+      review: async () => ({ found: true, open: false, merged: true, merged_sha: "def456" }), deployed: async () => true })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    await changes.find(taken.ref).following
+    await changes.watch()
+    assert.deepEqual(moves, ["In Review", "In Progress"])
+    assert.match(tickets.at(-1).description, /does not do what was asked yet\. The ticket goes back to In Progress\.\nWhat the agent saw: The home page is still empty\./)
+  } finally { await shop.close() }
+})
+
+test("a draft closed without a merge is left alone, and a commit counts as deployed only when the shop holds it", async () => {
+  const shop = await standInShop()
+  try {
+    const moves = []
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: [] }),
+      start: async () => ({ started: true }), pulls: async () => "https://github.com/MartijnOost/harbour-shop/pull/5",
+      move: async (key, to) => { moves.push(to); return { moved: true } }, review: async () => ({ found: true, open: false, merged: false }) })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    await changes.find(taken.ref).following
+    await changes.watch()
+    assert.equal(changes.trail(taken.ref).steps.at(-1).what, "The draft pull request was closed without a merge")
+    assert.equal(await changes.watch(), 0); assert.deepEqual(moves, ["In Review"])
+  } finally { await shop.close() }
+  assert.equal(deployedHere("not a commit"), false)
+  assert.equal(deployedHere("0".repeat(40)), false)
 })

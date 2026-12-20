@@ -167,4 +167,38 @@ t("the address of the draft, from harbour-shop", r == (200, {"url": "https://git
 mode = "no-pr"; t("no pull request yet: no address", call({"action": "find-pull-request", "branch": "agent-fix/req-h49f41b"}) == (200, {"url": None})); mode = "ok"
 for bad in ["main", "agent-fix/../x", "agent-fix/A", None, 7, "agent-fix/x&state=open"]:
     t("branch %r: bad request" % (bad,), call({"action": "find-pull-request", "branch": bad}) == (400, {"error": "bad request"}))
+# Moving tickets, and the check "Ticket validated" on a draft pull request in harbour-shop.
+m.E["JIRA_PROJECTS"] = json.dumps({"catalogue": "CAT", "shop": "SHOP"})
+board = {"status": "In Progress", "pr": {"title": "SHOP-9: Show the aisles", "state": "open", "merged_at": None, "merge_commit_sha": None, "head": {"sha": "abc123"}, "html_url": "https://github.com/MartijnOost/harbour-shop/pull/4"}}
+calls = []
+def ok200(body): r = Reply(body); r.status = 200; return r
+def fake(req, timeout=None):
+    calls.append((req.get_method(), req.full_url, json.loads(req.data.decode()) if req.data else None))
+    u = req.full_url
+    if u.endswith("?fields=status"): return ok200(json.dumps({"fields": {"status": {"name": board["status"]}}}).encode())
+    if u.endswith("/transitions") and req.get_method() == "GET":
+        return ok200(json.dumps({"transitions": [{"id": "2", "to": {"name": "In Review"}}, {"id": "3", "to": {"name": "Validated"}}, {"id": "41", "to": {"name": "Done"}}, {"id": "31", "to": {"name": "In Progress"}}]}).encode())
+    if u.endswith("/transitions"): board["status"] = {"2": "In Review", "3": "Validated", "41": "Done", "31": "In Progress"}[json.loads(req.data.decode())["transition"]["id"]]; r = Reply(b""); r.status = 204; return r
+    if "/pulls?" in u: return ok200(json.dumps([board["pr"]] if board["pr"] else []).encode())
+    if "/statuses/" in u: return Reply(b"{}")
+    raise AssertionError(u)
+m.urllib.request.urlopen = fake
+mv = lambda key, to: call({"action": "move-ticket", "key": key, "to": to})
+t("a ticket moves to In Review", mv("SHOP-9", "In Review") == (200, {"moved": True, "status": "In Review"}) and board["status"] == "In Review" and calls[-1][2] == {"transition": {"id": "2"}})
+n = len(calls); t("already there: nothing is moved", mv("SHOP-9", "In Review") == (200, {"moved": True, "status": "In Review"}) and len(calls) == n + 1)
+t("the relay never moves a ticket to Validated", mv("SHOP-9", "Validated") == (400, {"error": "bad request"}) and board["status"] == "In Review")
+t("a board the relay does not write to: refused", mv("HR-1", "Done") == (400, {"error": "bad request"}))
+t("not a ticket's key: refused", mv("SHOP-9/../x", "Done") == (400, {"error": "bad request"}))
+rv = lambda key="SHOP-9", branch="agent-fix/req-h1": call({"action": "review", "branch": branch, "key": key})
+r = rv(); st = [c for c in calls if "/statuses/" in c[1]][-1]
+t("in review: the check waits", r[1]["check"] == "pending" and r[1]["open"] and not r[1]["merged"] and st[1].endswith("/repos/MartijnOost/harbour-shop/statuses/abc123") and st[2]["context"] == "Ticket validated" and st[2]["description"] == "SHOP-9 is In Review" and st[2]["target_url"].endswith("/browse/SHOP-9"))
+board["status"] = "Validated"; r = rv(); st = [c for c in calls if "/statuses/" in c[1]][-1]
+t("validated: the check passes", r[1]["check"] == "success" and st[2]["state"] == "success")
+n = len([c for c in calls if "/statuses/" in c[1]]); r = rv(key="SHOP-10")
+t("a pull request that does not name its ticket fails, and no check is set", r[1]["check"] == "failure" and len([c for c in calls if "/statuses/" in c[1]]) == n)
+board["pr"] = dict(board["pr"], state="closed", merged_at="2026-12-20T10:00:00Z", merge_commit_sha="def456"); n = len([c for c in calls if "/statuses/" in c[1]]); r = rv()
+t("merged: said so, with its commit, and no check is set any more", r[1]["merged"] and r[1]["merged_sha"] == "def456" and not r[1]["open"] and len([c for c in calls if "/statuses/" in c[1]]) == n)
+board["pr"] = None; t("no pull request yet", rv() == (200, {"found": False}))
+t("a branch that is not the agent's: refused", rv(branch="main") == (400, {"error": "bad request"}))
+m.E.pop("GITHUB_TOKEN", None); t("without a GitHub key: not connected", rv() == (503, {"error": "not connected"}))
 print(sum(ok), "of", len(ok))

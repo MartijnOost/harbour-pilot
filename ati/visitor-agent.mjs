@@ -343,6 +343,21 @@ export async function findPullRequest(branch) {
   } catch { return null }
 }
 
+/** Asks the relay for one action, with the server's key. Returns its answer, or null. */
+async function relay(body) {
+  if (!process.env.TICKET_URL) return null
+  try {
+    const response = await fetch(process.env.TICKET_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
+    return response.ok ? await response.json().catch(() => null) : null
+  } catch { return null }
+}
+
+/** Moves a ticket to In Review, In Progress or Done, through the relay. Validated is a person's move. */
+export const moveTicket = (key, to) => relay({ action: "move-ticket", key, to })
+
+/** Sets the check "Ticket validated" on a branch's draft in harbour-shop, and says whether it is open, merged or closed. */
+export const reviewPull = (branch, key) => relay({ action: "review", branch, key })
+
 /** What the receiving team's agent did with a handover, in plain words. */
 export function handed(h) {
   const them = `${h.to_label}'s agent`

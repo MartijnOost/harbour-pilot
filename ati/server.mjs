@@ -36,7 +36,7 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull } from "./visitor-agent.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
@@ -565,11 +565,17 @@ const changes = makeChangeRequests({
   // there. The drafts are in harbour-shop, which is private, so only the relay (with its GitHub key) can look.
   start: startPullRequests,
   pulls: findPullRequest,
+  // The review: In Review when the draft is open, the check "Ticket validated" on the draft, Done after the deploy.
+  move: moveTicket,
+  review: reviewPull,
   log: (line) => console.log(line),
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.
 setTimeout(() => changes.retry().catch(() => {}), 60e3).unref()
 setInterval(() => changes.retry().catch(() => {}), 10 * 60e3).unref()
+// The drafts that are open: their check, their merge, and the check of the shop after the deploy.
+setTimeout(() => changes.watch().catch(() => {}), 2 * 60e3).unref()
+setInterval(() => changes.watch().catch(() => {}), 5 * 60e3).unref()
 
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
