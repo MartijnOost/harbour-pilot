@@ -39,7 +39,7 @@ test("what each rule would change is worked out once and kept until the decision
   assert.deepEqual(body.related, [{ id: "q2", name: "Stacking promotions", why: "It asks the same thing in other words." }], "only a decision that is really open is linked")
   await agent.consequences(item, view)
   assert.equal(calls, 1)
-  assert.equal((await makeRulesAgent({ file: f, model: async () => { calls++; return "{}" } }).consequences(item, view))[0], 200, "kept over a restart")
+  assert.equal((await makeRulesAgent({ file: f, model: async () => { calls++; return "{}" }, now: () => new Date("2026-12-19T10:00:00Z") }).consequences(item, view))[0], 200, "kept over a restart")
   assert.equal(calls, 1)
   await agent.consequences({ ...item, if_no: "Another wording." }, view)
   assert.equal(calls, 2, "a changed draft rule is worked out again")

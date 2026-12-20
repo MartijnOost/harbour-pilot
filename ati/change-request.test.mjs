@@ -1,11 +1,12 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { writeFileSync } from "node:fs"
+import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
+import { REPO } from "./code-explorer.mjs"
 import { standInShop } from "./standin-shop.mjs"
 import { makeTriage } from "./triage.mjs"
 import { turn, NODES, LINT } from "./visitor-agent.mjs"
@@ -21,9 +22,8 @@ const R2 = 'Remove the Medusa links from the footer of our shop, and make the ta
 const R3 = "Remove the clothing categories (Shirts, Merch, Sweatshirts, Pants) from our shop and use the aisles as categories instead."
 const AS = "Harbour Fresh marketing team"
 const COLLECTIONS = "backend/apps/storefront/src/lib/data/collections.ts"
-const FIND = `        query: queryParams,
-        next,
-        cache: "force-cache",`
+// A piece of the real file that a draft can change. Taken from the file itself, so the tests hold whatever it says today.
+const FIND = (() => { const t = readFileSync(join(REPO, COLLECTIONS), "utf8"); const at = t.indexOf("export const listCollections"); return t.slice(at, t.indexOf("\n", at)) })()
 
 // What a model would answer for request 1, having read the picture: the data has a part, and so has the code.
 const LANDED = {
@@ -33,7 +33,7 @@ const LANDED = {
   code: { needed: true, why: "The shop front keeps the list of collections with no end date, so new collections stay unseen.", what: "Let the shop front ask for the collections again after a short time.", files: ["lib/data/collections.ts"] },
   first: "data",
 }
-const DRAFTED = { changes: [{ file: "lib/data/collections.ts", edits: [{ find: FIND, replace: FIND.replace("next,", "next: { ...next, revalidate: 60 },") }] }], explanation: "The list of collections is asked for again after a minute.", also_affects: "The footer shows new collections within a minute too.", still_needed: "" }
+const DRAFTED = { changes: [{ file: "lib/data/collections.ts", edits: [{ find: FIND, replace: `// Asked again after a minute.\n${FIND}` }] }], explanation: "The list of collections is asked for again after a minute.", also_affects: "The footer shows new collections within a minute too.", still_needed: "" }
 
 /** A stand-in for everything around the change requests: the shop, the board, the mail, and the model's answers. */
 async function world({ land = LANDED, drafted = DRAFTED, board = "up" } = {}) {
@@ -69,8 +69,8 @@ test("the agent gets the system as it is, not notes about it: what the page read
     const seen = await look({ api: shop.url, key: "pk_test" })
     const text = landText({ request: R1, as: AS, seen, grounding: ground(R1, seen) })
     assert.ok(text.length < 19500, `the question to the model is ${text.length} characters`)
-    assert.match(text, /\/: app\/\[countryCode\]\/\(main\)\/page\.tsx; .*shows FeaturedProducts .*reads collections \(kept: no end date\)/)
-    assert.match(text, /collections: listCollections in lib\/data\/collections\.ts line \d+, kept: no end date, asks again only after updateLocale/)
+    assert.match(text, /\/: app\/\[countryCode\]\/\(main\)\/page\.tsx; .*shows FeaturedProducts .*reads collections \(kept: [^)]+\)/)
+    assert.match(text, /collections: listCollections in lib\/data\/collections\.ts line \d+, kept: (no end date, asks again only after updateLocale|60 seconds)/, "how long it is kept is read from the code as it is today")
     assert.match(text, /\ncollections: 0\./)
     assert.match(text, /products: 10\. Every one: collection none\. Grouped by subtitle: Dairy 3, Bakery 1, Produce 2, Pantry 4\./)
     assert.match(text, /product-categories: 4\. Every one: .*products 0/)
@@ -142,7 +142,7 @@ test("a request that needs two teams: two tickets that name each other, the data
     // The ticket for the team that owns the pages.
     assert.match(shop.description, /Why this is with Shop front: The shop front keeps the list of collections/)
     assert.match(shop.description, /Suggested change, drafted by the developer agent:\nThe list of collections is asked for again after a minute\.\nFile: backend\/apps\/storefront\/src\/lib\/data\/collections\.ts\nReplace:/)
-    assert.match(shop.description, /next: \{ \.\.\.next, revalidate: 60 \},/)
+    assert.match(shop.description, /With:\n\/\/ Asked again after a minute\.\nexport const listCollections/)
     assert.match(shop.description, /This request has a second part, for Catalogue and stock, on that board as CAT-1:/)
     assert.match(shop.description, /The part of Catalogue and stock comes first\./)
     assert.deepEqual(shop.relates, ["CAT-1"]); assert.equal(shop.theme, cat.theme)
@@ -505,4 +505,16 @@ test("a ticket's title says what is asked, and is never cut in the middle of a w
   assert.equal(titleOf("  "), "Change request: A change")
   assert.ok(titleOf("word ".repeat(100)).length <= 127)
   assert.equal(partTicket({ ref: "H-7K3Q9A", request: "On behalf of us: please remove the footer", as: "a", landing: {}, part: { service: "shop", way: "none", why: "x" } }).summary, "Change request: Remove the footer")
+})
+
+test("the job that opens the draft is started once, also when it is looked for again", async () => {
+  const shop = await standInShop()
+  try {
+    let starts = 0
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), wait: async () => {},
+      ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] }), start: async () => { starts++; return { started: true } }, pulls: async () => null })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" }); await taken.done; await changes.find(taken.ref).following
+    await changes.retry(); await new Promise((r) => setTimeout(r, 20))
+    assert.equal(starts, 1)
+  } finally { await shop.close() }
 })
