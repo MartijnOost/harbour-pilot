@@ -32,6 +32,7 @@ The Jira key lives in this function's settings (JIRA_TOKEN) and nowhere else. Wi
 answers "not connected" and writes nothing. A daily limit keeps the board from being flooded.
 """
 import base64
+import calendar
 import hashlib
 import hmac
 import json
@@ -315,6 +316,74 @@ def move_ticket(key, to):
     return out(200, {"moved": True, "status": to})
 
 
+def plain_text(node, depth=0):
+    """The words of a Jira comment (Atlassian document format), as plain text."""
+    if depth > 30:
+        return ""
+    if isinstance(node, dict):
+        if node.get("type") == "text":
+            return str(node.get("text") or "")
+        if node.get("type") == "hardBreak":
+            return "\n"
+        inner = "".join(plain_text(c, depth + 1) for c in (node.get("content") or []))
+        return inner + ("\n" if node.get("type") in ("paragraph", "heading", "listItem") else "")
+    if isinstance(node, list):
+        return "".join(plain_text(c, depth + 1) for c in node)
+    return ""
+
+
+_me = None
+
+
+def read_comments(key, since):
+    """What people wrote on a ticket after a time: at most 10, newest last. Comments the relay wrote itself
+    (the agent's own) are left out: the relay signs in to Jira with its own account."""
+    global _me
+    if not (isinstance(key, str) and ISSUE.match(key) and key.split("-")[0] in boards()):
+        return out(400, {"error": "bad request"})
+    if not (isinstance(since, str) and re.match(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:?\d\d)$", since)):
+        return out(400, {"error": "bad request"})
+    try:
+        if _me is None:
+            code, j = jira("GET", "/rest/api/3/myself", None)
+            if code != 200 or not j.get("accountId"):
+                return out(502, {"error": "board"})
+            _me = j["accountId"]
+        code, j = jira("GET", "/rest/api/3/issue/%s/comment?orderBy=created&maxResults=100" % key, None)
+    except Exception as x:
+        print("jira unreachable:", repr(x)[:200])
+        return out(502, {"error": "board"})
+    if code != 200:
+        print("jira said (comments):", code)
+        return out(502, {"error": "board"})
+    def when(c):
+        try:
+            return calendar.timegm(time.strptime(str(c.get("created", ""))[:19], "%Y-%m-%dT%H:%M:%S")) + offset(str(c.get("created", "")))
+        except Exception:
+            return 0
+    edge = when({"created": since.replace("Z", "+0000")})
+    said = []
+    for c in j.get("comments") or []:
+        if not isinstance(c, dict) or ((c.get("author") or {}).get("accountId") == _me):
+            continue
+        if when(c) <= edge:
+            continue
+        text = plain_text(c.get("body")).strip()[:2000]
+        if text:
+            stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when(c)))
+            said.append({"at": stamp, "who": str((c.get("author") or {}).get("displayName") or "")[:60], "text": text})
+    return out(200, {"comments": said[-10:]})
+
+
+def offset(stamp):
+    """Seconds to take off a local time written with a UTC offset such as +0100 or +01:00."""
+    m = re.search(r"([+-])(\d\d):?(\d\d)$", stamp)
+    if not m:
+        return 0
+    s = (int(m.group(2)) * 3600 + int(m.group(3)) * 60)
+    return -s if m.group(1) == "+" else s
+
+
 def github(method, path, payload=None):
     """One call to GitHub with GITHUB_TOKEN. Returns (status, json)."""
     req = urllib.request.Request("https://api.github.com" + path, method=method,
@@ -388,6 +457,10 @@ def handler(e, ctx):
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
             return move_ticket(ticket.get("key"), ticket.get("to"))
+        if isinstance(ticket, dict) and ticket.get("action") == "comments":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return read_comments(ticket.get("key"), ticket.get("since"))
         if isinstance(ticket, dict) and ticket.get("action") == "review":
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})

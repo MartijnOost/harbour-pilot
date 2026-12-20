@@ -142,8 +142,9 @@ export function filesNamed(list, repo = REPO) {
  * Everything the agent gets to work out where a change lands, as one text.
  *   read   files it asked to read first: they are added as they are now, and the picture narrows to the pages that use them
  */
-export function landText({ request, as, seen, grounding, read = [], repo = REPO }) {
-  const head = [`REQUEST (from ${as})`, request, "", "THE KINDS OF STEP FOR THE SHOP'S DATA", ...MOVES.map((m) => JSON.stringify(m))].join("\n")
+export function landText({ request, as, seen, grounding, read = [], said = [], repo = REPO }) {
+  const told = said.length ? ["", "WHAT THE TEAMS SAID ON THEIR TICKETS, WHEN YOU ASKED THEM. Use it: it is information from the people who own the part.", ...said.map((x) => `${x.team} (${x.key}): ${x.text}`)] : []
+  const head = [`REQUEST (from ${as})`, request, ...told, "", "THE KINDS OF STEP FOR THE SHOP'S DATA", ...MOVES.map((m) => JSON.stringify(m))].join("\n")
   const words = groundLines(grounding, read.length ? 2500 : 4500)
   let files = ""
   if (read.length) {
@@ -223,6 +224,16 @@ Say it is done only when what you see shows it. Write plain words, no code.
 Answer with JSON only: {"done": true or false, "found": "what you saw, in one or two plain sentences"}`
 
 /** Whether a commit of harbour-shop is in the shop this server runs: the checkout under backend/ holds it. */
+/** The agent cannot go on with a team's part: it asks that team on its ticket. */
+export const ASK = `You are the developer agent of Harbour Group, a food retailer. Someone at Harbour asked for a change to the online shop. You worked out that a part of it belongs to the team named below, but you could not prepare that part: the reason is given. You ask that team one question on its ticket, so that you can go on.
+Give 2 to 4 options the team can choose from, in plain words. When what you miss is information (a name, a file, where something comes from, a choice), ask for it. One option is always that the team does it by hand. Say which option you recommend, and why, in one sentence. Do not invent what the system can do.
+Answer with JSON only: {"question": "one plain sentence", "options": ["...", "..."], "recommended": 1, "why": "one sentence"}`
+
+/** People answered on the ticket: what did they decide? */
+export const READ = `You are the developer agent of Harbour Group, a food retailer. You asked a team a question on its ticket. Below are your question and what people wrote on the ticket since. Work out what they decided.
+"again": they gave you information or a choice that lets you work the change out again. "by_hand": they make the change themselves. "drop": they will not make it. "unclear": you cannot tell, or they asked you something back.
+Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "your short answer to them on the ticket, in plain words"}`
+
 export function deployedHere(sha, repo = REPO) {
   if (typeof sha !== "string" || !/^[0-9a-f]{7,64}$/.test(sha)) return false
   try { execFileSync("git", ["-C", join(repo, "backend"), "merge-base", "--is-ancestor", sha, "HEAD"], { stdio: "ignore" }); return true } catch { return false }
@@ -289,9 +300,10 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   move    moves a ticket to In Review, In Progress or Done: { moved }
  *   review  sets the check "Ticket validated" on a branch's pull request, and says whether it is open, merged or closed
  *   deployed says whether a merged commit is in the shop as it runs now
+ *   comments reads what people wrote on a ticket since a time: [{ at, who, text }], never the agent's own comments
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = []
   try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
   const save = () => {
@@ -379,10 +391,78 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
   }
 
+  /** Worked out again with what a team said: a part keeps its ticket, and a code part with a pull request stays as it is. */
+  function mergeParts(old, fresh) {
+    const out = fresh.map((f) => {
+      const o = old.find((x) => x.way === f.way && x.service === f.service)
+      if (!o) return f
+      if (o.pr) return o
+      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}) }
+    })
+    for (const o of old) if (o.key && !out.some((x) => x.way === o.way && x.service === o.service)) out.push(o)
+    return out
+  }
+
+  /** A part the agent could not prepare: it asks the owning team on the ticket, with options. At most two rounds. */
+  async function askTeam(r, p) {
+    if (!comments || !p.key || p.way === "none" || (p.question?.open) || (p.question?.rounds ?? 0) >= 2) return
+    const stuck = p.way === "data" ? p.no_steps : p.no_draft
+    if (!stuck || (p.way === "data" && p.steps) || (p.way === "code" && p.proposal)) return
+    let q = null
+    try {
+      const user = [`REQUEST (from ${r.as})`, r.request, "", `THE TEAM: ${labelOf(p)}`, `WHY THIS PART IS THEIRS: ${p.why || "(not said)"}`, `WHY YOU COULD NOT PREPARE IT: ${stuck}`, ...(r.said?.length ? ["", "WHAT TEAMS SAID BEFORE", ...r.said.map((x) => `${x.team}: ${x.text}`)] : [])].join("\n")
+      const d = await readable(() => model(ASK, user, { fixture: "CHANGE_ASK_FIXTURE", max_tokens: 800 }))
+      const options = (Array.isArray(d?.options) ? d.options : []).map((o) => plain(o, 240)).filter(Boolean).slice(0, 4)
+      if (plain(d?.question, 300) && options.length >= 2) q = { text: plain(d.question, 300), options, recommended: Number.isInteger(d.recommended) && d.recommended >= 1 && d.recommended <= options.length ? d.recommended : 1, why: plain(d.why, 300) }
+    } catch (error) { log(`Change request ${r.ref}: no question for ${p.key} (${clip(error.message ?? error, 100)}).`) }
+    if (!q) q = { text: "I could not prepare this part. How do you want to go on?", options: ["Tell me what I miss, and I work it out again.", "You make the change by hand.", "You will not make this change."], recommended: 1, why: "With what I miss, I can prepare it for you." }
+    p.question = { ...q, at: at(), rounds: (p.question?.rounds ?? 0) + 1, open: true }; save()
+    step(r, `The developer agent asked ${labelOf(p)} a question on ${p.key}`, q.text)
+    await comment(r, p, [`Developer agent: ${q.text}`, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", `I recommend ${q.recommended}: ${q.why}`, "Answer in a comment on this ticket, in your own words. I read it within a few minutes."])
+  }
+
+  /** Reads the answers to an open question on a ticket, and goes on with them. Reminds once after a day. */
+  async function listen(r, p) {
+    const q = p.question
+    if (!comments || !q?.open) return
+    const said = await Promise.resolve(comments(p.key, q.read_to ?? q.at)).catch(() => null)
+    if (!Array.isArray(said)) return
+    const fresh = said.filter((c) => typeof c?.text === "string" && c.text.trim() && typeof c.at === "string")
+    if (!fresh.length) {
+      if (!q.reminded && now() - Date.parse(q.at) > 86400e3) { q.reminded = at(); save(); await comment(r, p, [`Developer agent: a reminder of my question above. ${q.text}`, "Answer in a comment, in your own words."]) }
+      return
+    }
+    q.read_to = fresh.map((c) => c.at).sort().at(-1); save()
+    let d = null
+    try {
+      const user = ["YOUR QUESTION", q.text, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", "WHAT PEOPLE WROTE ON THE TICKET SINCE", ...fresh.map((c) => `${clip(c.who, 60) || "Someone"}: ${clip(c.text, 1500)}`)].join("\n")
+      d = await readable(() => model(READ, user, { fixture: "CHANGE_READ_FIXTURE", max_tokens: 600 }))
+    } catch (error) { log(`Change request ${r.ref}: the answer on ${p.key} could not be read (${clip(error.message ?? error, 100)}).`); return }
+    const decision = ["again", "by_hand", "drop", "unclear"].includes(d?.decision) ? d.decision : "unclear"
+    const told = plain(d?.said, 500) || clip(fresh.map((c) => c.text).join(" "), 500)
+    const reply = plain(d?.reply, 500)
+    if (decision === "unclear") {
+      step(r, `${labelOf(p)} answered on ${p.key}, but it was not clear to the agent`, told)
+      if (reply) await comment(r, p, [`Developer agent: ${reply}`])
+      return // the question stays open
+    }
+    q.open = false; q.answered = { at: at(), decision, said: told }; save()
+    step(r, `${labelOf(p)} answered on ${p.key}`, told)
+    if (decision === "by_hand") { await comment(r, p, [`Developer agent: ${reply || "Understood: you make this change by hand. I leave it to you."}`]); return }
+    if (decision === "drop") { await comment(r, p, [`Developer agent: ${reply || "Understood: this change is not made."}`]); return }
+    // With what the team said, the agent works the change out again, and the parts follow as they would the first time.
+    r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: told }]
+    await comment(r, p, [`Developer agent: ${reply || "Thank you. I work it out again with this."}`])
+    step(r, "The developer agent works it out again, with what the team said")
+    await work(r, true)
+    await put(r)
+    for (const x of r.parts) await askTeam(r, x)
+  }
+
   /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
-  async function work(r) {
-    r.attempts = (r.attempts ?? 0) + 1
-    r.steps = []; r.parts = []
+  async function work(r, again = false) {
+    const old = r.parts ?? []
+    if (!again) { r.attempts = (r.attempts ?? 0) + 1; r.steps = []; r.parts = [] }
     save()
     try {
       const seen = await look()
@@ -391,13 +471,14 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       step(r, "The developer agent read the system as it is now", `${plural(seen.shop.pages.length, "page")} of the shop front and the code behind them, and what the shop holds: ${held.join(", ") || "nothing it could read"}.`)
       const grounding = ground(r.request, seen, repo)
       const answer = (user) => readable(() => model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
-      let text = landText({ request: r.request, as: r.as, seen, grounding, repo })
+      const said = r.said ?? []
+      let text = landText({ request: r.request, as: r.as, seen, grounding, said, repo })
       let reply = await answer(text)
       // The picture says what a part reads, not what it does with it. The agent can ask to read the code first, once.
       const read = filesNamed(reply?.read_first, repo).slice(0, 4)
       if (read.length) {
         step(r, "It read the code behind the part the request is about", read.map(short).join(", "))
-        text = landText({ request: r.request, as: r.as, seen, grounding, read, repo })
+        text = landText({ request: r.request, as: r.as, seen, grounding, read, said, repo })
         reply = await answer(text)
       }
       let landing = checkLanding(reply, { request: r.request, seen, repo })
@@ -409,12 +490,12 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       }
       for (const p of landing.parts) delete p.gave
       r.landing = { understood: landing.understood, today: landing.today, first: landing.parts.length > 1 ? landing.first : null, ...(landing.why_not ? { why_not: landing.why_not } : {}) }
-      r.parts = landing.parts
+      r.parts = again ? mergeParts(old, landing.parts) : landing.parts
       step(r, landing.parts.length ? `It worked out where the change has to happen: ${landing.parts.map((p) => `${p.way === "data" ? "the data" : "the code"} (${labelOf(p)})`).join(" and ")}` : "It found nothing that has to change", landing.parts.length ? [landing.today, ...landing.parts.map((p) => `${labelOf(p)}: ${p.why}`)].filter(Boolean).join(" ") : landing.why_not)
       const data = r.parts.find((p) => p.way === "data")
       if (data?.steps && seen.set_up_in?.products?.[0]) r.set_up = `The shop's products are set up in ${seen.set_up_in.products[0].file}. This change is made in the running shop, not in that file: a copy of the shop that is set up from it starts without this change.`
       if (data) step(r, data.steps ? `It prepared ${plural(data.steps.length, "step")} for the data` : "It prepared no steps for the data", data.steps ? data.lines.join(" ") : data.no_steps)
-      const code = r.parts.find((p) => p.way === "code")
+      const code = r.parts.find((p) => p.way === "code" && !p.pr)
       if (code) {
         const d = await draftCode({ request: r.request, as: r.as, landing, part: code, model, repo }).catch((error) => ({ why_not: `It could not draft a change just now (${clip(error.message ?? error, 100)}).` }))
         if (d.changes) code.proposal = { ...d, drafted_at: at() }
@@ -423,7 +504,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       }
     } catch (error) {
       r.landing = { why_not: `The developer agent could not work this out just now (${clip(error.message ?? error, 100)}).` }
-      r.parts = []
+      r.parts = again ? old : []
       step(r, "The developer agent could not work it out", r.landing.why_not)
     }
     // Nothing to change, or nothing worked out: still on record, on the board of the service it was asked of.
@@ -461,6 +542,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
     r.state = "on the board"
     save()
+    // A part the agent could not prepare: it asks that team what it needs.
+    for (const p of r.parts) await askTeam(r, p).catch(() => {})
     const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr)
     if (code) r.following = follow(r, code).catch(() => {}) // not waited for: the tickets are there
     return true
@@ -503,6 +586,16 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
           else if (!seen.open) { p.closed = at(); step(r, "The draft pull request was closed without a merge"); continue }
         }
         if (p.merged && (p.check_tries ?? 0) < 3 && await Promise.resolve(deployed(p.merged.sha)).catch(() => false)) await once(r.ref, () => verify(r, p)).catch(() => {})
+      }
+      return n
+    },
+    /** Reads the answers to the agent's open questions on tickets, and goes on with them. Returns how many it looked at. */
+    async listen() {
+      if (!comments) return 0
+      let n = 0
+      for (const r of requests) {
+        if (now() - Date.parse(r.at) > 14 * 86400e3 || busy.has(r.ref)) continue
+        for (const p of r.parts) if (p.question?.open) { n++; await once(r.ref, () => listen(r, p)).catch(() => {}) }
       }
       return n
     },

@@ -201,4 +201,25 @@ t("merged: said so, with its commit, and no check is set any more", r[1]["merged
 board["pr"] = None; t("no pull request yet", rv() == (200, {"found": False}))
 t("a branch that is not the agent's: refused", rv(branch="main") == (400, {"error": "bad request"}))
 m.E.pop("GITHUB_TOKEN", None); t("without a GitHub key: not connected", rv() == (503, {"error": "not connected"}))
+# What people wrote on a ticket: the agent reads the answers to its question.
+m.E["GITHUB_TOKEN"] = "gh-secret"; m._me = None
+adf = lambda t: {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]}
+thread = [
+    {"author": {"accountId": "agent", "displayName": "Harbour developer agent"}, "created": "2026-12-20T21:00:00.000+0100", "body": adf("Developer agent: which images?")},
+    {"author": {"accountId": "p1", "displayName": "Anna"}, "created": "2026-12-20T20:59:00.000+0100", "body": adf("before the question")},
+    {"author": {"accountId": "p1", "displayName": "Anna"}, "created": "2026-12-20T21:30:00.000+0100", "body": adf("Marketing sends them. Use option 2.")},
+    {"author": {"accountId": "p2", "displayName": "Bo"}, "created": "2026-12-20T22:00:00.000+0100", "body": {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "Agreed"}, {"type": "hardBreak"}, {"type": "text", "text": "by Friday"}]}]}},
+]
+def fake2(req, timeout=None):
+    calls.append((req.get_method(), req.full_url, None))
+    if req.full_url.endswith("/myself"): return ok200(b'{"accountId": "agent"}')
+    if "/comment?" in req.full_url: return ok200(json.dumps({"comments": thread}).encode())
+    raise AssertionError(req.full_url)
+m.urllib.request.urlopen = fake2
+cm = lambda key="CAT-6", since="2026-12-20T20:00:00Z": call({"action": "comments", "key": key, "since": since})
+r = cm()
+t("people's comments after the question, not the agent's own, in plain text, in UTC", r[0] == 200 and [c["text"] for c in r[1]["comments"]] == ["Marketing sends them. Use option 2.", "Agreed\nby Friday"] and r[1]["comments"][0] == {"at": "2026-12-20T20:30:00Z", "who": "Anna", "text": "Marketing sends them. Use option 2."})
+t("only what came after the time asked for", [c["text"] for c in cm(since="2026-12-20T20:45:00Z")[1]["comments"]] == ["Agreed\nby Friday"])
+t("a board the relay does not write to: refused", cm(key="HR-1")[0] == 400)
+t("a time that is not a time: refused", cm(since="yesterday")[0] == 400)
 print(sum(ok), "of", len(ok))

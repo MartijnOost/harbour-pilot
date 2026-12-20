@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, deployedHere } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, ASK, READ, deployedHere } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { REPO } from "./code-explorer.mjs"
@@ -593,4 +593,73 @@ test("a draft closed without a merge is left alone, and a commit counts as deplo
   } finally { await shop.close() }
   assert.equal(deployedHere("not a commit"), false)
   assert.equal(deployedHere("0".repeat(40)), false)
+})
+
+test("stuck on a part, the agent asks its team on the ticket, reads the answer, and works it out again with it", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], opened = [], asks = []
+    let t = new Date("2026-12-20T20:00:00Z"), lands = 0, answers = []
+    const STUCK = { ...LANDED, data: { needed: true, why: "The products hold no aisle grouping.", steps: [], decide_first: "" }, code: { needed: false } }
+    const DATA_ONLY = { ...LANDED, code: { needed: false } }
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => t,
+      model: async (system, user) => {
+        asks.push(system === LAND ? "land" : system === ASK ? "ask" : system === READ ? "read" : "other")
+        if (system === LAND) return JSON.stringify(++lands === 1 ? STUCK : DATA_ONLY)
+        if (system === ASK) return JSON.stringify({ question: "Which aisle does each product belong to?", options: ["Use the subtitle of each product as its aisle.", "You make the change by hand.", "You will not make it."], recommended: 1, why: "The subtitles already name the aisles." })
+        if (system === READ) { assert.match(user, /Use the subtitle/); return JSON.stringify({ decision: "again", said: "Use each product's subtitle as its aisle.", reply: "Thank you, I prepare it with the subtitles." }) }
+        return JSON.stringify(DRAFTED)
+      },
+      ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+      open: async (prepared) => { opened.push(prepared); return { mail: { sent: true } } },
+      comments: async (key, since) => answers.filter((a) => a.at > since) })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    const r = changes.find(taken.ref)
+    const asked = tickets.at(-1).description
+    assert.match(asked, /^Developer agent: Which aisle does each product belong to\?\n1\. Use the subtitle of each product as its aisle\.\n2\. You make the change by hand\.\n3\. You will not make it\.\nI recommend 1: The subtitles already name the aisles\./)
+    assert.equal(opened.length, 0, "nothing waits for a yes yet")
+    // No answer yet: nothing happens. After a day: one reminder, not two.
+    assert.equal(await changes.listen(), 1); assert.equal(tickets.length, 2)
+    t = new Date("2026-12-21T21:00:00Z")
+    await changes.listen(); await changes.listen()
+    assert.equal(tickets.length, 3); assert.match(tickets.at(-1).description, /^Developer agent: a reminder of my question above\./)
+    // The team answers: the agent works it out again, and the prepared change goes to a person for a yes.
+    answers = [{ at: "2026-12-21T21:30:00Z", who: "Anna", text: "Use the subtitles, option 1." }]
+    t = new Date("2026-12-21T21:35:00Z")
+    await changes.listen()
+    assert.equal(lands, 2)
+    assert.equal(opened.length, 1, "the prepared change went to a person")
+    assert.equal(r.parts[0].key, "CAT-9", "the part keeps its ticket")
+    assert.ok(r.parts[0].steps?.length)
+    assert.match(tickets.find((x) => /Thank you, I prepare it/.test(x.description)).description, /^Developer agent: Thank you/)
+    const whats = r.steps.map((s) => s.what)
+    assert.ok(whats.indexOf("Catalogue and stock answered on CAT-9") < whats.indexOf("The developer agent works it out again, with what the team said"))
+    assert.ok(whats.indexOf("The developer agent works it out again, with what the team said") < whats.lastIndexOf("It prepared 4 steps for the data"))
+    // Nothing more is open: looking again does nothing.
+    assert.equal(await changes.listen(), 0)
+  } finally { await shop.close() }
+})
+
+test("an answer the agent cannot read keeps the question open; by hand closes it without working it out again", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = []
+    let lands = 0, decision = "unclear"
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => new Date("2026-12-20T20:00:00Z"),
+      model: async (system) => system === LAND ? (lands++, JSON.stringify({ ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: false } })) : system === ASK ? "not json" : JSON.stringify({ decision, said: "They ask what an aisle is.", reply: "An aisle is a group of products, like Dairy." }),
+      ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+      comments: async () => [{ at: "2026-12-20T20:30:00Z", who: "Bo", text: "What do you mean by aisle?" }] })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    assert.match(tickets.at(-1).description, /^Developer agent: I could not prepare this part\. How do you want to go on\?/, "a plain question when the model gives none")
+    await changes.listen()
+    assert.ok(changes.find(taken.ref).parts[0].question.open)
+    assert.match(tickets.at(-1).description, /^Developer agent: An aisle is a group of products/)
+    decision = "by_hand"
+    await changes.listen()
+    assert.equal(changes.find(taken.ref).parts[0].question.open, false)
+    assert.equal(lands, 1, "not worked out again")
+    assert.equal(changes.trail(taken.ref).steps.at(-1).what, "Catalogue and stock answered on CAT-9")
+  } finally { await shop.close() }
 })
