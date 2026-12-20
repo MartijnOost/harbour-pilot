@@ -19,7 +19,7 @@ export const listCategories = async (query?: Record<string, unknown>) => {
           limit,
           ...query,
         },
-        next,
+        next: { ...next, revalidate: 60 },
         cache: "force-cache",
       }
     )
@@ -41,7 +41,7 @@ export const getCategoryByHandle = async (categoryHandle: string[]) => {
           fields: "*category_children, *products",
           handle,
         },
-        next,
+        next: { ...next, revalidate: 60 },
         cache: "force-cache",
       }
     )
