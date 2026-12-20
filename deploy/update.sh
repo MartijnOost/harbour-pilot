@@ -4,6 +4,8 @@ set -euo pipefail
 ROOT=/opt/harbour
 STATUS=/var/www/harbour-status/status.txt
 step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
+# The status page is public: no key, not even a public half, is shown on it. Lines an older version wrote are removed.
+[ -f "$STATUS" ] && sed -i '/ssh-ed25519/d' "$STATUS"
 as() { sudo -u harbour -H bash -lc "$1"; }
 trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /var/log/harbour-deploy.log 2>/dev/null | grep -viE "password|secret|postgres://|_PW_" >> "$STATUS" || true' ERR
 
@@ -32,7 +34,7 @@ if [ ! -f "$SHOP_KEY" ]; then
 fi
 if ! as "$SHOP_GIT git ls-remote -q git@github.com:MartijnOost/harbour-shop.git main" >/dev/null 2>&1; then
   # The shop keeps running on what was built before: nothing is restarted.
-  step "STOPPED: this server cannot read harbour-shop. Add this as a read-only deploy key there: $(cat "$SHOP_KEY.pub")"
+  step "STOPPED: this server cannot read harbour-shop. Its read-only key is on the server in $SHOP_KEY.pub; add that as a deploy key in harbour-shop."
   exit 1
 fi
 if [ ! -d "$ROOT/backend/.git" ]; then
