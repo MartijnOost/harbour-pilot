@@ -26,7 +26,7 @@ for (const p of proposals) {
   const branch = `agent-fix/${String(p.finding_id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 60)}`
   // A change can touch a few files. All of it is applied, or none.
   const changes = Array.isArray(p.changes) && p.changes.length ? p.changes : [{ file: p.file, edits: p.edits }]
-  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => typeof f !== "string" || !ALLOWED.test(f) || f.includes("..") || !existsSync(f))
+  const outside = changes.length > MAX_FILES ? "more files than the agent may change at once" : changes.map((c) => c?.file).find((f) => typeof f !== "string" || !ALLOWED.test(f) || f.split("/").includes("..") || !existsSync(f))
   if (outside !== undefined || new Set(changes.map((c) => c.file)).size !== changes.length) { console.log(`Skipped ${p.finding_id}: ${outside ?? "a file is named twice"} is outside what the agent may change.`); continue }
   // A change request gets one pull request. When the team closed it, it is not opened again.
   if (p.request) {

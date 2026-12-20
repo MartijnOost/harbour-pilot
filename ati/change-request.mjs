@@ -310,8 +310,11 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     if (!pulls || p.pr || following.has(r.ref)) return
     following.add(r.ref)
     try {
-      const started = start ? await Promise.resolve(start()).catch(() => null) : null
-      if (!p.asked) { p.asked = at(); step(r, started?.started ? "The draft pull request is being opened" : "The draft pull request is opened on the next round, within about ten minutes") }
+      // The job is started once. Looking again after a restart only looks; the job's own round picks up the rest.
+      if (!p.asked) {
+        const started = start ? await Promise.resolve(start()).catch(() => null) : null
+        p.asked = at(); step(r, started?.started ? "The draft pull request is being opened" : "The draft pull request is opened on the next round, within about ten minutes")
+      }
       for (let n = 0; n < 28 && !p.pr; n++) {
         await wait(n < 18 ? 10e3 : 120e3)
         const url = await Promise.resolve(pulls(branchOf(themeOf(r.ref)))).catch(() => null)
