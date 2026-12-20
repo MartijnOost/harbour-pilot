@@ -16,6 +16,18 @@ if [ "${1:-}" != "--deploy" ]; then
 fi
 . "$ROOT/deploy/names.sh"
 step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
+# The shop's code is moving to its own private repository, harbour-shop. This server reads it with a read-only key
+# of its own, made here once. Only the public half is shown: it is added to harbour-shop as a read-only deploy key.
+# Nothing is read from harbour-shop yet; this only shows whether the key works.
+SHOP_KEY="$(getent passwd harbour | cut -d: -f6)/.ssh/harbour-shop"
+if [ ! -f "$SHOP_KEY" ]; then
+  as "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -C 'harbour-shop read-only, $HARBOUR_HOST' -f ~/.ssh/harbour-shop"
+fi
+if as "GIT_SSH_COMMAND='ssh -i ~/.ssh/harbour-shop -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10' git ls-remote -q git@github.com:MartijnOost/harbour-shop.git main" >/dev/null 2>&1; then
+  step "harbour-shop: this server can read it"
+else
+  step "harbour-shop: this server cannot read it yet. Add this as a read-only deploy key: $(cat "$SHOP_KEY.pub")"
+fi
 # The Caddyfile is written for the first Harbour; a copy gets its own address in it.
 sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile && systemctl reload caddy
 
