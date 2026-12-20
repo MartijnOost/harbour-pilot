@@ -24,6 +24,7 @@
  * the tickets, and what a person decided.
  */
 import { randomBytes } from "node:crypto"
+import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { REPO } from "./code-explorer.mjs"
@@ -216,6 +217,17 @@ export async function draftCode({ request, as, landing, part, model, repo = REPO
   return out
 }
 
+/** After the deploy: is the change asked for there in the shop as it runs now? */
+export const VERIFY = `You are the developer agent of Harbour Group, a food retailer. A change someone at Harbour asked for was merged, and the shop was deployed again. You check whether the shop as it runs now does what was asked. You get the request, what was to change, the files of that change as they are now, and the system as it is now: the shop front's pages, what they read, and what the shop holds.
+Say it is done only when what you see shows it. Write plain words, no code.
+Answer with JSON only: {"done": true or false, "found": "what you saw, in one or two plain sentences"}`
+
+/** Whether a commit of harbour-shop is in the shop this server runs: the checkout under backend/ holds it. */
+export function deployedHere(sha, repo = REPO) {
+  if (typeof sha !== "string" || !/^[0-9a-f]{7,64}$/.test(sha)) return false
+  try { execFileSync("git", ["-C", join(repo, "backend"), "merge-base", "--is-ancestor", sha, "HEAD"], { stdio: "ignore" }); return true } catch { return false }
+}
+
 // ---- The tickets ---------------------------------------------------------------------------------
 
 /**
@@ -274,9 +286,12 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
 /**
  *   start   asks for the job that opens draft pull requests to run now; without it the job runs on its own schedule
  *   pulls   looks up the pull request of a branch: its address, or null while there is none
+ *   move    moves a ticket to In Review, In Progress or Done: { moved }
+ *   review  sets the check "Ticket validated" on a branch's pull request, and says whether it is open, merged or closed
+ *   deployed says whether a merged commit is in the shop as it runs now
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = []
   try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
   const save = () => {
@@ -321,9 +336,47 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
         if (typeof url !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)) continue
         p.pr = url
         step(r, "The draft pull request is open, and its link is on the ticket", url)
-        await comment(r, p, [`The draft pull request for this ticket: ${url}`, "It is a draft: the team reviews, tests and merges it, or closes it."])
+        await comment(r, p, [`The draft pull request for this ticket: ${url}`, "It is a draft: the team reviews, tests and merges it, or closes it. It can be merged once this ticket is Validated."])
       }
+      await toReview(r, p)
     } finally { following.delete(r.ref) }
+  }
+
+  /** The ticket of a draft goes to In Review, once. */
+  async function toReview(r, p) {
+    if (!move || !p.pr || p.in_review) return
+    p.in_review = at(); save()
+    const m = await Promise.resolve(move(p.key, "In Review")).catch(() => null)
+    if (m?.moved) step(r, `${p.key} is in review`, "A person of the team reads the ticket and the draft, and moves the ticket to Validated. Then the draft can be merged.")
+    else log(`Change request ${r.ref}: ${p.key} could not be moved to In Review.`)
+  }
+
+  /**
+   * After the merge and the deploy, the agent checks the shop as it runs now, once. Done when it shows what was asked;
+   * otherwise back to In Progress. The outcome is stored before the ticket hears of it.
+   */
+  async function verify(r, p) {
+    if (p.verdict) return
+    let verdict = null
+    try {
+      const seen = await look()
+      const files = (p.proposal?.changes ?? []).map((c) => c.file)
+      const shown = files.flatMap((f) => { try { const t = readFileSync(join(repo, f), "utf8"); return t.length <= FILE_CHARS ? [`FILE ${short(f)}`, t, `END OF FILE ${short(f)}`, ""] : [] } catch { return [] } })
+      const head = [`REQUEST (from ${r.as})`, r.request, "", "WHAT WAS TO CHANGE", p.what || p.why || "(not said)", "", ...shown].join("\n")
+      const user = [head, inLines(seen, { budget: Math.max(3000, USER_CHARS - head.length - 10), about: files.map(short) })].join("\n\n")
+      const d = await readable(() => model(VERIFY, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_VERIFY_FIXTURE", max_tokens: 800 }))
+      if (typeof d?.done === "boolean") verdict = { done: d.done, found: plain(d.found, 400) || "It said nothing about what it saw." }
+    } catch (error) { log(`Change request ${r.ref}: the check after the deploy failed (${clip(error.message ?? error, 120)}).`) }
+    if (!verdict) { p.check_tries = (p.check_tries ?? 0) + 1; save(); return }
+    p.verdict = { ...verdict, at: at() }; save()
+    step(r, verdict.done ? "After the deploy, the agent checked the shop: it does what was asked" : "After the deploy, the agent checked the shop: it does not do what was asked yet", verdict.found)
+    await comment(r, p, [verdict.done ? "Checked after the deploy: the shop does what was asked." : "Checked after the deploy: the shop does not do what was asked yet. The ticket goes back to In Progress.", `What the agent saw: ${verdict.found}`])
+    if (move) {
+      const to = verdict.done ? "Done" : "In Progress"
+      const m = await Promise.resolve(move(p.key, to)).catch(() => null)
+      if (m?.moved) step(r, `${p.key} is ${to === "Done" ? "done" : "back in progress"}`)
+      else log(`Change request ${r.ref}: ${p.key} could not be moved to ${to}.`)
+    }
   }
 
   /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
@@ -430,6 +483,28 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       requests.push(r); save()
       const done = once(r.ref, () => work(r).then(() => put(r))).then(() => log(`Change request ${r.ref}: ${r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
       return { queued: true, ref: r.ref, done }
+    },
+    /**
+     * Follows the drafts after they are open: keeps the check "Ticket validated" up to date, sees the merge, and after
+     * the deploy has the agent check the shop. Returns how many it looked at.
+     */
+    async watch() {
+      if (!review) return 0
+      let n = 0
+      for (const r of requests) {
+        const p = r.parts.find((x) => x.way === "code" && x.key && x.pr && !x.verdict && !x.closed)
+        if (!p || now() - Date.parse(r.at) > 30 * 86400e3 || busy.has(r.ref)) continue
+        n++
+        if (!p.in_review) await toReview(r, p)
+        if (!p.merged) {
+          const seen = await Promise.resolve(review(branchOf(themeOf(r.ref)), p.key)).catch(() => null)
+          if (!seen?.found) continue
+          if (seen.merged && seen.merged_sha) { p.merged = { at: at(), sha: seen.merged_sha }; step(r, "The draft pull request is merged", "The shop is deployed again with it; then the agent checks the shop.") }
+          else if (!seen.open) { p.closed = at(); step(r, "The draft pull request was closed without a merge"); continue }
+        }
+        if (p.merged && (p.check_tries ?? 0) < 3 && await Promise.resolve(deployed(p.merged.sha)).catch(() => false)) await once(r.ref, () => verify(r, p)).catch(() => {})
+      }
+      return n
     },
     /** What did not get through the first time: work a restart cut off, and tickets the board did not take. */
     async retry() {

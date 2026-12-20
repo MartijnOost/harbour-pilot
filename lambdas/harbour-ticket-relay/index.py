@@ -189,7 +189,7 @@ def jira(method, path, payload):
     auth = base64.b64encode(("%s:%s" % (E["JIRA_EMAIL"], E["JIRA_TOKEN"])).encode()).decode()
     req = urllib.request.Request(
         E.get("JIRA_SITE", "https://transformaitive.atlassian.net").rstrip("/") + path,
-        data=json.dumps(payload).encode(), method=method,
+        data=None if payload is None else json.dumps(payload).encode(), method=method,
         headers={"content-type": "application/json", "accept": "application/json", "authorization": "Basic " + auth})
     try:
         with urllib.request.urlopen(req, timeout=15) as r:
@@ -267,6 +267,105 @@ def find_pull_request(branch):
     return out(200, {"url": url})
 
 
+# The statuses the relay may move a ticket to. Validated is never one of them: that is a person's move.
+MOVES = ("In Review", "In Progress", "Done")
+BROWSE = "https://transformaitive.atlassian.net/browse/"
+
+
+def boards():
+    """The Jira projects the relay writes to: those of JIRA_PROJECTS and JIRA_PROJECT."""
+    try:
+        table = json.loads(E.get("JIRA_PROJECTS", "") or "{}")
+    except ValueError:
+        table = {}
+    keys = {v for v in table.values() if isinstance(v, str) and PROJECT.match(v)} if isinstance(table, dict) else set()
+    keys.add(E.get("JIRA_PROJECT", "TRA"))
+    return keys
+
+
+def status_of(key):
+    """The name of a ticket's status, or None."""
+    code, j = jira("GET", "/rest/api/3/issue/%s?fields=status" % key, None)
+    name = ((j.get("fields") or {}).get("status") or {}).get("name") if code == 200 else None
+    return name if isinstance(name, str) else None
+
+
+def move_ticket(key, to):
+    """Moves a ticket to In Review, In Progress or Done. A ticket already there is left as it is."""
+    if not (isinstance(key, str) and ISSUE.match(key) and key.split("-")[0] in boards() and to in MOVES):
+        return out(400, {"error": "bad request"})
+    if bump("move#" + time.strftime("%Y-%m-%d"), 172800) > int(E.get("MOVES_PER_DAY", "100")):
+        return out(429, {"error": "limit"})
+    try:
+        now = status_of(key)
+        if now == to:
+            return out(200, {"moved": True, "status": to})
+        code, j = jira("GET", "/rest/api/3/issue/%s/transitions" % key, None)
+        ids = [t.get("id") for t in (j.get("transitions") or []) if isinstance(t, dict) and (t.get("to") or {}).get("name") == to] if code == 200 else []
+        if not ids:
+            print("no way to", to, "from", now, "for", key, code)
+            return out(200, {"moved": False, "status": now})
+        code, j = jira("POST", "/rest/api/3/issue/%s/transitions" % key, {"transition": {"id": str(ids[0])}})
+    except Exception as x:
+        print("jira unreachable:", repr(x)[:200])
+        return out(502, {"error": "board"})
+    if code not in (200, 204):
+        print("jira said (move):", code, json.dumps(j)[:400])
+        return out(502, {"error": "board"})
+    return out(200, {"moved": True, "status": to})
+
+
+def github(method, path, payload=None):
+    """One call to GitHub with GITHUB_TOKEN. Returns (status, json)."""
+    req = urllib.request.Request("https://api.github.com" + path, method=method,
+                                 data=None if payload is None else json.dumps(payload).encode(),
+                                 headers={"content-type": "application/json", "accept": "application/vnd.github+json",
+                                          "authorization": "Bearer " + E.get("GITHUB_TOKEN", "").strip(), "user-agent": "harbour-ticket-relay"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read().decode() or "{}")
+    except urllib.error.HTTPError as x:
+        return x.code, {}
+
+
+def review_check(branch, key):
+    """For the draft pull request of a branch in harbour-shop: sets its check "Ticket validated" from the status of
+    its ticket, and says whether the pull request is open, merged or closed. The pull request must name the ticket."""
+    if not E.get("GITHUB_TOKEN", "").strip():
+        return out(503, {"error": "not connected"})
+    if not (isinstance(branch, str) and BRANCH.match(branch) and isinstance(key, str) and ISSUE.match(key) and key.split("-")[0] in boards()):
+        return out(400, {"error": "bad request"})
+    repo = E.get("SHOP_REPO", "MartijnOost/harbour-shop")
+    try:
+        code, pulls = github("GET", "/repos/%s/pulls?state=all&head=%s:%s" % (repo, repo.split("/")[0], urllib.parse.quote(branch, safe="/")))
+        if code != 200:
+            print("github said:", code)
+            return out(502, {"error": "github"})
+        pr = pulls[0] if isinstance(pulls, list) and pulls and isinstance(pulls[0], dict) else None
+        if not pr:
+            return out(200, {"found": False})
+        title = str(pr.get("title") or "")
+        merged = bool(pr.get("merged_at"))
+        answer = {"found": True, "url": pr.get("html_url"), "open": pr.get("state") == "open", "merged": merged,
+                  "merged_sha": pr.get("merge_commit_sha") if merged else None}
+        if not re.match(r"^%s\b" % re.escape(key), title):
+            return out(200, dict(answer, check="failure", status=None))
+        status = status_of(key)
+        answer["status"] = status
+        if answer["open"]:
+            state = "success" if status in ("Validated", "Done") else "pending"
+            said = ("%s is %s" % (key, status)) if status else ("%s could not be read" % key)
+            code, _ = github("POST", "/repos/%s/statuses/%s" % (repo, (pr.get("head") or {}).get("sha", "")),
+                             {"state": state, "context": "Ticket validated", "description": said[:140], "target_url": BROWSE + key})
+            answer["check"] = state if code in (200, 201) else None
+            if code not in (200, 201):
+                print("github said (status):", code)
+    except Exception as x:
+        print("review not checked:", repr(x)[:200])
+        return out(502, {"error": "review"})
+    return out(200, answer)
+
+
 def handler(e, ctx):
     h = {k.lower(): v for k, v in (e.get("headers") or {}).items()}
     k = h.get("x-ati-key", "")
@@ -285,6 +384,14 @@ def handler(e, ctx):
             return start_pull_requests()
         if isinstance(ticket, dict) and ticket.get("action") == "find-pull-request":
             return find_pull_request(ticket.get("branch"))
+        if isinstance(ticket, dict) and ticket.get("action") == "move-ticket":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return move_ticket(ticket.get("key"), ticket.get("to"))
+        if isinstance(ticket, dict) and ticket.get("action") == "review":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return review_check(ticket.get("branch"), ticket.get("key"))
         payload = issue(ticket)
         theme = ticket.get("theme")
         relates = related(ticket)
