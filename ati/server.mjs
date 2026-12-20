@@ -26,7 +26,7 @@ import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
-import { makeAccess } from "./visitor-access.mjs"
+import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
@@ -501,6 +501,8 @@ async function handleTalk(input) {
 
 /** Who may use the visitor's agent: a key from a mail, unless the settings say otherwise. Closed by default. */
 const visitorAccess = makeAccess()
+// What a visitor typed before giving their address: the link in the mail brings it back, on any device.
+const drafts = makeDrafts({ file: new URL("./drafts.json", import.meta.url) })
 
 /** Roles visitors typed: how each was read, kept per visitor key while the server runs, and the list the team can see. */
 const ROLES_FILE = new URL("./visitor-roles.jsonl", import.meta.url)
@@ -1188,11 +1190,24 @@ createServer(async (req, res) => {
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
-        if (raw.length > 1000) return send(413, { error: "Request too large" })
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
       }
       const input = JSON.parse(raw || "{}")
-      const [status, body] = await visitorAccess.request({ email: input.email, website: input.website })
+      const draft = !input.website && visitorAccess.mode === "email" ? drafts.put(input.draft) : null
+      const [status, body] = await visitorAccess.request({ email: input.email, website: input.website, draft })
       return send(status, body)
+    }
+    // Back from the link in the mail: what the visitor typed before, handed out once.
+    if (req.method === "POST" && path === "/ati/agent/draft") {
+      if (process.env.VISITOR_AGENT !== "on") return send(404, { error: "Not found" })
+      if (limited(ip, "vd", 30, 60 * 60e3)) return send(429, { error: "Too many tries. Try again later." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 200) return send(413, { error: "Request too large" })
+      }
+      const draft = drafts.take(JSON.parse(raw || "{}").id)
+      return draft ? send(200, { draft }) : send(404, { error: "Nothing kept under this link." })
     }
     // For this server's own QA agent only: put one case to the gate on the visitor's agent, with the live judge.
     // It reads text and answers with numbers. It calls no product and changes nothing.

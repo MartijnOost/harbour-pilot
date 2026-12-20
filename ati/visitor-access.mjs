@@ -17,6 +17,9 @@
  * model to everyone.
  */
 
+import { randomBytes } from "node:crypto"
+import { readFileSync, writeFileSync } from "node:fs"
+
 const KEY = /^[A-Za-z0-9]{12}$/
 const EMAIL = /^[^\s@]{1,64}@[^\s@]{1,190}\.[A-Za-z]{2,24}$/
 
@@ -74,8 +77,11 @@ export function makeAccess({
     return { ok: true, left: perKey - entry.used }
   }
 
-  /** Pass an address on to the mail service. Resolves to [status, body]. Nothing about the address is kept here. */
-  async function request({ email, website } = {}) {
+  /**
+   * Pass an address on to the mail service. Resolves to [status, body]. Nothing about the address is kept here.
+   * `draft` is the id of what the visitor typed before (see makeDrafts): the link in the mail carries it back.
+   */
+  async function request({ email, website, draft = null } = {}) {
     if (mode !== "email") return [404, { error: "Not found" }]
     if (website) return [200, { ok: true }] // a hidden field people never fill in
     const address = String(email ?? "").trim()
@@ -84,7 +90,7 @@ export function makeAccess({
     try {
       response = await fetchFn(`${base}/request`, {
         method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ email: address }), signal: AbortSignal.timeout(10000),
+        body: JSON.stringify({ email: address, ...(typeof draft === "string" && KEY.test(draft) ? { draft } : {}) }), signal: AbortSignal.timeout(10000),
       })
     } catch { return [502, { error: MESSAGES.mail }] }
     if (response.ok) return [200, { ok: true }]
@@ -94,4 +100,42 @@ export function makeAccess({
   }
 
   return { mode, perKey, use, peek, request }
+}
+
+/**
+ * What a visitor typed before they were asked for their address. It is kept here for a day under an id, and the
+ * link in the mail carries that id, so the text is back in the box on whatever device or site the link is opened.
+ * It is handed out once. Nothing ties it to the address.
+ */
+export function makeDrafts({ file = null, hours = 24, max = 500, now = () => Date.now(), id = () => randomBytes(9).toString("base64").replace(/[^A-Za-z0-9]/g, "").padEnd(12, "x").slice(0, 12) } = {}) {
+  let kept = {}
+  if (file) try { kept = JSON.parse(readFileSync(file, "utf8")) ?? {} } catch { kept = {} }
+  const save = () => { if (file) try { writeFileSync(file, JSON.stringify(kept)) } catch { /* kept in memory */ } }
+  const tidy = () => { for (const [k, v] of Object.entries(kept)) if (!(v.until > now())) delete kept[k] }
+  /** Keeps a draft: { role, text } or { role: "typed", own }. Returns its id, or null when there is nothing to keep. */
+  function put(draft) {
+    if (!draft || typeof draft !== "object") return null
+    const role = typeof draft.role === "string" && /^[a-z][a-z-]{0,29}$/.test(draft.role) ? draft.role : null
+    const text = typeof draft.text === "string" ? draft.text.trim().slice(0, 500) : ""
+    const own = typeof draft.own === "string" ? draft.own.trim().slice(0, 60) : ""
+    if (!role || !(text || own)) return null
+    tidy()
+    const keys = Object.keys(kept)
+    if (keys.length >= max) delete kept[keys[0]]
+    const k = id()
+    kept[k] = { role, ...(text ? { text } : {}), ...(own ? { own } : {}), until: now() + hours * 3600e3 }
+    save()
+    return k
+  }
+  /** Hands a draft out once. Null when there is none, or it is older than a day. */
+  function take(k) {
+    if (typeof k !== "string" || !KEY.test(k)) return null
+    tidy()
+    const d = kept[k]
+    if (!d) return null
+    delete kept[k]; save()
+    const { until, ...draft } = d
+    return draft
+  }
+  return { put, take }
 }

@@ -233,9 +233,10 @@
     button.onclick = show;
     for (const id of ['tab-req', 'tab-health']) $(id).addEventListener('click', () => { section.hidden = true; button.setAttribute('aria-pressed', 'false'); });
   }
-  // A link from the mail carries the visitor's key: #myagent=<key>. Keep it in this browser and take it out of the address.
-  const linkKey = /^#myagent=([A-Za-z0-9]{12})$/.exec(location.hash);
-  if (linkKey) { store.set('agent-key', linkKey[1]); try { history.replaceState(null, '', location.pathname + location.search + '#myagent'); } catch { location.hash = '#myagent'; } }
+  // A link from the mail carries the visitor's key, and what they typed before: #myagent=<key>&d=<id>.
+  // Keep them in this browser and take them out of the address.
+  const linkKey = /^#myagent=([A-Za-z0-9]{12})(?:&d=([A-Za-z0-9]{12}))?$/.exec(location.hash);
+  if (linkKey) { store.set('agent-key', linkKey[1]); if (linkKey[2]) store.set('agent-draft-id', linkKey[2]); try { history.replaceState(null, '', location.pathname + location.search + '#myagent'); } catch { location.hash = '#myagent'; } }
   if (!STANDALONE && !['#health', '#requests', '#agents', '#dashboard', '#myagent'].includes(location.hash)) show();
 
   // ---- Two more tabs: the client agents, and the dashboarding agent ---------------------------------
@@ -433,7 +434,7 @@
         const email = el('email').value.trim();
         if (!email || busy) return;
         busy = true; el('getlink').disabled = true; gateNote = 'Sending…'; gate();
-        try { await post('/ati/agent/access', { email, website: el('website').value }); gateNote = 'Sent. Open the link in the mail on this device. If you already asked today, use the link in the mail you have.'; el('email').value = ''; }
+        try { await post('/ati/agent/access', { email, website: el('website').value, draft: store.get('agent-draft', null) }); gateNote = 'Sent. Open the link in the mail on this device. If you already asked today, use the link in the mail you have.'; el('email').value = ''; }
         catch (e) { gateNote = e.message; }
         busy = false; el('getlink').disabled = false; gate();
       };
@@ -567,13 +568,18 @@
         }
       });
       el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
-      // Back from the link in the mail: what was typed before is put back, ready to send.
-      const draft = agentKey ? store.get('agent-draft', null) : null;
-      if (draft) {
-        store.set('agent-draft', null);
+      // Back from the link in the mail: what was typed before is put back, ready to send. From this browser when it
+      // was typed here; otherwise from the server, which kept it under the id the link carries.
+      const putBack = (draft) => {
+        if (!draft || el('say').value || el('ownrole')?.value) return;
         if (draft.role === 'typed') { role = OWN; draw(); const input = el('ownrole'); if (input) input.value = String(draft.own ?? '').slice(0, 60); }
         else { role = offer.roles.find((x) => x.id === draft.role) ?? role; draw(); el('say').value = String(draft.text ?? '').slice(0, 500); }
-      }
+      };
+      const here = agentKey ? store.get('agent-draft', null) : null;
+      const away = agentKey ? store.get('agent-draft-id', '') : '';
+      store.set('agent-draft-id', '');
+      if (here) { store.set('agent-draft', null); putBack(here); }
+      if (away) post('/ati/agent/draft', { id: away }).then((r) => { if (!here) putBack(r.draft); }).catch(() => { /* nothing kept: the box stays empty */ });
       draw();
       loadInbox();
       showAsked();

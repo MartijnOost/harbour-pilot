@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { makeAccess, MESSAGES } from "./visitor-access.mjs"
+import { makeAccess, makeDrafts, MESSAGES } from "./visitor-access.mjs"
 
 const KEY = "Abc123Def456"
 const reply = (status, json) => ({ status, ok: status >= 200 && status < 300, json: async () => json })
@@ -110,4 +110,41 @@ test("a wrong address, the hidden field and a full day", async () => {
   assert.equal(s.calls.length, 0)
   assert.deepEqual(await access.request({ email: "full@example.com" }), [429, { error: MESSAGES.full }])
   assert.deepEqual(await access.request({ email: "broken@example.com" }), [502, { error: MESSAGES.mail }])
+})
+
+test("what the visitor typed goes with the link: only its id is passed on, and only an id of the right shape", async () => {
+  const s = service()
+  const access = makeAccess({ url: "https://mail.test/s/pg", fetchFn: s.fetchFn })
+  await access.request({ email: "jan@example.com", draft: "AbCdEf123456" })
+  await access.request({ email: "piet@example.com", draft: "../../etc" })
+  assert.deepEqual(JSON.parse(s.calls[0].options.body), { email: "jan@example.com", draft: "AbCdEf123456" })
+  assert.deepEqual(JSON.parse(s.calls[1].options.body), { email: "piet@example.com" })
+})
+
+test("a draft is kept for a day, handed out once, and only what makes sense is kept", () => {
+  let t = 0
+  const drafts = makeDrafts({ now: () => t })
+  const id = drafts.put({ role: "fresh-marketing", text: "  Please remove Medusa  ", extra: "no" })
+  assert.match(id, /^[A-Za-z0-9]{12}$/)
+  assert.deepEqual(drafts.take(id), { role: "fresh-marketing", text: "Please remove Medusa" })
+  assert.equal(drafts.take(id), null, "handed out once")
+  const own = drafts.put({ role: "typed", own: "store manager" })
+  assert.deepEqual(drafts.take(own), { role: "typed", own: "store manager" })
+  for (const bad of [null, "text", { role: "fresh-marketing" }, { role: "Bad Role!", text: "x" }, { text: "no role" }]) assert.equal(drafts.put(bad), null)
+  assert.equal(drafts.put({ role: "purchasing", text: "x".repeat(900) }).length, 12)
+  const old = drafts.put({ role: "purchasing", text: "too late" })
+  t += 25 * 3600e3
+  assert.equal(drafts.take(old), null, "gone after a day")
+  assert.equal(drafts.take("../x"), null)
+})
+
+test("drafts are kept over a restart, and never more than the limit", () => {
+  const file = new URL(`file:///tmp/drafts-${process.pid}.json`)
+  const first = makeDrafts({ file, now: () => 0, max: 2 })
+  const a = first.put({ role: "purchasing", text: "one" })
+  const b = first.put({ role: "purchasing", text: "two" })
+  const c = first.put({ role: "purchasing", text: "three" })
+  const again = makeDrafts({ file, now: () => 0, max: 2 })
+  assert.equal(again.take(a), null, "the oldest made room")
+  assert.deepEqual([again.take(b)?.text, again.take(c)?.text], ["two", "three"])
 })
