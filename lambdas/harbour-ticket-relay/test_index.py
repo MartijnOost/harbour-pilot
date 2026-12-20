@@ -30,6 +30,8 @@ def jira(req, timeout=None):
     if mode == "gone" and req.full_url.endswith("/comment"): raise urllib.error.HTTPError(req.full_url, 404, "Gone", {}, io.BytesIO(b"{}"))
     if "api.github.com" in req.full_url:
         if mode == "gh-refused": raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"{}"))
+        if "/pulls?" in req.full_url:
+            return Reply(b"[]" if mode == "no-pr" else json.dumps([{"html_url": "https://github.com/MartijnOost/harbour-shop/pull/3"}]).encode())
         r = Reply(b""); r.status = 204; return r
     if req.get_method() == "PUT": r = Reply(b""); r.status = 204; return r
     if req.full_url.endswith("/issueLink"):
@@ -155,4 +157,14 @@ t("no ticket is written for it", len(sent) == n + 1)
 mode = "gh-refused"; t("GitHub says no: an error, and the key is not in the answer", call({"action": "open-pull-requests"}) == (502, {"error": "github"})); mode = "ok"
 t("only the server gets in", call({"action": "open-pull-requests"}, key="guess") == (403, {"error": "key"}))
 m.E["STARTS_PER_DAY"] = "0"; n = len(sent); t("a day has a limit", call({"action": "open-pull-requests"}) == (429, {"error": "limit"}) and len(sent) == n); del m.E["STARTS_PER_DAY"]
+
+# The server asks for the address of a draft pull request in the private harbour-shop.
+m.E.pop("GITHUB_TOKEN", None)
+t("find a pull request without a GitHub key: not connected", call({"action": "find-pull-request", "branch": "agent-fix/req-h49f41b"}) == (503, {"error": "not connected"}))
+m.E["GITHUB_TOKEN"] = "gh-secret"
+r = call({"action": "find-pull-request", "branch": "agent-fix/req-h49f41b"}); req = sent[-1]
+t("the address of the draft, from harbour-shop", r == (200, {"url": "https://github.com/MartijnOost/harbour-shop/pull/3"}) and req.full_url == "https://api.github.com/repos/MartijnOost/harbour-shop/pulls?state=all&head=MartijnOost:agent-fix/req-h49f41b" and req.get_method() == "GET")
+mode = "no-pr"; t("no pull request yet: no address", call({"action": "find-pull-request", "branch": "agent-fix/req-h49f41b"}) == (200, {"url": None})); mode = "ok"
+for bad in ["main", "agent-fix/../x", "agent-fix/A", None, 7, "agent-fix/x&state=open"]:
+    t("branch %r: bad request" % (bad,), call({"action": "find-pull-request", "branch": bad}) == (400, {"error": "bad request"}))
 print(sum(ok), "of", len(ok))

@@ -39,6 +39,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import boto3
@@ -235,6 +236,37 @@ def link(key, others):
     return made
 
 
+BRANCH = re.compile(r"^agent-fix/[a-z0-9-]{1,60}$")
+
+
+def find_pull_request(branch):
+    """The address of the developer agent's pull request for a branch in harbour-shop, or none yet. The repository
+    is private, so this needs GITHUB_TOKEN with read access to its pull requests."""
+    token = E.get("GITHUB_TOKEN", "").strip()
+    if not token:
+        return out(503, {"error": "not connected"})
+    if not isinstance(branch, str) or not BRANCH.match(branch):
+        return out(400, {"error": "bad request"})
+    repo = E.get("SHOP_REPO", "MartijnOost/harbour-shop")
+    owner = repo.split("/")[0]
+    req = urllib.request.Request(
+        "https://api.github.com/repos/%s/pulls?state=all&head=%s:%s" % (repo, owner, urllib.parse.quote(branch, safe="/")),
+        headers={"accept": "application/vnd.github+json", "authorization": "Bearer " + token, "user-agent": "harbour-ticket-relay"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            pulls = json.loads(r.read().decode() or "[]")
+    except urllib.error.HTTPError as x:
+        print("github said:", x.code)
+        return out(502, {"error": "github"})
+    except Exception as x:
+        print("github unreachable:", repr(x)[:200])
+        return out(502, {"error": "github"})
+    url = pulls[0].get("html_url") if isinstance(pulls, list) and pulls and isinstance(pulls[0], dict) else None
+    if not (isinstance(url, str) and re.match(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$", url)):
+        url = None
+    return out(200, {"url": url})
+
+
 def handler(e, ctx):
     h = {k.lower(): v for k, v in (e.get("headers") or {}).items()}
     k = h.get("x-ati-key", "")
@@ -251,6 +283,8 @@ def handler(e, ctx):
             if bump("start#" + time.strftime("%Y-%m-%d"), 172800) > int(E.get("STARTS_PER_DAY", "60")):
                 return out(429, {"error": "limit"})
             return start_pull_requests()
+        if isinstance(ticket, dict) and ticket.get("action") == "find-pull-request":
+            return find_pull_request(ticket.get("branch"))
         payload = issue(ticket)
         theme = ticket.get("theme")
         relates = related(ticket)

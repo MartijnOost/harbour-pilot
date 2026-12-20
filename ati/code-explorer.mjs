@@ -57,9 +57,14 @@ export function files() {
 }
 
 function history(paths) {
-  try {
-    return execFileSync("git", ["-C", REPO, "log", "-n", "12", "--date=short", "--format=%ad %s", "--", ...paths], { encoding: "utf8" }).trim().split("\n").filter(Boolean)
-  } catch { return [] }
+  // The shop's files sit in their own checkout of harbour-shop under backend/, with their own history.
+  const shop = paths.filter((p) => p.startsWith("backend/")).map((p) => p.slice("backend/".length))
+  const own = paths.filter((p) => !p.startsWith("backend/"))
+  const log = (dir, list) => {
+    if (!list.length) return []
+    try { return execFileSync("git", ["-C", dir, "log", "-n", "12", "--date=short", "--format=%ad %s", "--", ...list], { encoding: "utf8" }).trim().split("\n").filter(Boolean) } catch { return [] }
+  }
+  return [...log(join(REPO, "backend"), shop), ...log(REPO, own)].sort().reverse().slice(0, 12)
 }
 
 export function codeFindings() {
