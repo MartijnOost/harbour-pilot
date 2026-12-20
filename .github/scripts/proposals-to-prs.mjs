@@ -55,7 +55,7 @@ for (const p of proposals) {
     try { execFileSync("npx", ["--yes", "esbuild", f, "--log-level=error", "--outfile=/tmp/agent-fix-check.js"], { stdio: "pipe" }) } catch (error) { syntax = `FAILS in ${f}: ${String(error.stderr ?? error.message).slice(0, 300)}`; break }
   }
   git("add", "--", ...files)
-  git("-c", "user.name=Harbour developer agent", "-c", "user.email=developer-agent@harbour.test", "commit", "-q", "-m", `Proposed fix: ${p.finding}`.slice(0, 120))
+  git("-c", "user.name=Harbour developer agent", "-c", "user.email=developer-agent@harbour.test", "commit", "-q", "-m", `${p.ticket}: Proposed fix: ${p.finding}`.slice(0, 120))
   if (quiet("rev-parse", "--verify", "-q", `origin/${branch}`) && quiet("diff", "--quiet", "HEAD", `origin/${branch}`, "--", ...files)) { console.log(`${branch} already has this proposal.`) }
   else { git("push", "-q", "--force", "origin", branch); console.log(`Pushed ${branch}.`) }
 
