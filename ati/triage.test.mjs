@@ -240,3 +240,13 @@ test("on the trail a ticket's key is a link to the ticket, and nothing else beco
   const withDraft = trailPage({ ref: "H-7K3Q9A", asked_at: "2026-12-19T20:40:00Z", request: "x", steps: [{ at: "2026-12-19T20:41:00Z", what: "The draft pull request is open", reason: `${pr} and https://evil.example/pull/2` }], parts: [{ team: "Shop front", way: "code", pull_request: pr }, { team: "x", way: "code", pull_request: "https://evil.example/pull/2" }] })
   assert.match(withDraft, new RegExp(`<a href="${pr}">${pr}</a> and https://evil\\.example/pull/2`))
 })
+
+test("the buttons show that they work, and the page's own script is the only one that runs", async () => {
+  const { t, mails } = setup()
+  await t.openPrepared(prepared)
+  const key = mails[0].text.match(/\/ati\/triage\/([\w-]+)\?do=do-it/)[1]
+  const html = page(t.find(key), { nonce: "n0nce" })
+  assert.match(html, /<button data-busy="Making the change…"><span class="spin" aria-hidden="true"><\/span><span class="label">Make the change<\/span><\/button>/)
+  assert.match(html, /<script nonce="n0nce">[\s\S]*b\.disabled = true[\s\S]*<\/script>$/)
+  assert.doesNotMatch(page(t.find(key)), /<script/, "without a nonce there is no script")
+})

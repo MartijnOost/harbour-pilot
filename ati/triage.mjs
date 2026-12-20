@@ -299,19 +299,38 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 
 /** The page a link in the mail opens: the request, the doubt, and one draft per choice, each with its own button. */
-export function page(item, { open = null, message = "" } = {}) {
-  const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${item?.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</title><style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1c2321}h1{font-size:1.25rem}blockquote{margin:0;padding:.75rem 1rem;background:#f1f4f2;border-left:3px solid #2e7d5b}form{border:1px solid #d5dbd7;border-radius:8px;padding:1rem;margin:1rem 0}form.advised{border-color:#2e7d5b}textarea{width:100%;min-height:5rem;font:inherit;box-sizing:border-box}button{font:inherit;padding:.5rem 1rem;border-radius:6px;border:0;background:#2e7d5b;color:#fff;margin-top:.5rem}.note{color:#5b6660;font-size:.9rem}.msg{background:#fdf1d6;padding:.75rem 1rem;border-radius:8px}</style>`
+/** What a button says while its choice is being carried out. */
+const BUSY = { "do-it": "Making the change…", "will-add": "Adding the draft product…", "will-not": "Saving your answer…", ask: "Sending your question…", answer: "Sending your answer…", "send-on": "Sending it on…", ticket: "Writing the ticket…" }
+const STYLE = `body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem;color:#1c2321}h1{font-size:1.25rem}blockquote{margin:0;padding:.75rem 1rem;background:#f1f4f2;border-left:3px solid #2e7d5b}
+form{border:1px solid #d5dbd7;border-radius:8px;padding:1rem;margin:1rem 0}form.advised{border:2px solid #2e7d5b}textarea{width:100%;min-height:5rem;font:inherit;box-sizing:border-box;border:1px solid #c3ccc7;border-radius:6px;padding:.5rem;margin-top:.5rem}
+button{font:inherit;font-weight:600;padding:.65rem 1.25rem;border-radius:8px;margin-top:.75rem;cursor:pointer;display:inline-flex;align-items:center;gap:.5rem;border:2px solid #2e7d5b;background:#fff;color:#1f6146;box-shadow:0 1px 2px rgba(0,0,0,.12);transition:background .15s,box-shadow .15s,transform .05s}
+button:hover{background:#e8f3ed;box-shadow:0 2px 6px rgba(0,0,0,.15)}button:active{transform:translateY(1px);box-shadow:none}button:focus-visible{outline:3px solid #8fd3b4;outline-offset:2px}
+form.advised button{background:#2e7d5b;color:#fff}form.advised button:hover{background:#246649}
+button:disabled{cursor:default;opacity:.55;box-shadow:none;transform:none}button.busy{opacity:1}
+.spin{width:1em;height:1em;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite;display:none}button.busy .spin{display:inline-block}
+@keyframes spin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion:reduce){.spin{animation-duration:2.4s}}
+.note{color:#5b6660;font-size:.9rem}.msg{background:#fdf1d6;padding:.75rem 1rem;border-radius:8px}.working{display:none;margin-top:.5rem}form.sent .working{display:block}`
+// While a choice is carried out, its button shows that it works, and no button can be pressed twice.
+const BUSY_SCRIPT = `document.querySelectorAll("form").forEach((f) => f.addEventListener("submit", (e) => {
+  if (document.body.dataset.sent) { e.preventDefault(); return }
+  document.body.dataset.sent = "1"; f.classList.add("sent")
+  document.querySelectorAll("button").forEach((b) => { b.disabled = true })
+  const b = f.querySelector("button"); b.classList.add("busy"); b.setAttribute("aria-busy", "true"); b.querySelector(".label").textContent = b.dataset.busy
+}))`
+
+export function page(item, { open = null, message = "", nonce = "" } = {}) {
+  const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${item?.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</title><style>${STYLE}</style>`
   if (!item) return `${head}<h1>Nothing waits under this link.</h1>`
   const said = message ? `<p class="msg">${esc(message)}</p>` : ""
   if (item.state !== "waiting") return `${head}<h1>This request was handled.</h1>${said}<p>${esc(item.outcome ?? item.state)}</p>`
   const d = item.drafts
   const forms = KINDS[item.kind].actions.filter((a) => !(a === "send-on" && item.sent_on)).map((a) => {
     const draft = d.texts?.[a] || (["send-on", "ticket"].includes(a) ? item.request : "")
-    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${esc(helpFor(item, a))}</div><button>${esc(LABELS[a])}</button></form>`
+    return `<form method="post" class="${a === d.advice ? "advised" : ""}"${a === open ? ' id="open"' : ""}><b>${esc(LABELS[a])}</b>${a === d.advice ? ` <span class="note">advised: ${esc(d.why)}</span>` : ""}<input type="hidden" name="do" value="${a}"><textarea name="text" required>${esc(draft)}</textarea><div class="note">${esc(helpFor(item, a))}</div><button data-busy="${esc(BUSY[a] ?? "Working…")}"><span class="spin" aria-hidden="true"></span><span class="label">${esc(LABELS[a])}</span></button><div class="note working" role="status">This can take up to half a minute. Keep this page open.</div></form>`
   }).join("")
   // A prepared change: the steps a yes carries out, exactly as they will be made.
   const change = item.change?.lines?.length ? `<p><b>The prepared change${item.change.ticket ? `, on your board as ${esc(item.change.ticket)}` : ""}:</b></p><ul>${item.change.lines.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>` : ""
-  return `${head}<h1>${item.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked${item.kind === "change" ? "" : ` ${esc(item.service)}`}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${change}${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}`
+  return `${head}<h1>${item.kind === "change" ? "A change waits for your yes" : "A request waits for you"}</h1>${said}<p class="note">Reference ${esc(item.ref)} · ${esc(when(item.at))}</p><p>${esc(item.asked_by)} asked${item.kind === "change" ? "" : ` ${esc(item.service)}`}:</p><blockquote>${esc(item.request)}</blockquote><p><b>${KINDS[item.kind].why}:</b> ${esc(item.doubt)}</p>${change}${d.held ? `<p class="note">${esc(d.held)}</p>` : ""}${forms}${nonce ? `<script nonce="${esc(nonce)}">${BUSY_SCRIPT}</script>` : ""}`
 }
 
 const DECIDED = { accept: "It can be done", questions: "More was needed, so a question went back", refused: "It was refused", people: "It went to a person", escalate: "The service cannot do this yet" }

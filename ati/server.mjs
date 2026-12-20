@@ -956,10 +956,12 @@ createServer(async (req, res) => {
     }
     if (path.startsWith("/ati/triage/")) {
       const key = path.slice("/ati/triage/".length)
-      const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(body) }
-      if (req.method === "GET") return html(triage.find(key) ? 200 : 404, triagePage(triage.find(key), { open: new URL(req.url, "http://x").searchParams.get("do") }))
+      // The page's own small script (the buttons show that they work) runs; nothing else does.
+      const nonce = randomBytes(16).toString("base64")
+      const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` }); res.end(body) }
+      if (req.method === "GET") return html(triage.find(key) ? 200 : 404, triagePage(triage.find(key), { open: new URL(req.url, "http://x").searchParams.get("do"), nonce }))
       if (req.method !== "POST") return send(405, { error: "Not allowed" })
-      if (limited(ip, "tri", 20, 10 * 60e3)) return html(429, triagePage(triage.find(key), { message: "Too many tries. Wait a few minutes." }))
+      if (limited(ip, "tri", 20, 10 * 60e3)) return html(429, triagePage(triage.find(key), { message: "Too many tries. Wait a few minutes.", nonce }))
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
@@ -967,7 +969,7 @@ createServer(async (req, res) => {
       }
       const form = new URLSearchParams(raw)
       const result = await triage.choose(key, form.get("do"), form.get("text"), TRIAGE_ACTS)
-      return html(result.status, triagePage(triage.find(key), { message: result.message }))
+      return html(result.status, triagePage(triage.find(key), { message: result.message, nonce }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
