@@ -23,9 +23,11 @@ export const MOVES = [
   { move: "collection", title: "", products: ["exact titles of products the shop sells"], does: "Makes a collection with this title and puts the named products in it. A product is in one collection at most, so it leaves the one it was in." },
   { move: "category", name: "", products: ["exact titles of products the shop sells"], does: "Makes a category customers can see and puts the named products in it. A product can be in several categories." },
   { move: "remove_category", name: "", does: "Removes a category. Only one that holds no products and has no categories under it." },
+  { move: "set_material", material: "short text, for example paper", products: ["exact titles of products the shop sells"], does: "Sets the material of the named products to this text (letters only, at most 40 characters). Nothing else about the products changes. A product that has this material already is left as it is." },
 ]
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} &',.%-]{1,47}$/u
+const MATERIAL = /^\p{L}[\p{L} ,'&-]{1,39}$/u
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`
 
 function inContract(contract, method, path) {
@@ -39,6 +41,7 @@ export function inWords(step) {
   const list = step.products?.length ? `: ${step.products.join("; ")}` : ""
   if (step.move === "collection") return `${step.exists ? `Put ${plural(step.products.length, "product")} in the collection "${step.title}", which is there already` : `Make the collection "${step.title}"${step.products.length ? ` and put ${plural(step.products.length, "product")} in it` : ", with no products in it yet"}`}${list}.${step.moves_out ? ` ${plural(step.moves_out, "product")} of these ${step.moves_out === 1 ? "leaves" : "leave"} the collection ${step.moves_out === 1 ? "it is" : "they are"} in now.` : ""}`
   if (step.move === "category") return `${step.exists ? `Put ${plural(step.products.length, "product")} in the category "${step.name}", which is there already` : `Make the category "${step.name}", for customers to see${step.products.length ? `, and put ${plural(step.products.length, "product")} in it` : ", with no products in it yet"}`}${list}.`
+  if (step.move === "set_material") return `Set the material to "${step.material}" for ${plural(step.products.length, "product")}${list}.${step.already ? ` ${step.already} of these already ${step.already === 1 ? "has" : "have"} it.` : ""}`
   return `Remove the category "${step.name}". It holds no products.`
 }
 
@@ -82,7 +85,7 @@ export function checkPlan(reply, { request, data }) {
     }
     return out
   }
-  const steps = [], seen = new Set(), placed = new Map()
+  const steps = [], seen = new Set(), placed = new Map(), materials = new Map()
   for (const s of raw.slice(0, MAX_STEPS)) {
     if (s?.move === "collection") {
       const title = named(s.title ?? s.name, "collection")
@@ -112,6 +115,14 @@ export function checkPlan(reply, { request, data }) {
       if (holds > 0) { problem(`The category "${there.name}" holds ${plural(holds, "product")}, so it cannot be removed here.`); continue }
       if (typeof under === "number" && under > 0) { problem(`The category "${there.name}" has categories under it, so it cannot be removed here.`); continue }
       steps.push({ move: "remove_category", name: there.name })
+    } else if (s?.move === "set_material") {
+      const material = clip(s.material, 60)
+      if (!MATERIAL.test(material)) { problem(`"${clip(s.material, 40)}" cannot be a material: letters only, at most 40 characters.`); continue }
+      if (!Array.isArray(s.products) || !s.products.length) { problem(`No products were named for the material "${material}".`); continue }
+      const list = sold(s.products)
+      for (const p of list) { if (materials.has(p)) problem(`"${p}" is given a material twice.`); materials.set(p, material) }
+      const already = list.filter((p) => field("products", products.get(p.toLowerCase()), "material") === material).length
+      steps.push({ move: "set_material", material, products: list, ...(already ? { already } : {}) })
     } else problem(`A step of a kind that cannot be prepared: ${clip(s?.move, 30) || "none given"}.`)
   }
   if (problems.length) return { ok: false, steps: [], lines: [], problems }
@@ -165,6 +176,16 @@ export async function carryOut(steps, { api, token, fetchFn = fetch, contract = 
         if (c.products.length || (c.category_children ?? []).length) throw new Error(`the category "${step.name}" is no longer empty, so it was left`)
         await call("DELETE", `/admin/product-categories/${c.id}`)
         done.push(`Removed the category "${step.name}".`)
+      } else if (step.move === "set_material") {
+        if (!MATERIAL.test(String(step.material ?? ""))) throw new Error("the plan held a material that is not allowed")
+        const now = new Map(((await call("GET", "/admin/products?limit=200&fields=id,title,material")).products ?? []).map((p) => [p.id, p.material]))
+        let changed = 0
+        for (const id of ids) {
+          if (now.get(id) === step.material) continue
+          await call("POST", `/admin/products/${id}`, { material: step.material })
+          changed++
+        }
+        done.push(`Set the material "${step.material}" on ${plural(changed, "product")}${ids.length - changed ? `; ${plural(ids.length - changed, "product")} had it already` : ""}.`)
       } else throw new Error("the plan held a step of a kind that cannot be carried out")
     }
     return { ok: true, done }

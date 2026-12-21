@@ -6,6 +6,9 @@
   "/admin/products": [
    "get"
   ],
+  "/admin/products/{id}": [
+   "post"
+  ],
   "/admin/collections": [
    "get",
    "post"
