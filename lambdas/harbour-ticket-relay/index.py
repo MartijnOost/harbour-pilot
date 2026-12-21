@@ -58,13 +58,13 @@ def out(code, body):
     return {"statusCode": code, "headers": {"content-type": "application/json"}, "body": json.dumps(body)}
 
 
-def bump(key, ttl):
-    """Add one to today's count and return it."""
+def bump(key, ttl, by=1):
+    """Add to today's count (one by default) and return it."""
     global _table
     if _table is None:
         _table = boto3.resource("dynamodb").Table(E["TABLE"])
     r = _table.update_item(Key={"k": key}, UpdateExpression="ADD n :o SET t=:t",
-                           ExpressionAttributeValues={":o": 1, ":t": int(time.time()) + ttl},
+                           ExpressionAttributeValues={":o": by, ":t": int(time.time()) + ttl},
                            ReturnValues="UPDATED_NEW")
     return int(r["Attributes"]["n"])
 
@@ -384,6 +384,19 @@ def offset(stamp):
     return -s if m.group(1) == "+" else s
 
 
+def keep_log(lines):
+    """The Harbour server's warnings and errors, written to this function's own log (CloudWatch), where they can be
+    read without a way into the server. At most 50 lines a call and LOG_LINES_PER_DAY (2000) a day."""
+    if not isinstance(lines, list) or not lines:
+        return out(400, {"error": "bad request"})
+    lines = [re.sub(r"[\x00-\x1f\x7f]+", " ", str(x))[:300] for x in lines[:50] if isinstance(x, str) and x.strip()]
+    if bump("log#" + time.strftime("%Y-%m-%d"), 172800, len(lines)) > int(E.get("LOG_LINES_PER_DAY", "2000")):
+        return out(429, {"error": "limit"})
+    for x in lines:
+        print("server:", x)
+    return out(200, {"kept": len(lines)})
+
+
 def github(method, path, payload=None):
     """One call to GitHub with GITHUB_TOKEN. Returns (status, json)."""
     req = urllib.request.Request("https://api.github.com" + path, method=method,
@@ -457,6 +470,8 @@ def handler(e, ctx):
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
             return move_ticket(ticket.get("key"), ticket.get("to"))
+        if isinstance(ticket, dict) and ticket.get("action") == "log":
+            return keep_log(ticket.get("lines"))
         if isinstance(ticket, dict) and ticket.get("action") == "comments":
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})

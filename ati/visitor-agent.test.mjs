@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { writeFileSync, mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { route, heuristicLint, checkFeasibility, ticketFor, turn, openTicket, addedByAgent, withoutAddresses } from "./visitor-agent.mjs"
+import { route, heuristicLint, checkFeasibility, ticketFor, turn, openTicket, addedByAgent, withoutAddresses, makeRelayLog } from "./visitor-agent.mjs"
 
 const dir = mkdtempSync(join(tmpdir(), "va-"))
 const fx = (name, value) => { const p = join(dir, name); writeFileSync(p, typeof value === "string" ? value : JSON.stringify(value)); return p }
@@ -131,4 +131,22 @@ test("a ticket's note prefers an agent, and requests on one theme are counted on
   assert.equal(t.theme, "discount-per-product")
   assert.match(t.description, /Order of preference: an agent first, a rule as data second, code last/)
   assert.match(/^[a-z0-9][a-z0-9-]{0,29}$/.test(t.theme) ? "ok" : "no", /ok/, "the form the board accepts")
+})
+
+test("the server's log lines go to the relay in batches, wait when it does not answer, and the queue has an end", async () => {
+  const before = process.env.TICKET_URL
+  process.env.TICKET_URL = "https://relay.test"
+  try {
+    const sent = []
+    let up = false
+    const log = makeRelayLog({ send: async (lines) => { if (!up) return null; sent.push(lines); return { kept: lines.length } }, every: 1e9, max: 120 })
+    for (let i = 0; i < 130; i++) log.add(`line ${i}`)
+    assert.equal(log.queued(), 120, "the oldest made room")
+    await log.flush()
+    assert.equal(log.queued(), 120, "kept while the relay does not answer")
+    up = true
+    await log.flush()
+    assert.deepEqual(sent.map((b) => b.length), [50, 50, 20])
+    assert.match(sent[0][0], /^\d\d:\d\d:\d\d line 10$/)
+  } finally { if (before === undefined) delete process.env.TICKET_URL; else process.env.TICKET_URL = before }
 })

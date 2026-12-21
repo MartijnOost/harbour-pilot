@@ -36,7 +36,14 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, readComments } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, readComments, makeRelayLog } from "./visitor-agent.mjs"
+
+// Warnings and errors also go to the relay's log in AWS, so they can be read without a way into this machine.
+const relayLog = makeRelayLog()
+for (const level of ["warn", "error"]) {
+  const original = console[level].bind(console)
+  console[level] = (...args) => { original(...args); relayLog.add(`${level}: ${args.map((a) => (a instanceof Error ? a.stack ?? a.message : typeof a === "string" ? a : (() => { try { return JSON.stringify(a) } catch { return String(a) } })())).join(" ")}`) }
+}
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
@@ -572,7 +579,7 @@ const changes = makeChangeRequests({
   review: reviewPull,
   // When the agent cannot prepare a team's part, it asks that team on the ticket and reads the answers there.
   comments: readComments,
-  log: (line) => console.log(line),
+  log: (line) => { console.log(line); relayLog.add(line) },
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.
 setTimeout(() => changes.retry().catch(() => {}), 60e3).unref()
