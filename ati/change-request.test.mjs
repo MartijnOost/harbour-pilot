@@ -890,7 +890,9 @@ test("a drafted kind of step must apply to the files as they are, change the con
   assert.equal((await draftKind({ need: "x", request: ORIGIN, model: ask([notApplying, KIND_DRAFT]) })).move, "origin_country")
   const badJson = { ...KIND_DRAFT, changes: [KIND_DRAFT.changes[0], { file: "ati/catalogue-contract.json", edits: [{ find: '"/admin/products": [', replace: '"/admin/products": [[' }] }] }
   assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([badJson]) })).why_not, /valid JSON/)
-  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, test: TEST_TEXT + "\nawait fetch('https://example.com')\n" }]) })).why_not, /no network/)
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, test: TEST_TEXT + "\nawait fetch('https://example.com')\n" }]) })).why_not, /instead of calling fetch/)
+  // A stand-in shop address, single quotes: fine.
+  assert.equal((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, test: TEST_TEXT.replace('"./catalogue-change.mjs"', "'./catalogue-change.mjs'") + "\nconst api = 'http://shop.test'\n" }]) })).move, "origin_country")
   assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, changes: [{ file: "ati/server.mjs", edits: [{ find: "a", replace: "b" }] }] }]) })).why_not, /did not apply/)
   assert.equal((await draftKind({ need: "x", request: ORIGIN, open: [{ id: "K-1A2B3C", need: "Set the origin." }], model: ask([{ same_as: "K-1A2B3C" }]) })).same_as, "K-1A2B3C")
 })
