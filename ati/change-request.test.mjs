@@ -760,3 +760,26 @@ test("both parts stuck: only the team whose part comes first is asked; the other
     assert.equal(links.length, 1)
   } finally { await shop.close() }
 })
+
+test("a ticket that is done on the board: the agent stops asking and reminding there", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = []
+    let status = "Backlog", t = new Date("2026-12-20T20:00:00Z")
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => t,
+      model: async (system) => system === LAND ? JSON.stringify({ ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: false } })
+        : JSON.stringify({ question: "Where is the data?", options: ["One", "Two"], recommended: 1, why: "z" }),
+      ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+      comments: async () => ({ comments: [], status }) })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    status = "Done"
+    t = new Date("2026-12-22T20:00:00Z")
+    const before = tickets.length
+    await changes.listen()
+    assert.equal(tickets.length, before, "no reminder on a done ticket")
+    assert.equal(changes.find(taken.ref).parts[0].question.open, false)
+    assert.equal(changes.trail(taken.ref).steps.at(-1).what, "CAT-9 is Done on the board")
+    assert.equal(await changes.listen(), 0)
+  } finally { await shop.close() }
+})

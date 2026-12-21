@@ -214,11 +214,12 @@ def fake2(req, timeout=None):
     calls.append((req.get_method(), req.full_url, None))
     if req.full_url.endswith("/myself"): return ok200(b'{"accountId": "agent"}')
     if "/comment?" in req.full_url: return ok200(json.dumps({"comments": thread}).encode())
+    if req.full_url.endswith("?fields=status"): return ok200(b'{"fields": {"status": {"name": "Backlog"}}}')
     raise AssertionError(req.full_url)
 m.urllib.request.urlopen = fake2
 cm = lambda key="CAT-6", since="2026-12-20T20:00:00Z": call({"action": "comments", "key": key, "since": since})
 r = cm()
-t("people's comments after the question, not the agent's own, in plain text, in UTC", r[0] == 200 and [c["text"] for c in r[1]["comments"]] == ["Marketing sends them. Use option 2.", "Agreed\nby Friday"] and r[1]["comments"][0] == {"at": "2026-12-20T20:30:00Z", "who": "Anna", "text": "Marketing sends them. Use option 2."})
+t("people's comments after the question, not the agent's own, in plain text, in UTC, with the ticket's status", r[0] == 200 and r[1]["status"] == "Backlog" and [c["text"] for c in r[1]["comments"]] == ["Marketing sends them. Use option 2.", "Agreed\nby Friday"] and r[1]["comments"][0] == {"at": "2026-12-20T20:30:00Z", "who": "Anna", "text": "Marketing sends them. Use option 2."})
 t("only what came after the time asked for", [c["text"] for c in cm(since="2026-12-20T20:45:00Z")[1]["comments"]] == ["Agreed\nby Friday"])
 t("a board the relay does not write to: refused", cm(key="HR-1")[0] == 400)
 t("a time that is not a time: refused", cm(since="yesterday")[0] == 400)
