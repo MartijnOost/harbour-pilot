@@ -821,3 +821,29 @@ test("the same change asked again joins the one on the boards: no second ticket 
     assert.ok(made > 0)
   } finally { await shop.close() }
 })
+
+test("a request whose tickets are all done on the boards is not joined: compared again without it", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], picks = []
+    let first = null, lands = 0
+    const done = new Set()
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      model: async (system, user) => {
+        if (system === SAME) { picks.push(user); return JSON.stringify({ same: user.includes(first) ? first : null, why: "Same." }) }
+        if (system === LAND) { lands++; return JSON.stringify(LANDED) }
+        return JSON.stringify(DRAFTED)
+      },
+      ticket: async (x) => { tickets.push(x); return { created: true, key: `${x.product === "catalogue" ? "CAT" : "SHOP"}-${tickets.length}`, linked: x.relates ?? [] } },
+      comments: async (key) => ({ comments: [], status: done.has(key) ? "Done" : "Backlog" }) })
+    const a = changes.take({ request: R1, as: AS, product: "shop" }); await a.done
+    first = a.ref
+    for (const p of changes.find(a.ref).parts) if (p.key) done.add(p.key)
+    const before = tickets.length
+    const b = changes.take({ request: "Group the products by aisle.", as: AS, product: "shop" }); await b.done
+    assert.equal(changes.trail(b.ref).joined, undefined, "not joined to a request that is done")
+    assert.equal(lands, 2, "worked out as a new request")
+    assert.ok(tickets.slice(before).every((x) => !/asked again/.test(x.description ?? "")), "no comment on done tickets")
+    assert.ok(changes.find(a.ref).parts.every((p) => !p.key || p.closed))
+  } finally { await shop.close() }
+})
