@@ -663,3 +663,30 @@ test("an answer the agent cannot read keeps the question open; by hand closes it
     assert.equal(changes.trail(taken.ref).steps.at(-1).what, "Catalogue and stock answered on CAT-9")
   } finally { await shop.close() }
 })
+
+test("an answer the model could not read is read again the next time, not skipped", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = []
+    let fail = true, reads = 0
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => new Date("2026-12-20T20:00:00Z"),
+      model: async (system) => {
+        if (system === LAND) return JSON.stringify({ ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: false } })
+        if (system === ASK) return JSON.stringify({ question: "Which?", options: ["A", "B"], recommended: 1, why: "y" })
+        reads++
+        if (fail) throw new Error("the model did not answer")
+        return JSON.stringify({ decision: "by_hand", said: "They do it by hand.", reply: "Understood." })
+      },
+      ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+      comments: async (key, since) => [{ at: "2026-12-20T20:30:00Z", who: "Bo", text: "We do it by hand." }].filter((c) => c.at > since) })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    await changes.listen()
+    assert.ok(changes.find(taken.ref).parts[0].question.open)
+    fail = false
+    await changes.listen()
+    assert.equal(reads >= 2, true)
+    assert.equal(changes.find(taken.ref).parts[0].question.open, false)
+    assert.match(tickets.at(-1).description, /^Developer agent: Understood\./)
+  } finally { await shop.close() }
+})

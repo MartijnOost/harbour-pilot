@@ -425,19 +425,31 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
   async function listen(r, p) {
     const q = p.question
     if (!comments || !q?.open) return
-    const said = await Promise.resolve(comments(p.key, q.read_to ?? q.at)).catch(() => null)
-    if (!Array.isArray(said)) return
+    // seen_to moves on only once an answer was read: a failed read is tried again with the same comments.
+    const said = await Promise.resolve(comments(p.key, q.seen_to ?? q.at)).catch(() => null)
+    if (!Array.isArray(said)) {
+      q.board_fails = (q.board_fails ?? 0) + 1; save()
+      if (q.board_fails === 3) step(r, `The comments on ${p.key} could not be read`, "The ticket board did not answer. The developer agent tries again every few minutes.")
+      return
+    }
+    q.board_fails = 0
     const fresh = said.filter((c) => typeof c?.text === "string" && c.text.trim() && typeof c.at === "string")
     if (!fresh.length) {
       if (!q.reminded && now() - Date.parse(q.at) > 86400e3) { q.reminded = at(); save(); await comment(r, p, [`Developer agent: a reminder of my question above. ${q.text}`, "Answer in a comment, in your own words."]) }
       return
     }
-    q.read_to = fresh.map((c) => c.at).sort().at(-1); save()
+    const last = fresh.map((c) => c.at).sort().at(-1)
     let d = null
     try {
       const user = ["YOUR QUESTION", q.text, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", "WHAT PEOPLE WROTE ON THE TICKET SINCE", ...fresh.map((c) => `${clip(c.who, 60) || "Someone"}: ${clip(c.text, 1500)}`)].join("\n")
       d = await readable(() => model(READ, user, { fixture: "CHANGE_READ_FIXTURE", max_tokens: 600 }))
-    } catch (error) { log(`Change request ${r.ref}: the answer on ${p.key} could not be read (${clip(error.message ?? error, 100)}).`); return }
+    } catch (error) {
+      q.read_fails = (q.read_fails ?? 0) + 1; save()
+      log(`Change request ${r.ref}: the answer on ${p.key} could not be read (${clip(error.message ?? error, 100)}).`)
+      if (q.read_fails === 3) step(r, `The answer on ${p.key} could not be read`, "The developer agent tries again every few minutes.")
+      return
+    }
+    q.seen_to = last; save()
     const decision = ["again", "by_hand", "drop", "unclear"].includes(d?.decision) ? d.decision : "unclear"
     const told = plain(d?.said, 500) || clip(fresh.map((c) => c.text).join(" "), 500)
     const reply = plain(d?.reply, 500)
