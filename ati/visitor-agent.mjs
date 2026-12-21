@@ -355,6 +355,9 @@ async function relay(body) {
 /** Moves a ticket to In Review, In Progress or Done, through the relay. Validated is a person's move. */
 export const moveTicket = (key, to) => relay({ action: "move-ticket", key, to })
 
+/** What people wrote on a ticket since a time, without the agent's own comments: [{ at, who, text }], or null. */
+export const readComments = async (key, since) => (await relay({ action: "comments", key, since }))?.comments ?? null
+
 /** Sets the check "Ticket validated" on a branch's draft in harbour-shop, and says whether it is open, merged or closed. */
 export const reviewPull = (branch, key) => relay({ action: "review", branch, key })
 
