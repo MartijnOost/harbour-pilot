@@ -126,7 +126,7 @@ test("only the team's own rights and its cut of the contract count", async () =>
 })
 
 test("the kinds of step and the contract say the same", () => {
-  assert.deepEqual(MOVES.map((m) => m.move), ["collection", "category", "remove_category"])
-  assert.deepEqual(Object.keys(CONTRACT.operations).filter((p) => CONTRACT.operations[p].some((m) => m !== "get")), ["/admin/collections", "/admin/collections/{id}/products", "/admin/product-categories", "/admin/product-categories/{id}", "/admin/product-categories/{id}/products"])
+  assert.deepEqual(MOVES.map((m) => m.move), ["collection", "category", "remove_category", "set_material"])
+  assert.deepEqual(Object.keys(CONTRACT.operations).filter((p) => CONTRACT.operations[p].some((m) => m !== "get")), ["/admin/products/{id}", "/admin/collections", "/admin/collections/{id}/products", "/admin/product-categories", "/admin/product-categories/{id}", "/admin/product-categories/{id}/products"])
   assert.equal(inWords({ move: "collection", title: "Dairy", products: ["A"], exists: true, moves_out: 1 }), 'Put 1 product in the collection "Dairy", which is there already: A. 1 product of these leaves the collection it is in now.')
 })
