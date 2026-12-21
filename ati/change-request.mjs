@@ -190,7 +190,8 @@ export async function draftKind({ need, request, open = [], model, root = new UR
     const code = changes.find((c) => c.file === KIND_FILES[0])
     if (!code) return { why_not: plain(d.why_not, 600) || "It changed nothing in catalogue-change.mjs." }
     const test = String(d.test ?? "")
-    if (test.length < 200 || test.length > 12000 || !test.includes('from "./catalogue-change.mjs"') || /\bfetch\(|https?:\/\//.test(test.replace(/fetchFn/g, ""))) return { missed: "The test must import from ./catalogue-change.mjs, use a stand-in fetchFn and reach no network." }
+    // The test runs where it can reach nothing that matters (the GitHub job); here it is only held to its form.
+    if (test.length < 200 || test.length > 12000 || !/from\s+["']\.\/catalogue-change\.mjs["']/.test(test) || !/fetchFn/.test(test) || /(^|[^.\w])fetch\s*\(/m.test(test)) return { missed: "The test must import from ./catalogue-change.mjs and give carryOut a stand-in fetchFn instead of calling fetch." }
     return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
   }
   const ask = async (text) => read(readKind(await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
