@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, ASK, READ, deployedHere } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, ASK, READ, SAME, deployedHere } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { REPO } from "./code-explorer.mjs"
@@ -781,5 +781,43 @@ test("a ticket that is done on the board: the agent stops asking and reminding t
     assert.equal(changes.find(taken.ref).parts[0].question.open, false)
     assert.equal(changes.trail(taken.ref).steps.at(-1).what, "CAT-9 is Done on the board")
     assert.equal(await changes.listen(), 0)
+  } finally { await shop.close() }
+})
+
+test("the same change asked again joins the one on the boards: no second ticket or draft, its teams hear of it there", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], sameAsks = []
+    let lands = 0, twin = null
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), open: async () => ({ mail: { sent: true } }), wait: async () => {},
+      model: async (system, user) => {
+        if (system === SAME) { sameAsks.push(user); return JSON.stringify({ same: twin, why: "Both ask for pictures on the products." }) }
+        if (system === LAND) { lands++; return JSON.stringify(LANDED) }
+        return JSON.stringify(DRAFTED)
+      },
+      ticket: async (x) => { tickets.push(x); return { created: true, key: `${x.product === "catalogue" ? "CAT" : "SHOP"}-${tickets.length}`, linked: x.relates ?? [] } } })
+    const first = changes.take({ request: R1, as: AS, product: "shop" })
+    await first.done
+    assert.equal(sameAsks.length, 0, "nothing on the boards yet: nothing to compare with")
+    const made = tickets.length
+    // Something else: compared, not the same, so worked out as usual.
+    twin = null
+    const other = changes.take({ request: "Please show the opening hours in the footer.", as: AS, product: "shop" })
+    await other.done
+    assert.equal(lands, 2)
+    // The same change in other words: it joins the first.
+    twin = first.ref.toLowerCase()
+    const before = tickets.length
+    const again = changes.take({ request: "Group the products in the shop by aisle please.", as: "Purchasing team", product: "shop" })
+    await again.done
+    assert.equal(lands, 2, "not worked out again")
+    const added = tickets.slice(before)
+    assert.ok(added.length >= 1 && added.every((x) => /^Developer agent: The same change was asked again, by Purchasing team \(reference H-/.test(x.description)), "only comments on the first request's tickets")
+    const trail = changes.trail(again.ref)
+    assert.equal(trail.joined, first.ref)
+    assert.equal(trail.state, "joined")
+    assert.deepEqual(trail.parts.map((p) => p.ticket), changes.trail(first.ref).parts.map((p) => p.ticket))
+    assert.equal(changes.trail(first.ref).steps.at(-1).what.startsWith(`Asked again as ${again.ref}`) || changes.trail(first.ref).steps.some((s) => s.what === `Asked again as ${again.ref}, by Purchasing team`), true)
+    assert.ok(made > 0)
   } finally { await shop.close() }
 })
