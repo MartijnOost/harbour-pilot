@@ -3,8 +3,8 @@ import assert from "node:assert/strict"
 import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, titleOf, LAND, DRAFT, VERIFY, ASK, READ, SAME, deployedHere } from "./change-request.mjs"
-import { carryOut } from "./catalogue-change.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, draftKind, kindBranch, titleOf, LAND, DRAFT, VERIFY, ASK, READ, SAME, KIND, deployedHere } from "./change-request.mjs"
+import { carryOut, MOVES } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { REPO } from "./code-explorer.mjs"
 import { standInShop } from "./standin-shop.mjs"
@@ -36,7 +36,7 @@ const LANDED = {
 const DRAFTED = { changes: [{ file: "lib/data/collections.ts", edits: [{ find: FIND, replace: `// Asked again after a minute.\n${FIND}` }] }], explanation: "The list of collections is asked for again after a minute.", also_affects: "The footer shows new collections within a minute too.", still_needed: "" }
 
 /** A stand-in for everything around the change requests: the shop, the board, the mail, and the model's answers. */
-async function world({ land = LANDED, drafted = DRAFTED, board = "up" } = {}) {
+async function world({ land = LANDED, drafted = DRAFTED, kind = null, board = "up" } = {}) {
   const shop = await standInShop()
   const w = { shop, tickets: [], mails: [], asked: [], board, n: { CAT: 0, SHOP: 0 }, at: new Date("2026-12-19T20:40:00Z") }
   const triage = makeTriage({ base: "https://ati.example", mail: async (m) => { w.mails.push(m); return { sent: true } } })
@@ -46,7 +46,7 @@ async function world({ land = LANDED, drafted = DRAFTED, board = "up" } = {}) {
     base: "https://ati.example", now: () => w.at,
     look: () => look({ api: shop.url, key: "pk_test" }),
     // A list of answers is given in turn; the last one is repeated.
-    model: async (system, user) => { w.asked.push({ system, user }); const given = system === LAND ? land : drafted; const n = w.asked.filter((a) => a.system === system).length; const reply = Array.isArray(given) ? given[Math.min(n, given.length) - 1] : given; if (reply instanceof Error) throw reply; return JSON.stringify(reply) },
+    model: async (system, user) => { w.asked.push({ system, user }); const given = system === LAND ? land : system === KIND ? kind : drafted; const n = w.asked.filter((a) => a.system === system).length; const reply = Array.isArray(given) ? given[Math.min(n, given.length) - 1] : given; if (reply instanceof Error) throw reply; return JSON.stringify(reply) },
     ticket: async (t) => {
       if (w.board !== "up") return { created: false, why: "The ticket board did not answer." }
       w.tickets.push(t)
@@ -58,6 +58,7 @@ async function world({ land = LANDED, drafted = DRAFTED, board = "up" } = {}) {
     },
     open: (prepared) => triage.openPrepared(prepared),
     carry: (steps) => carryOut(steps, { api: shop.url, token: "catalogue@harbour.test" }),
+    liveMoves: () => w.live ?? MOVES,
   })
   w.close = () => shop.close()
   return w
@@ -846,4 +847,87 @@ test("a request whose tickets are all done on the boards is not joined: compared
     assert.ok(tickets.slice(before).every((x) => !/asked again/.test(x.description ?? "")), "no comment on done tickets")
     assert.ok(changes.find(a.ref).parts.every((p) => !p.key || p.closed))
   } finally { await shop.close() }
+})
+
+// ---- A missing kind of step ------------------------------------------------------------------------
+
+const ORIGIN = "Show on every product page which country the product comes from. All of them come from the Netherlands."
+const MOVES_END = (() => { const t = readFileSync(new URL("./catalogue-change.mjs", import.meta.url), "utf8"); const at = t.indexOf('  { move: "remove_category"'); return t.slice(at, t.indexOf("\n", at)) })()
+const NEEDS_ORIGIN = {
+  understood: "Show the country of origin on every product page.",
+  today: "The product page shows a product's country of origin when it is set. No product has one.",
+  data: { needed: true, why: "No product has a country of origin.", steps: [], missing: "Set the country of origin of named products." },
+  code: { needed: false }, first: "data",
+}
+const TEST_TEXT = `import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { checkPlan, carryOut } from "./catalogue-change.mjs"\n\ntest("a country of origin is set", async () => {\n  const calls = []\n  const fetchFn = async (url, init) => { calls.push([init.method, url]); return { ok: true, json: async () => ({ products: [] }) } }\n  assert.ok(Array.isArray(calls))\n})\n`
+const KIND_DRAFT = {
+  same_as: "", move: "origin_country",
+  changes: [
+    { file: "ati/catalogue-change.mjs", edits: [{ find: MOVES_END, replace: `${MOVES_END}\n  { move: "origin_country", country: "", products: [], does: "Sets the country of origin of the named products." },` }] },
+    { file: "ati/catalogue-contract.json", edits: [{ find: '"/admin/products": [', replace: '"/admin/products/{id}": [\n   "post"\n  ],\n  "/admin/products": [' }] },
+  ],
+  test: TEST_TEXT, explanation: "A step that sets the country of origin of named products.", widens: "The agent can prepare a change to a product's country of origin.",
+}
+
+test("the agent names a missing kind of step instead of bending one it has", () => {
+  const seen = { data: { products: { readable: true, count: 1, items: [{ name: "Sourdough loaf" }] } } }
+  const landed = checkLanding(NEEDS_ORIGIN, { request: ORIGIN, seen })
+  assert.equal(landed.parts[0].missing, "Set the country of origin of named products.")
+  assert.equal(landed.parts[0].steps, undefined)
+  assert.match(LAND, /"missing"/)
+})
+
+test("a drafted kind of step must apply to the files as they are, change the contract only as valid JSON, and come with a test that reaches no network", async () => {
+  const ask = (answers) => { let n = 0; return async () => JSON.stringify(answers[Math.min(n++, answers.length - 1)]) }
+  const good = await draftKind({ need: "Set the country of origin.", request: ORIGIN, model: ask([KIND_DRAFT]) })
+  assert.equal(good.move, "origin_country"); assert.equal(good.test_file, "ati/kind-origin-country.test.mjs"); assert.equal(good.changes.length, 2)
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, move: "collection" }]) })).why_not, /no new kind/)
+  const notApplying = { ...KIND_DRAFT, changes: [{ file: "ati/catalogue-change.mjs", edits: [{ find: "text that is not there", replace: "y" }] }] }
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([notApplying]) })).why_not, /did not apply/)
+  // The second try is told why, and may succeed.
+  assert.equal((await draftKind({ need: "x", request: ORIGIN, model: ask([notApplying, KIND_DRAFT]) })).move, "origin_country")
+  const badJson = { ...KIND_DRAFT, changes: [KIND_DRAFT.changes[0], { file: "ati/catalogue-contract.json", edits: [{ find: '"/admin/products": [', replace: '"/admin/products": [[' }] }] }
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([badJson]) })).why_not, /valid JSON/)
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, test: TEST_TEXT + "\nawait fetch('https://example.com')\n" }]) })).why_not, /no network/)
+  assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, changes: [{ file: "ati/server.mjs", edits: [{ find: "a", replace: "b" }] }] }]) })).why_not, /did not apply/)
+  assert.equal((await draftKind({ need: "x", request: ORIGIN, open: [{ id: "K-1A2B3C", need: "Set the origin." }], model: ask([{ same_as: "K-1A2B3C" }]) })).same_as, "K-1A2B3C")
+})
+
+test("a missing kind of step: drafted once for the platform, said on the ticket with a real link, joined by the same need, and the part is worked out again once it is live", async () => {
+  const lands = [NEEDS_ORIGIN, NEEDS_ORIGIN], kinds = [KIND_DRAFT]
+  const w = await world({ land: lands, kind: kinds, drafted: { same: false, why: "Another change." } })
+  try {
+    const first = w.changes.take({ request: ORIGIN, as: AS }); await first.done
+    const r = w.changes.find(first.ref)
+    const part = r.parts.find((p) => p.way === "data")
+    assert.equal(part.key, "CAT-1"); assert.match(part.kind, /^K-[0-9A-F]{6}$/)
+    const drafted = w.changes.forKinds()
+    assert.equal(drafted.length, 1); assert.equal(drafted[0].branch, kindBranch(part.kind)); assert.deepEqual(drafted[0].tickets, ["CAT-1"])
+    assert.equal(drafted[0].test_file, "ati/kind-origin-country.test.mjs"); assert.equal(drafted[0].move, "origin_country")
+    const said = w.tickets.filter((t) => t.count === false).map((t) => t.description).join("\n")
+    assert.match(said, /I have no step to set the country of origin of named products\./)
+    assert.ok(said.includes(`https://github.com/MartijnOost/harbour-pilot/pulls?q=${encodeURIComponent(`is:pr head:${drafted[0].branch}`)}`))
+    assert.ok(!w.asked.some((a) => a.system === ASK), "the team is not asked for what code lacks")
+    assert.ok(r.steps.some((s) => /missing kind of step/.test(s.what)))
+
+    // The same need from another request joins the open proposal: no second draft.
+    kinds.push({ same_as: part.kind })
+    w.at = new Date(w.at.getTime() + 20 * 60e3)
+    const other = w.changes.take({ request: "Please put the country of origin on the product pages: the Netherlands for all.", as: "Purchasing" }); await other.done
+    assert.equal(w.changes.kinds().length, 1, "joined, not drafted again")
+    assert.deepEqual(w.changes.kinds()[0].asked_by, [first.ref, other.ref])
+    assert.equal(w.changes.find(other.ref).parts.find((p) => p.way === "data").kind, part.kind)
+
+    // Not live yet: nothing is worked out again.
+    assert.equal(await w.changes.revisit(), 0)
+    // Live: each waiting request is worked out again, once, and now prepares steps.
+    lands.push({ ...NEEDS_ORIGIN, data: { needed: true, why: "x", steps: [{ move: "collection", title: "Dairy", products: AISLES.Dairy }] } })
+    w.live = [...MOVES, { move: "origin_country" }]
+    assert.equal(await w.changes.revisit(), 2)
+    const again = w.changes.find(first.ref).parts.find((p) => p.way === "data")
+    assert.equal(again.key, "CAT-1", "the same ticket"); assert.equal(again.steps.length, 1)
+    assert.equal(w.changes.kinds()[0].state, "live")
+    assert.equal(await w.changes.revisit(), 0, "once")
+    assert.match(w.tickets.filter((t) => t.count === false).at(-1).description, /missing kind of step is live/)
+  } finally { await w.close() }
 })
