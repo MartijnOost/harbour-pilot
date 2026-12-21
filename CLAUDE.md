@@ -18,7 +18,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Every ticket and every comment counts against the ticket relay's daily limit (`PER_DAY`). Retries and comments add up; size the limit for real use and keep comments to what a team needs.
 
 ## Files and uploads
-- Binary files (pictures, icons, zips) never go through the AWS connector of a Claude session: it passes text only and garbles every other byte. The site is published by its own GitHub job; the relay's code is uploaded as a plain-text zip (see `lambdas/README.md`).
+- Binary files (pictures, icons, zips) never go through the AWS connector of a Claude session: it passes text only and garbles every other byte. The site is published by its own GitHub job; the relay's code is put on its function by the GitHub job `Update the ticket relay` (see `lambdas/README.md`).
 - After any upload, read the result back and compare it with what was sent.
 
 ## After a merge
