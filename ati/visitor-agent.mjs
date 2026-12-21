@@ -374,8 +374,8 @@ export const blockTicket = (blocker, blocked) => relay({ action: "block", blocke
 /** Moves a ticket to In Review, In Progress or Done, through the relay. Validated is a person's move. */
 export const moveTicket = (key, to) => relay({ action: "move-ticket", key, to })
 
-/** What people wrote on a ticket since a time, without the agent's own comments: [{ at, who, text }], or null. */
-export const readComments = async (key, since) => (await relay({ action: "comments", key, since }))?.comments ?? null
+/** What people wrote on a ticket since a time, without the agent's own comments, and the ticket's status: { comments: [{ at, who, text }], status }, or null. */
+export const readComments = async (key, since) => { const r = await relay({ action: "comments", key, since }); return Array.isArray(r?.comments) ? { comments: r.comments, status: r.status ?? null } : null }
 
 /** Sets the check "Ticket validated" on a branch's draft in harbour-shop, and says whether it is open, merged or closed. */
 export const reviewPull = (branch, key) => relay({ action: "review", branch, key })

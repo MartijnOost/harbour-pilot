@@ -372,7 +372,12 @@ def read_comments(key, since):
         if text:
             stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(when(c)))
             said.append({"at": stamp, "who": str((c.get("author") or {}).get("displayName") or "")[:60], "text": text})
-    return out(200, {"comments": said[-10:]})
+    # The ticket's status too: the agent stops asking on a ticket that is done.
+    try:
+        status = status_of(key)
+    except Exception:
+        status = None
+    return out(200, {"comments": said[-10:], "status": status})
 
 
 def offset(stamp):
@@ -558,4 +563,4 @@ def handler(e, ctx):
 
 # This last line only pads the file. The function is uploaded as plain text, and a zip file
 # survives that only when its length and checksum happen to be plain characters too.
-# upload: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaar
+# upload: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxaad

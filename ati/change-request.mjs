@@ -302,7 +302,8 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   move    moves a ticket to In Review, In Progress or Done: { moved }
  *   review  sets the check "Ticket validated" on a branch's pull request, and says whether it is open, merged or closed
  *   deployed says whether a merged commit is in the shop as it runs now
- *   comments reads what people wrote on a ticket since a time: [{ at, who, text }], never the agent's own comments
+ *   comments reads what people wrote on a ticket since a time, and its status: { comments: [{ at, who, text }], status },
+ *            never the agent's own comments (a bare list is read as the comments, with no status)
  *   link    marks on the boards that one ticket blocks another: link(blocker, blocked)
  *   wait    waits a number of milliseconds (tests do not wait)
  */
@@ -460,13 +461,21 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     const q = p.question
     if (!comments || !q?.open) return
     // seen_to moves on only once an answer was read: a failed read is tried again with the same comments.
-    const said = await Promise.resolve(comments(p.key, q.seen_to ?? q.at)).catch(() => null)
+    const got = await Promise.resolve(comments(p.key, q.seen_to ?? q.at)).catch(() => null)
+    const said = Array.isArray(got) ? got : got?.comments
     if (!Array.isArray(said)) {
       q.board_fails = (q.board_fails ?? 0) + 1; save()
       if (q.board_fails === 3) step(r, `The comments on ${p.key} could not be read`, "The ticket board did not answer. The developer agent tries again every few minutes.")
       return
     }
     q.board_fails = 0
+    // Done on the board: the team closed it. The agent stops asking and reminding there.
+    if (typeof got?.status === "string" && /^(done|closed|resolved)$/i.test(got.status.trim())) {
+      q.open = false; q.answered = { at: at(), decision: "closed", said: `The ticket is ${got.status} on the board.` }; save()
+      step(r, `${p.key} is ${got.status} on the board`, "The developer agent stops asking there.")
+      log(`Change request ${r.ref}: ${p.key} is ${got.status}; question closed`)
+      return
+    }
     const fresh = said.filter((c) => typeof c?.text === "string" && c.text.trim() && typeof c.at === "string")
     if (!fresh.length) {
       if (!q.reminded && now() - Date.parse(q.at) > 86400e3) { q.reminded = at(); save(); await comment(r, p, [`Developer agent: a reminder of my question above. ${q.text}`, "Answer in a comment, in your own words."]) }
