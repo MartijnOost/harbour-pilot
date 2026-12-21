@@ -124,17 +124,37 @@ You also write a new test file for the kind. It uses node:test and node:assert/s
 
 When one of the open proposals already adds this kind, do not draft it again: name it in "same_as".
 
-Reply with only strict JSON (double quotes, no comments, no markdown):
-{
- "same_as": "the id of an open proposal that adds this kind already, or empty",
- "move": "the name of the new kind, lower case letters and underscores",
- "changes": [{"file": "ati/catalogue-change.mjs, ati/catalogue-contract.json or ati/catalogue-change.test.mjs", "edits": [{"find": "text that occurs exactly once in that file, copied exactly, including spaces and line breaks", "replace": "what to put in its place"}]}],
- "test": "the whole text of the new test file",
- "explanation": "for the platform's people, in plain language: what the new kind does and why it was needed, at most 3 sentences",
- "widens": "what the agent can change in the shop with this that it could not before, in one or two plain sentences",
- "why_not": "only when you draft nothing: why"
+Code does not travel well inside JSON, so the reply has two parts. First a JSON object on its own, in strict JSON:
+{"same_as": "the id of an open proposal that adds this kind already, or empty", "move": "the name of the new kind, lower case letters and underscores", "explanation": "for the platform's people, in plain language: what the new kind does and why it was needed, at most 3 sentences", "widens": "what the agent can change in the shop with this that it could not before, in one or two plain sentences", "why_not": "only when you draft nothing: why"}
+Then, unless you draft nothing, each edit as a block, and the new test file as one block, with the marker lines exactly as here, each on a line of its own:
+===FIND ati/catalogue-change.mjs===
+text that occurs exactly once in that file, copied exactly, including spaces and line breaks
+===REPLACE===
+what to put in its place
+===END===
+===TEST===
+the whole text of the new test file
+===END===
+The file after FIND is ati/catalogue-change.mjs, ati/catalogue-contract.json or ati/catalogue-change.test.mjs. At most 6 edits per file.`
+
+/**
+ * The answer for a kind of step: a JSON object, then the edits and the test as blocks between marker lines.
+ * Returns the same shape the JSON answers of the other prompts have.
+ */
+export function readKind(text) {
+  text = String(text ?? "").replace(/\r\n/g, "\n")
+  const at = text.search(/^===(FIND |TEST===)/m)
+  let head = {}
+  try { head = parse(at < 0 ? text : text.slice(0, at)) } catch { head = {} }
+  const changes = []
+  for (const m of text.matchAll(/^===FIND (\S+)===\n([\s\S]*?)\n===REPLACE===\n([\s\S]*?)\n?===END===$/gm)) {
+    let c = changes.find((x) => x.file === m[1])
+    if (!c) changes.push(c = { file: m[1], edits: [] })
+    c.edits.push({ find: m[2], replace: m[3] })
+  }
+  const test = (text.match(/^===TEST===\n([\s\S]*?)\n?===END===$/m) ?? [])[1] ?? ""
+  return { ...head, changes, test }
 }
-At most 6 edits per file.`
 
 /** Where a kind of step lives, and the files a draft of one may touch. */
 export const KIND_FILES = ["ati/catalogue-change.mjs", "ati/catalogue-contract.json", "ati/catalogue-change.test.mjs"]
@@ -173,11 +193,11 @@ export async function draftKind({ need, request, open = [], model, root = new UR
     if (test.length < 200 || test.length > 12000 || !test.includes('from "./catalogue-change.mjs"') || /\bfetch\(|https?:\/\//.test(test.replace(/fetchFn/g, ""))) return { missed: "The test must import from ./catalogue-change.mjs, use a stand-in fetchFn and reach no network." }
     return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
   }
-  const ask = async (text) => read(await readable(() => model(KIND, text.slice(0, USER_CHARS + 6000), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
+  const ask = async (text) => read(readKind(await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
   const first = await ask(user)
   if (!first.missed) return first
   const again = await ask(`YOUR EARLIER DRAFT DID NOT HOLD. ${first.missed} Every "find" must occur exactly once in its file, copied exactly. Draft it again, in full.\n\n${user}`)
-  return again.missed ? { why_not: again.missed } : again
+  return again.missed ? { why_not: again.missed, missed_twice: true } : again
 }
 
 // ---- What the agent is given ---------------------------------------------------------------------
@@ -706,7 +726,14 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     if (p.kind) return
     const open = kinds.filter((k) => !live().has(k.move) && k.state !== "none")
     let k = null
-    const d = await draftKind({ need: p.missing, request: r.request, open, model, root: pilotRoot }).catch((error) => ({ why_not: `It could not draft it just now (${clip(error.message ?? error, 100)}).` }))
+    const d = await draftKind({ need: p.missing, request: r.request, open, model, root: pilotRoot }).catch((error) => ({ why_not: `It could not draft it just now (${clip(error.message ?? error, 100)}).`, transient: true }))
+    // A model that did not answer, or an answer that did not hold, is tried again later: three times in all.
+    if ((d.transient || d.missed_twice) && (p.kind_tries = (p.kind_tries ?? 0) + 1) < 3) {
+      save()
+      step(r, "It could not draft the missing kind of step yet; it tries again", d.why_not)
+      log(`Change request ${r.ref}: drafting the kind of step failed (try ${p.kind_tries}): ${clip(d.why_not, 140)}`)
+      return
+    }
     if (d.same_as) k = kinds.find((x) => x.id === d.same_as)
     if (k) { k.asked_by = [...new Set([...(k.asked_by ?? []), r.ref])]; k.tickets = [...new Set([...(k.tickets ?? []), p.key])] }
     else {
@@ -849,8 +876,13 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
         if (busy.has(r.ref)) continue
         if (r.state === "reading" && now() - Date.parse(r.at) > 5 * 60e3 && (r.attempts ?? 0) < 2) { n++; await once(r.ref, () => work(r).then(() => put(r))).catch(() => {}) }
         else if (r.state === "landed") { n++; await once(r.ref, () => put(r)).catch(() => {}) }
-        // A draft whose pull request was not seen yet (a restart came between): look for it again.
-        else { const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr); if (code && !following.has(r.ref)) follow(r, code).catch(() => {}) }
+        else {
+          // A draft that failed for a passing reason before failures were tried again (21 Dec) gets its try.
+          for (const p of r.parts) { const k = p.kind && kinds.find((x) => x.id === p.kind); if (k?.state === "none" && /^It could not draft it just now/.test(k.why_not ?? "")) { delete p.kind; kinds = kinds.filter((x) => x !== k); save() } }
+          if (r.parts.some((p) => p.way === "data" && p.key && p.missing && !p.steps && !p.kind)) { n++; await once(r.ref, async () => { for (const p of r.parts) if (p.way === "data" && p.key && p.missing && !p.steps && !p.kind) await proposeKind(r, p) }).catch(() => {}) }
+          // A draft whose pull request was not seen yet (a restart came between): look for it again.
+          else { const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr); if (code && !following.has(r.ref)) follow(r, code).catch(() => {}) }
+        }
       }
       return n
     },

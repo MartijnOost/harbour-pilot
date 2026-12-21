@@ -46,7 +46,7 @@ async function world({ land = LANDED, drafted = DRAFTED, kind = null, board = "u
     base: "https://ati.example", now: () => w.at,
     look: () => look({ api: shop.url, key: "pk_test" }),
     // A list of answers is given in turn; the last one is repeated.
-    model: async (system, user) => { w.asked.push({ system, user }); const given = system === LAND ? land : system === KIND ? kind : drafted; const n = w.asked.filter((a) => a.system === system).length; const reply = Array.isArray(given) ? given[Math.min(n, given.length) - 1] : given; if (reply instanceof Error) throw reply; return JSON.stringify(reply) },
+    model: async (system, user) => { w.asked.push({ system, user }); const given = system === LAND ? land : system === KIND ? kind : drafted; const n = w.asked.filter((a) => a.system === system).length; const reply = Array.isArray(given) ? given[Math.min(n, given.length) - 1] : given; if (reply instanceof Error) throw reply; return system === KIND ? kindText(reply) : JSON.stringify(reply) },
     ticket: async (t) => {
       if (w.board !== "up") return { created: false, why: "The ticket board did not answer." }
       w.tickets.push(t)
@@ -860,6 +860,8 @@ const NEEDS_ORIGIN = {
   code: { needed: false }, first: "data",
 }
 const TEST_TEXT = `import { test } from "node:test"\nimport assert from "node:assert/strict"\nimport { checkPlan, carryOut } from "./catalogue-change.mjs"\n\ntest("a country of origin is set", async () => {\n  const calls = []\n  const fetchFn = async (url, init) => { calls.push([init.method, url]); return { ok: true, json: async () => ({ products: [] }) } }\n  assert.ok(Array.isArray(calls))\n})\n`
+/** An answer for a kind of step as the model writes it: a JSON head, then the edits and the test between marker lines. */
+const kindText = ({ changes = [], test = "", ...head }) => [JSON.stringify(head), ...changes.flatMap((c) => c.edits.flatMap((e) => [`===FIND ${c.file}===`, e.find, "===REPLACE===", e.replace, "===END==="])), ...(test ? ["===TEST===", test, "===END==="] : [])].join("\n")
 const KIND_DRAFT = {
   same_as: "", move: "origin_country",
   changes: [
@@ -878,7 +880,7 @@ test("the agent names a missing kind of step instead of bending one it has", () 
 })
 
 test("a drafted kind of step must apply to the files as they are, change the contract only as valid JSON, and come with a test that reaches no network", async () => {
-  const ask = (answers) => { let n = 0; return async () => JSON.stringify(answers[Math.min(n++, answers.length - 1)]) }
+  const ask = (answers) => { let n = 0; return async () => kindText(answers[Math.min(n++, answers.length - 1)]) }
   const good = await draftKind({ need: "Set the country of origin.", request: ORIGIN, model: ask([KIND_DRAFT]) })
   assert.equal(good.move, "origin_country"); assert.equal(good.test_file, "ati/kind-origin-country.test.mjs"); assert.equal(good.changes.length, 2)
   assert.match((await draftKind({ need: "x", request: ORIGIN, model: ask([{ ...KIND_DRAFT, move: "collection" }]) })).why_not, /no new kind/)
@@ -929,5 +931,20 @@ test("a missing kind of step: drafted once for the platform, said on the ticket 
     assert.equal(w.changes.kinds()[0].state, "live")
     assert.equal(await w.changes.revisit(), 0, "once")
     assert.match(w.tickets.filter((t) => t.count === false).at(-1).description, /missing kind of step is live/)
+  } finally { await w.close() }
+})
+
+test("a draft of a kind of step that failed for a passing reason is tried again later, and the ticket hears of it only once there is something to say", async () => {
+  const kinds = [new Error("the model did not answer"), KIND_DRAFT]
+  const w = await world({ land: NEEDS_ORIGIN, kind: kinds, drafted: { same: false } })
+  try {
+    const first = w.changes.take({ request: ORIGIN, as: AS }); await first.done
+    const part = w.changes.find(first.ref).parts.find((p) => p.way === "data")
+    assert.equal(part.kind, undefined); assert.equal(part.kind_tries, 1)
+    assert.ok(!w.tickets.some((t) => t.count === false && /Developer agent/.test(t.description)), "nothing said on the ticket yet")
+    w.at = new Date(w.at.getTime() + 10 * 60e3)
+    await w.changes.retry()
+    assert.match(part.kind, /^K-/)
+    assert.equal(w.changes.forKinds().length, 1)
   } finally { await w.close() }
 })
