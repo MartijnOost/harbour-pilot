@@ -100,8 +100,9 @@ sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > 
 systemctl enable caddy >/dev/null && systemctl restart caddy
 
 cat > /etc/cron.d/harbour <<CRON
-# New commits on main are deployed within five minutes.
-*/5 * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
+# New commits on main are picked up within a minute. A change to the AI layer alone is live right after;
+# a change that rebuilds the shop takes a few minutes more.
+* * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
 CRON
 
 # A new server is already empty: the first deploy must not start it again from nothing.

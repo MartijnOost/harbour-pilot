@@ -3,7 +3,7 @@
 Harbour is the shop, its backend and the wrap, on one server. These scripts set up such a server from nothing.
 
 - `bootstrap.sh` runs once on an empty Ubuntu server and installs everything. Keys and passwords are made on the server and stay there.
-- `update.sh` deploys what is on `main`. A timer on the server runs it every five minutes.
+- `update.sh` deploys what is on `main`. A timer on the server looks every minute; a change to the AI layer alone restarts only that layer, anything else runs the whole deploy.
 - `names.sh` says which Harbour a server is. Both scripts read it.
 
 ## The first Harbour
@@ -41,7 +41,7 @@ The guest copy made on 17 December 2026 is `guest.harbour.transformaitive.nl`, o
 
 ## Starting a guest copy again from nothing
 
-Change the line in `guest-reset.txt` and merge. Within five minutes every guest copy empties its shop, seeds it as on the first day and sets aside what the wrap wrote: its log, what waits for a person and its findings. Those files stay on the copy's own server for 90 days, under `/var/lib/harbour/kept`, because what a guest tried may become a test case. Nothing reads them from there yet. It also takes the newest code. This takes a few minutes, and the status page shows it.
+Change the line in `guest-reset.txt` and merge. Within a few minutes every guest copy empties its shop, seeds it as on the first day and sets aside what the wrap wrote: its log, what waits for a person and its findings. Those files stay on the copy's own server for 90 days, under `/var/lib/harbour/kept`, because what a guest tried may become a test case. Nothing reads them from there yet. It also takes the newest code. This takes a few minutes, and the status page shows it.
 
 The first Harbour never does this.
 
