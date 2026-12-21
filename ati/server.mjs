@@ -36,7 +36,7 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, readComments, makeRelayLog } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
 
 // Warnings and errors also go to the relay's log in AWS, so they can be read without a way into this machine.
 const relayLog = makeRelayLog()
@@ -579,6 +579,8 @@ const changes = makeChangeRequests({
   review: reviewPull,
   // When the agent cannot prepare a team's part, it asks that team on the ticket and reads the answers there.
   comments: readComments,
+  // When two parts are stuck, the second waits for the first, and the boards show it as blocked.
+  link: blockTicket,
   log: (line) => { console.log(line); relayLog.add(line) },
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.

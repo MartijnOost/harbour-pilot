@@ -368,6 +368,9 @@ export function makeRelayLog({ send = (lines) => relay({ action: "log", lines })
   return { add, flush, queued: () => queue.length }
 }
 
+/** Marks on the boards that one ticket blocks another, through the relay. */
+export const blockTicket = (blocker, blocked) => relay({ action: "block", blocker, blocked })
+
 /** Moves a ticket to In Review, In Progress or Done, through the relay. Validated is a person's move. */
 export const moveTicket = (key, to) => relay({ action: "move-ticket", key, to })
 

@@ -232,4 +232,12 @@ t("no lines: bad request", call({"action": "log", "lines": []})[0] == 400 and ca
 m.E["LOG_LINES_PER_DAY"] = "3"
 with contextlib.redirect_stdout(_io.StringIO()):
     t("over the day's lines: refused", call({"action": "log", "lines": ["a", "b"]}) == (429, {"error": "limit"}))
+# One ticket blocks another.
+def fake3(req, timeout=None):
+    calls.append((req.get_method(), req.full_url, json.loads(req.data.decode()) if req.data else None))
+    r = Reply(b"{}"); r.status = 201; return r
+m.urllib.request.urlopen = fake3
+r = call({"action": "block", "blocker": "CAT-8", "blocked": "SHOP-12"})
+t("CAT-8 blocks SHOP-12", r == (200, {"linked": True}) and calls[-1][1].endswith("/rest/api/3/issueLink") and calls[-1][2] == {"type": {"name": "Blocks"}, "outwardIssue": {"key": "CAT-8"}, "inwardIssue": {"key": "SHOP-12"}})
+t("a ticket cannot block itself, nor one on a board the relay does not write to", call({"action": "block", "blocker": "CAT-8", "blocked": "CAT-8"})[0] == 400 and call({"action": "block", "blocker": "HR-1", "blocked": "SHOP-12"})[0] == 400)
 print(sum(ok), "of", len(ok))

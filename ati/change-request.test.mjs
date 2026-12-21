@@ -722,3 +722,41 @@ test("worked out again and still stuck: a second question, never a second questi
     assert.equal(await changes.listen(), 0, "no third question")
   } finally { await shop.close() }
 })
+
+test("both parts stuck: only the team whose part comes first is asked; the other waits, is linked as blocked, and is asked once the first is clear", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = [], links = []
+    let answers = [], t = new Date("2026-12-20T20:00:00Z"), lands = 0
+    const BOTH = { ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: true, why: "y", what: "Show allergens.", files: ["lib/data/collections.ts"] }, first: "data" }
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => t,
+      model: async (system, user) => {
+        if (system === LAND) { lands++; return JSON.stringify(BOTH) }
+        if (system === ASK) return JSON.stringify({ question: /THE TEAM: Catalogue/.test(user) ? "Where is the data?" : "How should the page show it?", options: ["One", "Two"], recommended: 1, why: "z" })
+        if (system === READ) return JSON.stringify({ decision: "by_hand", said: "They enter it by hand." })
+        return JSON.stringify({ changes: [], explanation: "", why_not: "There is no data to show yet." })
+      },
+      ticket: async (x) => { tickets.push(x); return { created: true, key: x.product === "catalogue" ? "CAT-9" : "SHOP-9", linked: [] } },
+      comments: async (key, since) => answers.filter((c) => c.key === key && c.at > since),
+      link: async (blocker, blocked) => { links.push(`${blocker} blocks ${blocked}`); return { linked: true } } })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    const r = changes.find(taken.ref)
+    const cat = r.parts.find((p) => p.way === "data"), shopPart = r.parts.find((p) => p.way === "code")
+    assert.ok(cat.question?.open, "the first team is asked")
+    assert.equal(shopPart.question, undefined, "the second team is not asked yet")
+    assert.deepEqual(links, ["CAT-9 blocks SHOP-9"])
+    assert.ok(tickets.some((x) => x.product !== "catalogue" && /^Developer agent: This part waits for the answer on CAT-9/.test(x.description ?? "")))
+    // Looking again does not say it twice.
+    await changes.listen()
+    assert.equal(tickets.filter((x) => /This part waits for the answer/.test(x.description ?? "")).length, 1)
+    // The first team decides: by hand. Now the second team is asked, once.
+    answers = [{ key: "CAT-9", at: "2026-12-20T20:30:00Z", who: "Bo", text: "We enter it by hand." }]
+    t = new Date("2026-12-20T20:35:00Z")
+    await changes.listen()
+    assert.equal(cat.question.open, false)
+    assert.ok(shopPart.question?.open, "the second team's turn")
+    assert.equal(tickets.filter((x) => /How should the page show it\?/.test(x.description ?? "")).length, 1)
+    assert.equal(links.length, 1)
+  } finally { await shop.close() }
+})
