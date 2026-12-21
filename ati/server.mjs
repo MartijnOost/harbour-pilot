@@ -580,6 +580,7 @@ setInterval(() => changes.retry().catch(() => {}), 10 * 60e3).unref()
 // The drafts that are open: their check, their merge, and the check of the shop after the deploy.
 setTimeout(() => changes.watch().catch(() => {}), 2 * 60e3).unref()
 setInterval(() => changes.watch().catch(() => {}), 5 * 60e3).unref()
+setTimeout(() => changes.listen().catch(() => {}), 2 * 60e3).unref()
 setInterval(() => changes.listen().catch(() => {}), 5 * 60e3).unref()
 
 /**
