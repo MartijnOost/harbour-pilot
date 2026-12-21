@@ -1,0 +1,62 @@
+name: Update the ticket relay
+# When a change to the ticket relay's code is merged, this job puts it on the function in AWS. It signs in as a role
+# that can replace the code of that one function and do nothing else. The code that ran before is kept as a version.
+# The function's settings are never printed: every answer from AWS is cut down to the one value this job needs.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "lambdas/harbour-ticket-relay/index.py"
+permissions:
+  contents: read
+  id-token: write   # to sign in to AWS as the role
+concurrency: relay-deploy
+jobs:
+  deploy:
+    name: Update the ticket relay
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FUNCTION: harbour-ticket-relay
+      AWS_REGION: eu-west-1
+    steps:
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo && git checkout -q "${GITHUB_SHA}"
+      - name: The relay's tests
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          python3 lambdas/harbour-ticket-relay/test_index.py | tee relay.out
+          if grep -q '^FAIL' relay.out; then exit 1; fi
+          tail -n 1 relay.out | awk '{ if ($1 != $3 || $1 == 0) exit 1 }'
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::181660021561:role/harbour-relay-deploy
+          aws-region: eu-west-1
+      - name: Replace the code and read it back
+        working-directory: repo/lambdas/harbour-ticket-relay
+        run: |
+          set -euo pipefail
+          zip -q -X relay.zip index.py
+          want=$(openssl dgst -sha256 -binary relay.zip | base64)
+          live=$(aws lambda get-function-configuration --function-name "$FUNCTION" --query CodeSha256 --output text)
+          if [ "$live" = "$want" ]; then echo "The relay already runs this code."; exit 0; fi
+          # The code that runs now is kept as a version, so it can be put back.
+          kept=$(aws lambda publish-version --function-name "$FUNCTION" --description "before ${GITHUB_SHA:0:12}" --query Version --output text)
+          echo "The code that ran until now is kept as version $kept."
+          aws lambda update-function-code --function-name "$FUNCTION" --zip-file fileb://relay.zip --query CodeSha256 --output text > /dev/null
+          for i in $(seq 1 30); do
+            state=$(aws lambda get-function-configuration --function-name "$FUNCTION" --query LastUpdateStatus --output text)
+            [ "$state" = Successful ] && break
+            [ "$state" = Failed ] && { echo "AWS could not take the new code."; exit 1; }
+            sleep 2
+          done
+          now=$(aws lambda get-function-configuration --function-name "$FUNCTION" --query CodeSha256 --output text)
+          if [ "$now" != "$want" ]; then echo "The relay does not run what was sent: $now, expected $want."; exit 1; fi
+          echo "The relay runs the merged code ($want)."
