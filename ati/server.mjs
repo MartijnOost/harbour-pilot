@@ -591,6 +591,8 @@ setTimeout(() => changes.watch().catch(() => {}), 2 * 60e3).unref()
 setInterval(() => changes.watch().catch(() => {}), 5 * 60e3).unref()
 setTimeout(() => changes.listen().catch(() => {}), 2 * 60e3).unref()
 setInterval(() => changes.listen().catch(() => {}), 5 * 60e3).unref()
+// A kind of step that went live with this start: the requests that waited for it are worked out again.
+setTimeout(() => changes.revisit().catch(() => {}), 90e3).unref()
 
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
@@ -864,7 +866,7 @@ createServer(async (req, res) => {
       // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.
       // For findings (developer.mjs) and for the code's part of change requests (change-request.mjs).
       const state = proposals()
-      return send(200, { based_on: state.based_on, proposals: [...(state.proposals ?? []), ...changes.forPullRequests()], declined: state.declined ?? {} })
+      return send(200, { based_on: state.based_on, proposals: [...(state.proposals ?? []), ...changes.forPullRequests()], steps: changes.forKinds(), declined: state.declined ?? {} })
     }
     if (req.method === "GET" && path === "/ati/picture") {
       // The system explorer's picture: the shop front's pages, what they read and for how long the shop keeps it,

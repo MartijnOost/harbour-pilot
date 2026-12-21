@@ -43,11 +43,15 @@ const MAX_FILES = 4
 const FILE_CHARS = 12000
 const DRAFT_CHARS = 15000
 const USER_CHARS = 19000 // what one question to the model may hold
+const PILOT_REPO = "MartijnOost/harbour-pilot"
+export const kindBranch = (id) => `agent-step/${String(id).toLowerCase()}`
 
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
 /** Words of a model that go to a board or a mail: no links, no addresses, cut at a sentence. */
 const plain = (text, n) => sentences(String(text ?? "").replace(/https?:\/\/\S+|\bwww\.\S+/gi, "[link removed]").replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[address removed]"), n)
 const short = (file) => file.replace(`${SHOP}/`, "")
+/** A missing kind of step, as it reads after "a step to": "set the country of origin of named products". */
+const needOf = (missing) => { const t = String(missing ?? "").trim().replace(/^(a step (that would |to )?|to )/i, "").replace(/\.$/, ""); return t ? t[0].toLowerCase() + t.slice(1) : t }
 const parse = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"), String(text).lastIndexOf("}") + 1))
 /** A model sometimes answers in a form that cannot be read. One more try, then it is an error. */
 const readable = async (ask) => { try { return parse(await ask()) } catch (error) { if (!(error instanceof SyntaxError)) throw error; return parse(await ask()) } }
@@ -86,13 +90,13 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
 {
  "understood": "what is asked, in one plain sentence",
  "today": "what the system does today that matters for this request, in at most three plain sentences, each resting on the picture",
- "data": {"needed": true or false, "why": "one or two plain sentences for the team of Catalogue and stock", "steps": [], "decide_first": "what that team has to decide before steps can be prepared, or empty"},
+ "data": {"needed": true or false, "why": "one or two plain sentences for the team of Catalogue and stock", "steps": [], "decide_first": "what that team has to decide before steps can be prepared, or empty", "missing": "only when the data has a part and none of the kinds of step given can make it: the kind of step that would, in one plain sentence (for example: set the country of origin of named products); else empty"},
  "code": {"needed": true or false, "why": "one or two plain sentences for the shop front's team", "what": "what has to change in the code, in plain words, at most three sentences", "files": ["at most 4 files to change, each written exactly as in the picture or in the looked-up words"]},
  "first": "data" or "code" or "either",
  "read_first": ["files you have to read before you can answer, each written exactly as in the picture; empty when the picture is enough"],
  "why_not": "only when nothing can or should change: why"
 }
-"steps" holds the steps for the data, each of one of the kinds given; it stays empty when the data has no part.`
+"steps" holds the steps for the data, each of one of the kinds given; it stays empty when the data has no part. Never bend a kind of step to do something it was not made for: when none fits, say so in "missing".`
 
 export const DRAFT = `You are the developer agent of Harbour Group, a food retailer. Someone at Harbour asked for a change to the online shop. It was worked out from the system itself that the code of the shop front has a part in it, and what that part is. You draft that part as the smallest change that does it.
 
@@ -109,6 +113,72 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
  "why_not": "only when you propose nothing: why"
 }
 At most 4 edits per file.`
+
+export const KIND = `You are the developer agent of Harbour Group, a food retailer. A change to the shop's data was asked for, and you could not prepare it: none of the kinds of step you have can make it. You now draft that missing kind of step, for the platform's people to review. They decide whether it goes in; until then nothing changes.
+
+A kind of step lives in one file, catalogue-change.mjs, in four places: the list MOVES (what you are told you may use), inWords (the step in plain words for the person who says yes), checkPlan (what code checks before anyone is asked: the products named are sold, each value is of the right form), and carryOut (the calls to the shop, made after a person's yes, with the team's own rights). Every call carryOut makes must be in catalogue-contract.json, the cut of the shop's Admin API that the team of Catalogue and stock allows. The shop is Medusa 2. A product is changed with POST /admin/products/{id}, whose body holds only the fields to change. A product's own fields include subtitle, material, origin_country (a two-letter country code in lower case, such as "nl"), hs_code, weight, and metadata (an object of short texts).
+
+Make the kind as narrow as the need: one field, or a few named fields, never "any field". Check each value in checkPlan: its form and its length. A step that was already done is not done twice. Follow the style of the code around it. Add to the contract only the calls the new kind needs, and remove nothing. The test "the kinds of step and the contract say the same" in catalogue-change.test.mjs lists every kind of step and every call that writes, in order: add the new ones there too, and change nothing else in that file.
+
+You also write a new test file for the kind. It uses node:test and node:assert/strict, imports from "./catalogue-change.mjs", and touches no network: give checkPlan a small "data" object made in the test (products as { readable: true, count, items: [{ name }] }), and give carryOut a stand-in fetchFn that answers the calls and records them. It shows that a good step passes and is carried out with the right calls, and that a wrong value and an unknown product are refused.
+
+When one of the open proposals already adds this kind, do not draft it again: name it in "same_as".
+
+Reply with only strict JSON (double quotes, no comments, no markdown):
+{
+ "same_as": "the id of an open proposal that adds this kind already, or empty",
+ "move": "the name of the new kind, lower case letters and underscores",
+ "changes": [{"file": "ati/catalogue-change.mjs, ati/catalogue-contract.json or ati/catalogue-change.test.mjs", "edits": [{"find": "text that occurs exactly once in that file, copied exactly, including spaces and line breaks", "replace": "what to put in its place"}]}],
+ "test": "the whole text of the new test file",
+ "explanation": "for the platform's people, in plain language: what the new kind does and why it was needed, at most 3 sentences",
+ "widens": "what the agent can change in the shop with this that it could not before, in one or two plain sentences",
+ "why_not": "only when you draft nothing: why"
+}
+At most 6 edits per file.`
+
+/** Where a kind of step lives, and the files a draft of one may touch. */
+export const KIND_FILES = ["ati/catalogue-change.mjs", "ati/catalogue-contract.json", "ati/catalogue-change.test.mjs"]
+export const kindTestFile = (move) => `ati/kind-${move.replace(/_/g, "-")}.test.mjs`
+
+/**
+ * The draft of a missing kind of step: edits that apply to the files as they are, and a test, or why there is none.
+ * Nothing runs here: the draft is tested where it cannot reach this server (the GitHub job that opens it).
+ */
+export async function draftKind({ need, request, open = [], model, root = new URL("..", import.meta.url).pathname }) {
+  const texts = KIND_FILES.map((file) => ({ file, text: readFileSync(join(root, file), "utf8") }))
+  // Of the test file only the test that lists the kinds is shown: the edit to it must be found there.
+  const pinned = (t) => { const at = t.indexOf('test("the kinds of step and the contract say the same"'); return at < 0 ? t : t.slice(at, t.indexOf("\n})", at) + 3) }
+  const user = [
+    "THE KIND OF STEP THAT IS MISSING", need, "",
+    "THE REQUEST IT WAS MISSING FOR", request, "",
+    "OPEN PROPOSALS FOR NEW KINDS OF STEP", ...(open.length ? open.map((k) => `${k.id}: ${k.need}${k.move ? ` (${k.move})` : ""}`) : ["none"]), "",
+    ...texts.flatMap((t) => [`FILE ${t.file}${t.file.endsWith(".test.mjs") ? " (only the part to change)" : ""}`, t.file.endsWith(".test.mjs") ? pinned(t.text) : t.text, `END OF FILE ${t.file}`, ""]),
+  ].join("\n")
+  const read = (d) => {
+    if (typeof d?.same_as === "string" && open.some((k) => k.id === d.same_as)) return { same_as: d.same_as }
+    const move = String(d?.move ?? "")
+    if (!/^[a-z][a-z_]{2,30}$/.test(move) || MOVES.some((m) => m.move === move)) return { why_not: plain(d?.why_not, 600) || "It named no new kind of step." }
+    const changes = []
+    for (const c of (Array.isArray(d.changes) ? d.changes : []).slice(0, KIND_FILES.length)) {
+      const t = texts.find((x) => x.file === c?.file)
+      const edits = (Array.isArray(c?.edits) ? c.edits : []).slice(0, 6).map((e) => ({ find: String(e?.find ?? ""), replace: String(e?.replace ?? "").slice(0, 4000) }))
+      const after = t && edits.length && !changes.some((x) => x.file === t.file) ? apply(t.text, edits) : null
+      if (!after) return { why_not: plain(d.why_not, 600) || "The draft did not apply to the files as they are.", missed: `The change for ${c?.file ?? "a file"} did not apply.` }
+      if (t.file.endsWith(".json")) { try { JSON.parse(after) } catch { return { missed: "The contract is no longer valid JSON after the change." } } }
+      changes.push({ file: t.file, edits })
+    }
+    const code = changes.find((c) => c.file === KIND_FILES[0])
+    if (!code) return { why_not: plain(d.why_not, 600) || "It changed nothing in catalogue-change.mjs." }
+    const test = String(d.test ?? "")
+    if (test.length < 200 || test.length > 12000 || !test.includes('from "./catalogue-change.mjs"') || /\bfetch\(|https?:\/\//.test(test.replace(/fetchFn/g, ""))) return { missed: "The test must import from ./catalogue-change.mjs, use a stand-in fetchFn and reach no network." }
+    return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
+  }
+  const ask = async (text) => read(await readable(() => model(KIND, text.slice(0, USER_CHARS + 6000), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
+  const first = await ask(user)
+  if (!first.missed) return first
+  const again = await ask(`YOUR EARLIER DRAFT DID NOT HOLD. ${first.missed} Every "find" must occur exactly once in its file, copied exactly. Draft it again, in full.\n\n${user}`)
+  return again.missed ? { why_not: again.missed } : again
+}
 
 // ---- What the agent is given ---------------------------------------------------------------------
 
@@ -174,7 +244,8 @@ export function checkLanding(reply, { request, seen, repo = REPO }) {
   if (needed(reply?.data)) {
     const plan = checkPlan({ steps: reply.data.steps, why_not: reply.data.decide_first }, { request, data: seen.data })
     // `gave`: steps were given and did not hold. That is worth one more try; a team that has to decide first is not.
-    out.parts.push({ service: "catalogue", way: "data", why: plain(reply.data.why, 400), ...(plan.ok ? { steps: plan.steps, lines: plan.lines } : { no_steps: plan.problems.map((p) => plain(p, 300)).join(" "), ...(Array.isArray(reply.data.steps) && reply.data.steps.length ? { gave: true } : {}) }) })
+    const missing = plan.ok ? "" : plain(reply.data.missing, 240)
+    out.parts.push({ service: "catalogue", way: "data", why: plain(reply.data.why, 400), ...(missing ? { missing } : {}), ...(plan.ok ? { steps: plan.steps, lines: plan.lines } : { no_steps: plan.problems.map((p) => plain(p, 300)).join(" "), ...(Array.isArray(reply.data.steps) && reply.data.steps.length ? { gave: true } : {}) }) })
   }
   if (needed(reply?.code)) {
     out.parts.push({ service: "shop", way: "code", why: plain(reply.code.why, 400), what: plain(reply.code.what, 500), files: filesNamed(reply.code.files, repo).slice(0, MAX_FILES) })
@@ -267,7 +338,8 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
       lines.push("The prepared change, checked against the shop as it is now:", ...part.lines.map((l) => `- ${l}`), "",
         "A person on the team says yes or no: they get a mail with these steps. After a yes the system makes exactly this change, with the team's own rights. Nothing changes before that.")
       if (set_up) lines.push(set_up)
-    } else lines.push("The developer agent prepared no steps:", cut(part.no_steps, 600) || "It could not prepare them.", "", "Nothing waits for a yes. The team makes the change by hand, or says what it decides.")
+    } else if (part.missing) lines.push(`The developer agent has no kind of step for this yet: a step to ${needOf(part.missing)}.`, "It drafts that kind of step for the platform's people to review. Once it is live, it prepares the steps here and a person of the team says yes or no. Nothing needs doing now.")
+    else lines.push("The developer agent prepared no steps:", cut(part.no_steps, 600) || "It could not prepare them.", "", "Nothing waits for a yes. The team makes the change by hand, or says what it decides.")
   }
   if (part.way === "code") {
     if (part.what) lines.push(`What has to change: ${part.what}`, "")
@@ -311,12 +383,13 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   link    marks on the boards that one ticket blocks another: link(blocker, blocked)
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
-  let requests = []
-  try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
+export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..", import.meta.url).pathname, file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+  let requests = [], kinds = []
+  try { if (file && existsSync(file)) ({ requests = [], kinds = [] } = JSON.parse(readFileSync(file, "utf8"))) } catch { requests = []; kinds = [] }
   const save = () => {
     requests = requests.filter((r) => now() - Date.parse(r.at) < KEEP_DAYS * 86400e3).slice(-KEEP)
-    if (file) try { writeFileSync(file, JSON.stringify({ requests }, (key, value) => (key === "following" ? undefined : value), 1)) } catch { /* the next step saves again */ }
+    kinds = kinds.filter((k) => now() - Date.parse(k.at) < KEEP_DAYS * 86400e3).slice(-20)
+    if (file) try { writeFileSync(file, JSON.stringify({ requests, kinds }, (key, value) => (key === "following" ? undefined : value), 1)) } catch { /* the next step saves again */ }
   }
   const at = () => now().toISOString()
   // What is being worked on right now, so that a second run (the timer, a second press) never does the same thing twice.
@@ -442,7 +515,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       const o = old.find((x) => x.way === f.way && x.service === f.service)
       if (!o) return f
       if (o.pr) return o
-      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, waits_on: o.waits_on, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}) }
+      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, waits_on: o.waits_on, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}), ...(o.kind ? { kind: o.kind } : {}) }
     })
     for (const o of old) if (o.key && !out.some((x) => x.way === o.way && x.service === o.service)) out.push(o)
     return out
@@ -469,7 +542,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     await comment(r, p, [`Developer agent: ${q.text}`, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", `I recommend ${q.recommended}: ${q.why}`, "Answer in a comment on this ticket, in your own words. I read it within a few minutes."])
   }
 
-  const stuck = (p) => p.key && ((p.way === "data" && p.no_steps && !p.steps) || (p.way === "code" && p.no_draft && !p.proposal))
+  const stuck = (p) => p.key && ((p.way === "data" && p.no_steps && !p.steps && !p.missing) || (p.way === "code" && p.no_draft && !p.proposal))
 
   /**
    * The parts the agent could not prepare. When both are stuck, only the team whose part comes first is asked; the
@@ -563,7 +636,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     log(`Change request ${r.ref}: worked out again for ${p.key}: ${ready ? "prepared" : "still not prepared"}`)
     await put(r)
     if (ready) await comment(r, again, [again.way === "data" ? `Developer agent: With what you said, I prepared ${plural(again.steps.length, "step")}. A person of your team gets them to say yes or no; nothing changes before that.` : "Developer agent: With what you said, I drafted a change. Its draft pull request follows here."])
-    else if (lastRound) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part. ${sentences(again.way === "data" ? again.no_steps : again.no_draft, 450) || "I have no step for it."} It stays with you, to do by hand.`])
+    else if (lastRound && !again.missing) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part. ${sentences(again.way === "data" ? again.no_steps : again.no_draft, 450) || "I have no step for it."} It stays with you, to do by hand.`])
     await askStuck(r)
   }
 
@@ -602,7 +675,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       step(r, landing.parts.length ? `It worked out where the change has to happen: ${landing.parts.map((p) => `${p.way === "data" ? "the data" : "the code"} (${labelOf(p)})`).join(" and ")}` : "It found nothing that has to change", landing.parts.length ? [landing.today, ...landing.parts.map((p) => `${labelOf(p)}: ${p.why}`)].filter(Boolean).join(" ") : landing.why_not)
       const data = r.parts.find((p) => p.way === "data")
       if (data?.steps && seen.set_up_in?.products?.[0]) r.set_up = `The shop's products are set up in ${seen.set_up_in.products[0].file}. This change is made in the running shop, not in that file: a copy of the shop that is set up from it starts without this change.`
-      if (data) step(r, data.steps ? `It prepared ${plural(data.steps.length, "step")} for the data` : "It prepared no steps for the data", data.steps ? data.lines.join(" ") : data.no_steps)
+      if (data) step(r, data.steps ? `It prepared ${plural(data.steps.length, "step")} for the data` : data.missing ? "It has no kind of step for this data yet" : "It prepared no steps for the data", data.steps ? data.lines.join(" ") : data.missing ? `Missing: a step to ${needOf(data.missing)}.` : data.no_steps)
       const code = r.parts.find((p) => p.way === "code" && !p.pr)
       if (code) {
         const d = await draftCode({ request: r.request, as: r.as, landing, part: code, model, repo }).catch((error) => ({ why_not: `It could not draft a change just now (${clip(error.message ?? error, 100)}).` }))
@@ -619,6 +692,57 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     if (!r.parts.length) r.parts = [{ service: SERVICES[r.product] ? r.product : "shop", way: "none", why: r.landing.why_not }]
     r.state = "landed"
     save()
+  }
+
+  /** The live kinds of step: those code can prepare now. */
+  const live = () => new Set((liveMoves?.() ?? MOVES).map((m) => m.move))
+  const draftLink = (k) => `https://github.com/${PILOT_REPO}/pulls?q=${encodeURIComponent(`is:pr head:${kindBranch(k.id)}`)}`
+
+  /**
+   * A part that lacks a kind of step: the agent drafts that kind for the platform, once, and says so on the ticket.
+   * The same kind asked again joins the open proposal. When the kind is live, the part is worked out again (revisit).
+   */
+  async function proposeKind(r, p) {
+    if (p.kind) return
+    const open = kinds.filter((k) => !live().has(k.move) && k.state !== "none")
+    let k = null
+    const d = await draftKind({ need: p.missing, request: r.request, open, model, root: pilotRoot }).catch((error) => ({ why_not: `It could not draft it just now (${clip(error.message ?? error, 100)}).` }))
+    if (d.same_as) k = kinds.find((x) => x.id === d.same_as)
+    if (k) { k.asked_by = [...new Set([...(k.asked_by ?? []), r.ref])]; k.tickets = [...new Set([...(k.tickets ?? []), p.key])] }
+    else {
+      k = { id: `K-${randomBytes(3).toString("hex").toUpperCase()}`, at: at(), need: p.missing, asked_by: [r.ref], tickets: [p.key], ...(d.changes ? { state: "drafted", move: d.move, proposal: { changes: d.changes, test: d.test, test_file: d.test_file, explanation: d.explanation, widens: d.widens } } : { state: "none", why_not: d.why_not }) }
+      kinds.push(k)
+    }
+    p.kind = k.id; save()
+    log(`Change request ${r.ref}: missing kind of step "${clip(p.missing, 100)}": ${d.same_as ? `joins ${k.id}` : k.state === "drafted" ? `drafted ${k.id} (${k.move})` : `no draft (${clip(k.why_not, 120)})`}`)
+    if (k.state === "drafted") {
+      step(r, `It drafted the missing kind of step for the platform (${k.id})`, `${k.proposal.explanation} The platform's people review it; once it is live, this part is prepared.`)
+      await comment(r, p, [`Developer agent: I cannot prepare this part yet: I have no step to ${needOf(p.missing)}.`, `I drafted that kind of step, for the platform's people to review: ${draftLink(k)}`, "Once it is live, I prepare this part and a person of your team gets the steps to say yes or no. You do not need to do anything now."])
+    } else {
+      step(r, "It could not draft the missing kind of step", k.why_not)
+      await comment(r, p, [`Developer agent: I cannot prepare this part: I have no step to ${needOf(p.missing)}, and I could not draft one. ${k.why_not}`, "It stays with you, to do by hand."])
+    }
+  }
+
+  /** Parts that waited for a kind of step that is live now are worked out again, once. */
+  async function revisit() {
+    const now_live = live()
+    let n = 0
+    for (const r of requests) {
+      const p = r.parts.find((x) => x.way === "data" && x.kind && !x.steps && !x.revisited)
+      const k = p && kinds.find((x) => x.id === p.kind)
+      if (!k?.move || !now_live.has(k.move) || busy.has(r.ref)) continue
+      n++
+      p.revisited = at(); k.state = "live"; save()
+      step(r, `The kind of step ${k.id} is live: the developer agent works the data out again`)
+      await once(r.ref, async () => {
+        await work(r, true)
+        await put(r)
+        const again = r.parts.find((x) => x.way === "data")
+        await comment(r, again ?? p, [again?.steps ? `Developer agent: The missing kind of step is live. I prepared ${plural(again.steps.length, "step")}; a person of your team gets them to say yes or no.` : `Developer agent: The missing kind of step is live, but I still could not prepare this part. ${sentences(again?.no_steps, 400)}`])
+      }).catch((error) => log(`Change request ${r.ref}: working it out again failed (${clip(error.message ?? error, 120)}).`))
+    }
+    return n
   }
 
   /** The backlog first: each part's ticket, in order. Then the mail for a prepared change. Safe to run again. */
@@ -650,8 +774,9 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
     r.state = "on the board"
     save()
-    // A part the agent could not prepare: it asks that team what it needs.
+    // A part the agent could not prepare: it asks that team what it needs. A part that lacks a kind of step gets that kind drafted.
     await askStuck(r).catch(() => {})
+    for (const p of r.parts) if (p.way === "data" && p.key && p.missing && !p.steps && !p.kind) await proposeKind(r, p).catch((error) => log(`Change request ${r.ref}: no kind of step drafted (${clip(error.message ?? error, 120)}).`))
     const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr)
     if (code) r.following = follow(r, code).catch(() => {}) // not waited for: the tickets are there
     return true
@@ -699,6 +824,14 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       return n
     },
     /** Reads the answers to the agent's open questions on tickets, and goes on with them. Returns how many it looked at. */
+    revisit,
+    /** Drafted kinds of step, for the job that opens them as draft pull requests in harbour-pilot. */
+    forKinds() {
+      return kinds.filter((k) => k.state === "drafted" && now() - Date.parse(k.at) < PR_DAYS * 86400e3).map((k) => ({
+        id: k.id, branch: kindBranch(k.id), need: k.need, move: k.move, tickets: k.tickets, asked_by: k.asked_by, drafted_at: k.at, ...k.proposal,
+      }))
+    },
+    kinds: () => kinds,
     async listen() {
       if (!comments) return 0
       let n = 0
