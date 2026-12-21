@@ -355,7 +355,8 @@
 .mine .side table{border-collapse:collapse;margin-top:4px}.mine .side td{padding:1px 10px 1px 0;font-size:12px;vertical-align:top}.mine .side td:last-child{font-family:var(--mono);text-align:right}
 .mine .note{border:1px dashed var(--acc);border-radius:8px;padding:8px 10px;margin-top:6px}
 .mine .ask{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.mine .ask input{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}
+.mine .ask input,.mine .ask textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px;flex:1 1 16rem;min-width:0}
+.mine .ask textarea{resize:none;overflow:hidden;line-height:normal;white-space:nowrap}
 .mine .who{border-left:3px solid var(--acc);padding:2px 0 2px 12px;margin:0 0 12px;font-size:14px;max-width:68ch}
 .mine .who p{margin:0 0 6px}.mine .who .can{color:var(--mute)}
 .mine .who .ask{margin:8px 0}
@@ -412,7 +413,7 @@
       panel.classList.add('mine');
       panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want. Your agent takes it to the service it is about, by name: today that is Promotions &amp; Pricing. Catalogue, Orders and Accounts have no agent yet.</p><p>There are two checks. On your side, typed questions decide which service the request is for and whether it is yours to ask. Then Promotions &amp; Pricing holds it to its team's rules, the same as for everyone. When something is another team's call, it goes to that team's agent and waits in that team's inbox for a person: switch role to see it from their side. No agent ever carries out a change by itself. When no service can do what you ask, your agent writes a feasibility note for the team: an AI assessment of this system, not a quote.</p></div>
 <div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div class="inbox" data-inbox hidden></div><div data-room><div class="talk" data-talk></div>
-<div class="ask"><input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div class="gate" data-gate hidden></div><div data-asked></div></div>`;
+<div class="ask"><textarea rows="1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" spellcheck="true" data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"></textarea><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p class="reading" data-busy></p></div><div class="gate" data-gate hidden></div><div data-asked></div></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
       // The agent is there to try at once. The e-mail address is asked for only when the visitor first sends.
       const gate = () => {
@@ -448,8 +449,8 @@
         else if (!own) {
           if (!el('who').querySelector('[data-ownrole]')) {
             el('who').innerHTML = `<p>Type who you want to be: a job, a team or a kind of party. Any role can be played. Typed questions read it, and you see how before you start.</p>
-<div class="ask"><input autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" data-ownrole maxlength="60" placeholder="For example: store manager" aria-label="The role you want to play"><button class="btn pri" data-play>Play this role</button></div><p class="reading" data-ownnote role="status"></p>`;
-            el('ownrole').addEventListener('keydown', (event) => { if (event.key === 'Enter') play(); });
+<div class="ask"><textarea rows="1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" data-ownrole maxlength="60" placeholder="For example: store manager" aria-label="The role you want to play"></textarea><button class="btn pri" data-play>Play this role</button></div><p class="reading" data-ownnote role="status"></p>`;
+            el('ownrole').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); play(); } });
           }
           el('ownnote').textContent = ownNote;
         } else el('who').innerHTML = `<p><b>${esc(own.text)}</b> · closest to ${esc(own.nearest)} · looks with the rights of ${esc(own.borrows)}</p><p>${esc(own.feedback)}</p>${own.assessment ? `<details><summary>How the role was read</summary><div class="side"><span class="reading">(${esc(own.assessment.source)})</span><table>${Object.entries(own.assessment.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(own.assessment.answers[id])}</td></tr>`).join('')}</table></div></details>` : ''}<div class="row" style="margin-top:6px"><button class="btn" data-otherrole>Play another role</button></div>`;
@@ -567,7 +568,7 @@
           draw();
         }
       });
-      el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') send(); });
+      el('say').addEventListener('keydown', (event) => { if (event.key === 'Enter') { event.preventDefault(); send(); } });
       // Back from the link in the mail: what was typed before is put back, ready to send. From this browser when it
       // was typed here; otherwise from the server, which kept it under the id the link carries.
       const putBack = (draft) => {
