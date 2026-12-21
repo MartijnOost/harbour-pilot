@@ -237,7 +237,7 @@ What you can do yourself is only this: work the change out again with what they 
 Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "only for unclear: your question back, in plain words"}`
 
 /** A new request, and the ones already on the boards: is it one of them? */
-export const SAME = `You are the developer agent of Harbour Group, a food retailer. A new request for a change to the online shop came in. Below are the requests already on the teams' boards and not finished. Decide whether the new request asks for the same change as one of them: the same outcome for customers, in other words or from another team. A request that asks for clearly more, or something else, is not the same.
+export const SAME = `You are the developer agent of Harbour Group, a food retailer. A new request for a change to the online shop came in. Below are the requests already on the teams' boards and not finished. Decide whether the new request asks for the same change as one of them: the same outcome for customers, in other words or from another team. A new request that asks for part of what one of them already asks is the same too: that one covers it. A new request that asks for clearly more, or for something else, is not the same.
 Answer with JSON only: {"same": "the reference of that request, for example H-3AC8CE, or null", "why": "one plain sentence"}`
 
 export function deployedHere(sha, repo = REPO) {
@@ -414,6 +414,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       d = await readable(() => model(SAME, user, { fixture: "CHANGE_SAME_FIXTURE", max_tokens: 300 }))
     } catch (error) { log(`Change request ${r.ref}: could not compare with the boards (${clip(error.message ?? error, 100)})`); return false }
     const twin = typeof d?.same === "string" ? open.find((x) => x.ref === d.same.trim().toUpperCase()) : null
+    log(`Change request ${r.ref}: compared with ${open.length} on the boards: ${twin ? `same as ${twin.ref}` : "none the same"} (${clip(plain(d?.why, 160), 160)})`)
     if (!twin) return false
     r.joined = twin.ref; r.state = "joined"; save()
     step(r, `The same change as ${twin.ref}, which is already on the boards`, plain(d.why, 300) || `It joins ${twin.ref}; no second ticket is made.`)
