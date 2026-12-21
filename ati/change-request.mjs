@@ -143,17 +143,34 @@ The file after FIND is ati/catalogue-change.mjs, ati/catalogue-contract.json or 
  */
 export function readKind(text) {
   text = String(text ?? "").replace(/\r\n/g, "\n")
-  const at = text.search(/^===(FIND |TEST===)/m)
+  // Marker lines may carry spaces around them; a block may come wrapped in a code fence.
+  const lines = text.split("\n")
+  const marker = (l) => { const m = l.trim().match(/^===(FIND (\S+)|REPLACE|END|TEST)===$/); return m ? (m[2] ? { kind: "FIND", file: m[2] } : { kind: m[1] }) : null }
+  const unfence = (body) => { const b = [...body]; while (b.length && /^```/.test(b[0].trim())) b.shift(); while (b.length && /^```\s*$/.test(b.at(-1).trim())) b.pop(); return b.join("\n") }
+  const first = lines.findIndex(marker)
   let head = {}
-  try { head = parse(at < 0 ? text : text.slice(0, at)) } catch { head = {} }
+  try { head = parse(first < 0 ? text : lines.slice(0, first).join("\n")) } catch { head = {} }
   const changes = []
-  for (const m of text.matchAll(/^===FIND (\S+)===\n([\s\S]*?)\n===REPLACE===\n([\s\S]*?)\n?===END===$/gm)) {
-    let c = changes.find((x) => x.file === m[1])
-    if (!c) changes.push(c = { file: m[1], edits: [] })
-    c.edits.push({ find: m[2], replace: m[3] })
+  let test = "", at = first < 0 ? lines.length : first
+  while (at < lines.length) {
+    const m = marker(lines[at])
+    if (!m) { at++; continue }
+    const until = (kinds, from) => { let i = from; while (i < lines.length && !kinds.includes(marker(lines[i])?.kind)) i++; return i }
+    if (m.kind === "FIND") {
+      const r = until(["REPLACE"], at + 1), e = until(["END"], r + 1)
+      if (r >= lines.length || e >= lines.length) break
+      let c = changes.find((x) => x.file === m.file)
+      if (!c) changes.push(c = { file: m.file, edits: [] })
+      c.edits.push({ find: unfence(lines.slice(at + 1, r)), replace: unfence(lines.slice(r + 1, e)) })
+      at = e + 1
+    } else if (m.kind === "TEST") {
+      const e = until(["END"], at + 1)
+      if (e >= lines.length) break // cut off: no test rather than half of one
+      test = unfence(lines.slice(at + 1, e))
+      at = e + 1
+    } else at++
   }
-  const test = (text.match(/^===TEST===\n([\s\S]*?)\n?===END===$/m) ?? [])[1] ?? ""
-  return { ...head, changes, test }
+  return { ...head, changes, test, length: text.length }
 }
 
 /** Where a kind of step lives, and the files a draft of one may touch. */
@@ -164,7 +181,7 @@ export const kindTestFile = (move) => `ati/kind-${move.replace(/_/g, "-")}.test.
  * The draft of a missing kind of step: edits that apply to the files as they are, and a test, or why there is none.
  * Nothing runs here: the draft is tested where it cannot reach this server (the GitHub job that opens it).
  */
-export async function draftKind({ need, request, open = [], model, root = new URL("..", import.meta.url).pathname }) {
+export async function draftKind({ need, request, open = [], model, log = null, root = new URL("..", import.meta.url).pathname }) {
   const texts = KIND_FILES.map((file) => ({ file, text: readFileSync(join(root, file), "utf8") }))
   // Of the test file only the test that lists the kinds is shown: the edit to it must be found there.
   const pinned = (t) => { const at = t.indexOf('test("the kinds of step and the contract say the same"'); return at < 0 ? t : t.slice(at, t.indexOf("\n})", at) + 3) }
@@ -195,7 +212,13 @@ export async function draftKind({ need, request, open = [], model, root = new UR
     if (!/["']\.\/catalogue-change\.mjs["']/.test(test)) return { missed: "The test must import from ./catalogue-change.mjs." }
     return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
   }
-  const ask = async (text) => read(readKind(await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
+  const ask = async (text) => {
+    const raw = await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })
+    const got = read(readKind(raw))
+    // What came back, when it did not hold: its length and how it ends, for whoever reads the server's log.
+    if (got.missed || got.why_not) log?.(`Draft of a kind of step did not hold (${got.missed ?? got.why_not}). The answer was ${String(raw).length} characters; it ends: ${JSON.stringify(String(raw).slice(-300))}`)
+    return got
+  }
   const first = await ask(user)
   if (!first.missed) return first
   const again = await ask(`YOUR EARLIER DRAFT DID NOT HOLD. ${first.missed} Every "find" must occur exactly once in its file, copied exactly. Draft it again, in full.\n\n${user}`)
@@ -728,9 +751,9 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     if (p.kind) return
     const open = kinds.filter((k) => !live().has(k.move) && k.state !== "none")
     let k = null
-    const d = await draftKind({ need: p.missing, request: r.request, open, model, root: pilotRoot }).catch((error) => ({ why_not: `It could not draft it just now (${clip(error.message ?? error, 100)}).`, transient: true }))
+    const d = await draftKind({ need: p.missing, request: r.request, open, model, log, root: pilotRoot }).catch((error) => ({ why_not: `It could not draft it just now (${clip(error.message ?? error, 100)}).`, transient: true }))
     // A model that did not answer, or an answer that did not hold, is tried again later: three times in all.
-    if ((d.transient || d.missed_twice) && (p.kind_tries = (p.kind_tries ?? 0) + 1) < 3) {
+    if ((d.transient || d.missed_twice) && (p.kind_tries = (p.kind_tries ?? 0) + 1) < 5) {
       save()
       step(r, "It could not draft the missing kind of step yet; it tries again", d.why_not)
       log(`Change request ${r.ref}: drafting the kind of step failed (try ${p.kind_tries}): ${clip(d.why_not, 140)}`)
@@ -749,7 +772,7 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       await comment(r, p, [`Developer agent: I cannot prepare this part yet: I have no step to ${needOf(p.missing)}.`, `I drafted that kind of step, for the platform's people to review: ${draftLink(k)}`, "Once it is live, I prepare this part and a person of your team gets the steps to say yes or no. You do not need to do anything now."])
     } else {
       step(r, "It could not draft the missing kind of step", k.why_not)
-      await comment(r, p, [`Developer agent: I cannot prepare this part: I have no step to ${needOf(p.missing)}, and I could not draft one. ${k.why_not}`, "It stays with you, to do by hand."])
+      await comment(r, p, [`Developer agent: I cannot prepare this part: I have no step to ${needOf(p.missing)}, and I could not draft one that holds. The platform's people can see why on the trail.`, "It stays with you, to do by hand."])
     }
   }
 
