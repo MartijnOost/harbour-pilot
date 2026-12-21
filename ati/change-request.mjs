@@ -405,7 +405,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
   const openOnBoards = (r) => requests.filter((x) => x !== r && !x.joined && now() - Date.parse(x.at) < 30 * 86400e3 && x.parts.some((p) => p.key && !p.verdict && !p.closed && !["closed", "drop"].includes(p.question?.answered?.decision))).slice(-15)
 
   /** The same change as one already on the boards: the new request joins it, and its teams hear of it there. */
-  async function joinTwin(r) {
+  async function joinTwin(r, tries = 0) {
     const open = openOnBoards(r)
     if (!open.length) return false
     let d = null
@@ -416,11 +416,23 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     const twin = typeof d?.same === "string" ? open.find((x) => x.ref === d.same.trim().toUpperCase()) : null
     log(`Change request ${r.ref}: compared with ${open.length} on the boards: ${twin ? `same as ${twin.ref}` : "none the same"} (${clip(plain(d?.why, 160), 160)})`)
     if (!twin) return false
+    // The boards have the last word: a request whose tickets are all done there is not open any more.
+    if (comments) {
+      const status = async (key) => (await Promise.resolve(comments(key, at())).catch(() => null))?.status ?? null
+      const done = (st) => typeof st === "string" && /^(done|closed|resolved)$/i.test(st.trim())
+      const keyed = twin.parts.filter((p) => p.key && !p.closed)
+      const states = await Promise.all(keyed.map((p) => status(p.key)))
+      keyed.forEach((p, i) => { if (done(states[i])) p.closed = at() })
+      if (keyed.length && keyed.every((p) => p.closed)) {
+        save(); log(`Change request ${r.ref}: ${twin.ref} is done on the boards; compared again without it`)
+        return tries < 2 ? joinTwin(r, tries + 1) : false
+      }
+    }
     r.joined = twin.ref; r.state = "joined"; save()
     step(r, `The same change as ${twin.ref}, which is already on the boards`, plain(d.why, 300) || `It joins ${twin.ref}; no second ticket is made.`)
     log(`Change request ${r.ref}: joined ${twin.ref}`)
     step(twin, `Asked again as ${r.ref}, by ${r.as}`, r.request)
-    for (const p of twin.parts.filter((x) => x.key)) await comment(twin, p, [`Developer agent: The same change was asked again, by ${r.as} (reference ${r.ref}): ${r.request}`, "I add it to this ticket instead of making a new one. If it asks for more than this ticket, say so here."])
+    for (const p of twin.parts.filter((x) => x.key && !x.closed)) await comment(twin, p, [`Developer agent: The same change was asked again, by ${r.as} (reference ${r.ref}): ${r.request}`, "I add it to this ticket instead of making a new one. If it asks for more than this ticket, say so here."])
     return true
   }
 
@@ -498,7 +510,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     q.board_fails = 0
     // Done on the board: the team closed it. The agent stops asking and reminding there.
     if (typeof got?.status === "string" && /^(done|closed|resolved)$/i.test(got.status.trim())) {
-      q.open = false; q.answered = { at: at(), decision: "closed", said: `The ticket is ${got.status} on the board.` }; save()
+      q.open = false; q.answered = { at: at(), decision: "closed", said: `The ticket is ${got.status} on the board.` }; p.closed = p.closed ?? at(); save()
       step(r, `${p.key} is ${got.status} on the board`, "The developer agent stops asking there.")
       log(`Change request ${r.ref}: ${p.key} is ${got.status}; question closed`)
       return
@@ -661,7 +673,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       const r = { ref: `H-${randomBytes(4).toString("hex").toUpperCase().slice(0, 6)}`, at: at(), as: clip(as, 80), role, request: text, product, state: "reading", steps: [], parts: [] }
       requests.push(r); save()
       // The same change already on the boards: it joins that one, and no second ticket or draft is made.
-      const done = once(r.ref, async () => { if (await joinTwin(r)) return; await work(r); await put(r) }).then(() => log(`Change request ${r.ref}: ${r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
+      const done = once(r.ref, async () => { if (await joinTwin(r)) return; await work(r); await put(r) }).then(() => log(`Change request ${r.ref}: ${r.joined ? `joined ${r.joined}` : r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
       return { queued: true, ref: r.ref, done }
     },
     /**
