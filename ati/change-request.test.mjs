@@ -632,7 +632,8 @@ test("stuck on a part, the agent asks its team on the ticket, reads the answer, 
     assert.equal(opened.length, 1, "the prepared change went to a person")
     assert.equal(r.parts[0].key, "CAT-9", "the part keeps its ticket")
     assert.ok(r.parts[0].steps?.length)
-    assert.match(tickets.find((x) => /Thank you, I prepare it/.test(x.description)).description, /^Developer agent: Thank you/)
+    assert.ok(tickets.some((x) => /^Developer agent: Thank you\. I work the change out again with what you said/.test(x.description)))
+    assert.ok(tickets.some((x) => /^Developer agent: With what you said, I prepared 4 steps\./.test(x.description)), "it says what it prepared")
     const whats = r.steps.map((s) => s.what)
     assert.ok(whats.indexOf("Catalogue and stock answered on CAT-9") < whats.indexOf("The developer agent works it out again, with what the team said"))
     assert.ok(whats.indexOf("The developer agent works it out again, with what the team said") < whats.lastIndexOf("It prepared 4 steps for the data"))
@@ -660,6 +661,7 @@ test("an answer the agent cannot read keeps the question open; by hand closes it
     await changes.listen()
     assert.equal(changes.find(taken.ref).parts[0].question.open, false)
     assert.equal(lands, 1, "not worked out again")
+    assert.equal(tickets.at(-1).description, "Developer agent: Understood: you make this change by hand. I do nothing more on this part.", "the model's own words promise nothing here")
     assert.equal(changes.trail(taken.ref).steps.at(-1).what, "Catalogue and stock answered on CAT-9")
   } finally { await shop.close() }
 })
@@ -687,6 +689,6 @@ test("an answer the model could not read is read again the next time, not skippe
     await changes.listen()
     assert.equal(reads >= 2, true)
     assert.equal(changes.find(taken.ref).parts[0].question.open, false)
-    assert.match(tickets.at(-1).description, /^Developer agent: Understood\./)
+    assert.match(tickets.at(-1).description, /^Developer agent: Understood: you make this change by hand\. I do nothing more on this part\./)
   } finally { await shop.close() }
 })

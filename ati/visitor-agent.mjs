@@ -1,3 +1,4 @@
+import { hostname } from "node:os"
 /**
  * A visitor's own agent.
  *
@@ -359,7 +360,9 @@ async function relay(body) {
  */
 export function makeRelayLog({ send = (lines) => relay({ action: "log", lines }), every = 60e3, max = 500 } = {}) {
   const queue = []
-  const add = (line) => { if (!process.env.TICKET_URL) return; queue.push(`${new Date().toISOString().slice(11, 19)} ${String(line).slice(0, 280)}`); if (queue.length > max) queue.splice(0, queue.length - max) }
+  // Each line names the machine and the process, so two servers or two processes acting at once show up.
+  const who = `${hostname()}#${process.pid}`
+  const add = (line) => { if (!process.env.TICKET_URL) return; queue.push(`${new Date().toISOString().slice(11, 19)} ${who} ${String(line).slice(0, 260)}`); if (queue.length > max) queue.splice(0, queue.length - max) }
   const flush = async () => { while (queue.length) { const batch = queue.splice(0, 50); if (!(await Promise.resolve(send(batch)).catch(() => null))) { queue.unshift(...batch); return } } }
   const timer = setInterval(() => flush().catch(() => {}), every); timer.unref?.()
   return { add, flush, queued: () => queue.length }
