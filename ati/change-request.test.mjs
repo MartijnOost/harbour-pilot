@@ -507,15 +507,16 @@ test("a ticket's title says what is asked, and is never cut in the middle of a w
   assert.equal(partTicket({ ref: "H-7K3Q9A", request: "On behalf of us: please remove the footer", as: "a", landing: {}, part: { service: "shop", way: "none", why: "x" } }).summary, "Change request: Remove the footer")
 })
 
-test("the job that opens the draft is started once, also when it is looked for again", async () => {
+test("the job that opens the draft is started once, once more after two minutes without a draft, and not again when it is looked for again", async () => {
   const shop = await standInShop()
   try {
     let starts = 0
     const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), model: async (system) => JSON.stringify(system === LAND ? LANDED : DRAFTED), wait: async () => {},
       ticket: async (t) => ({ created: true, key: `${t.product === "catalogue" ? "CAT" : "SHOP"}-9`, linked: t.relates ?? [] }), start: async () => { starts++; return { started: true } }, pulls: async () => null })
     const taken = changes.take({ request: R1, as: AS, product: "shop" }); await taken.done; await changes.find(taken.ref).following
+    assert.equal(starts, 2, "once, and once more when no draft came")
     await changes.retry(); await new Promise((r) => setTimeout(r, 20))
-    assert.equal(starts, 1)
+    assert.equal(starts, 2)
   } finally { await shop.close() }
 })
 
@@ -690,5 +691,34 @@ test("an answer the model could not read is read again the next time, not skippe
     assert.equal(reads >= 2, true)
     assert.equal(changes.find(taken.ref).parts[0].question.open, false)
     assert.match(tickets.at(-1).description, /^Developer agent: Understood: you make this change by hand\. I do nothing more on this part\./)
+  } finally { await shop.close() }
+})
+
+test("worked out again and still stuck: a second question, never a second question and a goodbye at once; after round two, a plain goodbye", async () => {
+  const shop = await standInShop()
+  try {
+    const tickets = []
+    let answers = [], t = new Date("2026-12-20T20:00:00Z")
+    const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => t,
+      model: async (system) => system === LAND ? JSON.stringify({ ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: false } })
+        : system === ASK ? JSON.stringify({ question: "Where is the data?", options: ["Tell me", "By hand"], recommended: 1, why: "y" })
+        : JSON.stringify({ decision: "again", said: "They send a sheet later." }),
+      ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+      comments: async (key, since) => answers.filter((c) => c.at > since) })
+    const taken = changes.take({ request: R1, as: AS, product: "shop" })
+    await taken.done
+    answers = [{ at: "2026-12-20T20:30:00Z", who: "Bo", text: "A sheet follows later." }]
+    t = new Date("2026-12-20T20:35:00Z")
+    const before = tickets.length
+    await changes.listen()
+    const after1 = tickets.slice(before).map((x) => x.description.split("\n")[0])
+    assert.deepEqual(after1.filter((d) => /^Developer agent: Where is the data\?/.test(d)).length, 1, "one second question")
+    assert.ok(!after1.some((d) => /It stays with you/.test(d)), "no goodbye in the same breath")
+    answers.push({ at: "2026-12-20T20:40:00Z", who: "Bo", text: "Still the sheet, later." })
+    t = new Date("2026-12-20T20:45:00Z")
+    await changes.listen()
+    assert.match(tickets.at(-1).description, /^Developer agent: I worked it out again with what you said, but I still cannot prepare this part\. .*It stays with you, to do by hand\.$/s)
+    assert.equal(changes.find(taken.ref).parts[0].question.rounds, 2)
+    assert.equal(await changes.listen(), 0, "no third question")
   } finally { await shop.close() }
 })

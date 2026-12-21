@@ -346,6 +346,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       }
       for (let n = 0; n < 28 && !p.pr; n++) {
         await wait(n < 18 ? 10e3 : 120e3)
+        // The job may have looked before the draft was there: after two minutes without a pull request, once more.
+        if (n === 12 && !p.asked_again && start) { p.asked_again = at(); save(); await Promise.resolve(start()).catch(() => null) }
         const url = await Promise.resolve(pulls(branchOf(themeOf(r.ref)))).catch(() => null)
         if (typeof url !== "string" || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(url)) continue
         p.pr = url
@@ -469,6 +471,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     if (decision === "drop") { await comment(r, p, ["Developer agent: Understood: this change is not made. I do nothing more on this part."]); return }
     // With what the team said, the agent works the change out again, and the parts follow as they would the first time.
     r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: told }]
+    // Asked twice already: after this, the agent says plainly what it cannot do, and asks no more.
+    const lastRound = (q.rounds ?? 1) >= 2
     await comment(r, p, ["Developer agent: Thank you. I work the change out again with what you said, and write here what I can prepare."])
     step(r, "The developer agent works it out again, with what the team said")
     await work(r, true)
@@ -477,7 +481,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     log(`Change request ${r.ref}: worked out again for ${p.key}: ${ready ? "prepared" : "still not prepared"}`)
     await put(r)
     if (ready) await comment(r, again, [again.way === "data" ? `Developer agent: With what you said, I prepared ${plural(again.steps.length, "step")}. A person of your team gets them to say yes or no; nothing changes before that.` : "Developer agent: With what you said, I drafted a change. Its draft pull request follows here."])
-    else if ((again.question?.rounds ?? 0) >= 2) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part: ${clip(again.way === "data" ? again.no_steps : again.no_draft, 400) || "I have no step for it."} It stays with you, to do by hand.`])
+    else if (lastRound) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part. ${sentences(again.way === "data" ? again.no_steps : again.no_draft, 450) || "I have no step for it."} It stays with you, to do by hand.`])
     for (const x of r.parts) await askTeam(r, x)
   }
 
@@ -551,7 +555,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
     const [one, two] = r.parts
     // The first ticket was written before the second existed. Where the board did not link them itself, a line on the first names the second.
-    if (two?.key && !two.linked?.includes(one.key) && !one.named) { one.named = true; save(); await comment(r, one, [`The second part of this request, for ${labelOf(two)}, is on that board as ${two.key}.`]) }
+    if (two?.key && !two.linked?.includes(one.key) && !one.named && !r.named) { one.named = true; r.named = true; save(); await comment(r, one, [`The second part of this request, for ${labelOf(two)}, is on that board as ${two.key}.`]) }
     const data = r.parts.find((p) => p.way === "data" && p.steps)
     if (data && !data.mailed && open) {
       data.mailed = true; save()
