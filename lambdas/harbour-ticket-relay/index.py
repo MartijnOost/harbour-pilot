@@ -385,12 +385,13 @@ def offset(stamp):
 
 
 def block_link(blocker, blocked):
-    """Marks on the boards that one ticket blocks another (Jira's link type "Blocks")."""
+    """Marks on the boards that one ticket blocks another (Jira's link type "Blocks"). When a link is created, Jira
+    gives the link's outward words ("blocks") to the inwardIssue: checked on the board with CAT-10 and SHOP-14."""
     ok = lambda k: isinstance(k, str) and ISSUE.match(k) and k.split("-")[0] in boards()
     if not (ok(blocker) and ok(blocked) and blocker != blocked):
         return out(400, {"error": "bad request"})
     try:
-        code, j = jira("POST", "/rest/api/3/issueLink", {"type": {"name": E.get("JIRA_BLOCK_TYPE", "Blocks")}, "outwardIssue": {"key": blocker}, "inwardIssue": {"key": blocked}})
+        code, j = jira("POST", "/rest/api/3/issueLink", {"type": {"name": E.get("JIRA_BLOCK_TYPE", "Blocks")}, "inwardIssue": {"key": blocker}, "outwardIssue": {"key": blocked}})
     except Exception as x:
         print("jira unreachable:", repr(x)[:200])
         return out(502, {"error": "board"})
