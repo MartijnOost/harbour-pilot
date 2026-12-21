@@ -148,6 +148,7 @@ t("a line without an address is plain text", doc[2]["content"] == [{"type": "tex
 
 # The server can start the job that opens the draft pull requests.
 m.E.pop("GITHUB_TOKEN", None)  # a key that happens to be set where the tests run is not this function's
+for name in ("GITHUB_REPO", "GITHUB_WORKFLOW", "SHOP_REPO"): m.E.pop(name, None)  # nor is a setting of the same name: GitHub sets GITHUB_WORKFLOW where its jobs run
 n = len(sent)
 t("without a GitHub key: not connected, nothing sent", call({"action": "open-pull-requests"}) == (503, {"error": "not connected"}) and len(sent) == n)
 m.E["GITHUB_TOKEN"] = "gh-secret"

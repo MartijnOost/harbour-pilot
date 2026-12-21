@@ -32,3 +32,4 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Claude merges its own pull requests when `Tests` is green, except changes under `deploy/`, `.github/` or `lambdas/harbour-ticket-relay/`: those wait for Martijn. Merges in harbour-shop are always Martijn's.
 - The server looks for changes every minute. A change under `ati/` or `ontology/` alone restarts only the AI layer; a change to the relay's code, the GitHub jobs or the notes changes nothing on the server; anything else runs the whole deploy.
 - This repository is public: no key and no person's address in it. `node .github/scripts/public-check.mjs` checks that.
+- A test clears every setting its code reads before it sets its own: GitHub's runners set `GITHUB_WORKFLOW` and other `GITHUB_…` names, which the relay would take for its own settings.
