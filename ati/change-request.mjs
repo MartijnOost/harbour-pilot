@@ -232,7 +232,9 @@ Answer with JSON only: {"question": "one plain sentence", "options": ["...", "..
 /** People answered on the ticket: what did they decide? */
 export const READ = `You are the developer agent of Harbour Group, a food retailer. You asked a team a question on its ticket. Below are your question and what people wrote on the ticket since. Work out what they decided.
 "again": they gave you information or a choice that lets you work the change out again. "by_hand": they make the change themselves. "drop": they will not make it. "unclear": you cannot tell, or they asked you something back.
-Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "your short answer to them on the ticket, in plain words"}`
+What you can do yourself is only this: work the change out again with what they said, and then either prepare steps for the shop's data of the kinds you know, or draft a change to the shop front's code, or ask them again. You cannot upload, send, post lists, attach files or do anything else.
+"reply" is only used when the decision is "unclear": then it is one plain question back to them, or a short answer to what they asked. Never promise anything in it.
+Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "only for unclear: your question back, in plain words"}`
 
 export function deployedHere(sha, repo = REPO) {
   if (typeof sha !== "string" || !/^[0-9a-f]{7,64}$/.test(sha)) return false
@@ -418,6 +420,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     if (!q) q = { text: "I could not prepare this part. How do you want to go on?", options: ["Tell me what I miss, and I work it out again.", "You make the change by hand.", "You will not make this change."], recommended: 1, why: "With what I miss, I can prepare it for you." }
     p.question = { ...q, at: at(), rounds: (p.question?.rounds ?? 0) + 1, open: true }; save()
     step(r, `The developer agent asked ${labelOf(p)} a question on ${p.key}`, q.text)
+    log(`Change request ${r.ref}: asked ${p.key} (round ${p.question.rounds}): ${clip(q.text, 160)}`)
     await comment(r, p, [`Developer agent: ${q.text}`, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", `I recommend ${q.recommended}: ${q.why}`, "Answer in a comment on this ticket, in your own words. I read it within a few minutes."])
   }
 
@@ -460,14 +463,21 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     }
     q.open = false; q.answered = { at: at(), decision, said: told }; save()
     step(r, `${labelOf(p)} answered on ${p.key}`, told)
-    if (decision === "by_hand") { await comment(r, p, [`Developer agent: ${reply || "Understood: you make this change by hand. I leave it to you."}`]); return }
-    if (decision === "drop") { await comment(r, p, [`Developer agent: ${reply || "Understood: this change is not made."}`]); return }
+    log(`Change request ${r.ref}: ${p.key} answered, the agent read it as "${decision}": ${clip(told, 160)}`)
+    // What the agent writes back says only what it will actually do.
+    if (decision === "by_hand") { await comment(r, p, ["Developer agent: Understood: you make this change by hand. I do nothing more on this part."]); return }
+    if (decision === "drop") { await comment(r, p, ["Developer agent: Understood: this change is not made. I do nothing more on this part."]); return }
     // With what the team said, the agent works the change out again, and the parts follow as they would the first time.
     r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: told }]
-    await comment(r, p, [`Developer agent: ${reply || "Thank you. I work it out again with this."}`])
+    await comment(r, p, ["Developer agent: Thank you. I work the change out again with what you said, and write here what I can prepare."])
     step(r, "The developer agent works it out again, with what the team said")
     await work(r, true)
+    const again = r.parts.find((x) => x.way === p.way && x.service === p.service) ?? p
+    const ready = again.way === "data" ? again.steps : again.proposal
+    log(`Change request ${r.ref}: worked out again for ${p.key}: ${ready ? "prepared" : "still not prepared"}`)
     await put(r)
+    if (ready) await comment(r, again, [again.way === "data" ? `Developer agent: With what you said, I prepared ${plural(again.steps.length, "step")}. A person of your team gets them to say yes or no; nothing changes before that.` : "Developer agent: With what you said, I drafted a change. Its draft pull request follows here."])
+    else if ((again.question?.rounds ?? 0) >= 2) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part: ${clip(again.way === "data" ? again.no_steps : again.no_draft, 400) || "I have no step for it."} It stays with you, to do by hand.`])
     for (const x of r.parts) await askTeam(r, x)
   }
 

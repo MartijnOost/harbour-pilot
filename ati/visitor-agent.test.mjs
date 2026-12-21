@@ -147,6 +147,6 @@ test("the server's log lines go to the relay in batches, wait when it does not a
     up = true
     await log.flush()
     assert.deepEqual(sent.map((b) => b.length), [50, 50, 20])
-    assert.match(sent[0][0], /^\d\d:\d\d:\d\d line 10$/)
+    assert.match(sent[0][0], /^\d\d:\d\d:\d\d \S+#\d+ line 10$/)
   } finally { if (before === undefined) delete process.env.TICKET_URL; else process.env.TICKET_URL = before }
 })
