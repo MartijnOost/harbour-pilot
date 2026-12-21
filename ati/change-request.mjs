@@ -236,6 +236,10 @@ What you can do yourself is only this: work the change out again with what they 
 "reply" is only used when the decision is "unclear": then it is one plain question back to them, or a short answer to what they asked. Never promise anything in it.
 Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "only for unclear: your question back, in plain words"}`
 
+/** A new request, and the ones already on the boards: is it one of them? */
+export const SAME = `You are the developer agent of Harbour Group, a food retailer. A new request for a change to the online shop came in. Below are the requests already on the teams' boards and not finished. Decide whether the new request asks for the same change as one of them: the same outcome for customers, in other words or from another team. A request that asks for clearly more, or something else, is not the same.
+Answer with JSON only: {"same": "the reference of that request, for example H-3AC8CE, or null", "why": "one plain sentence"}`
+
 export function deployedHere(sha, repo = REPO) {
   if (typeof sha !== "string" || !/^[0-9a-f]{7,64}$/.test(sha)) return false
   try { execFileSync("git", ["-C", join(repo, "backend"), "merge-base", "--is-ancestor", sha, "HEAD"], { stdio: "ignore" }); return true } catch { return false }
@@ -395,6 +399,28 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       if (m?.moved) step(r, `${p.key} is ${to === "Done" ? "done" : "back in progress"}`)
       else log(`Change request ${r.ref}: ${p.key} could not be moved to ${to}.`)
     }
+  }
+
+  /** Requests on the boards that are not finished: a part with a ticket that is not done, closed or dropped. */
+  const openOnBoards = (r) => requests.filter((x) => x !== r && !x.joined && now() - Date.parse(x.at) < 30 * 86400e3 && x.parts.some((p) => p.key && !p.verdict && !p.closed && !["closed", "drop"].includes(p.question?.answered?.decision))).slice(-15)
+
+  /** The same change as one already on the boards: the new request joins it, and its teams hear of it there. */
+  async function joinTwin(r) {
+    const open = openOnBoards(r)
+    if (!open.length) return false
+    let d = null
+    try {
+      const user = ["THE NEW REQUEST", `${r.as}: ${r.request}`, "", "ON THE BOARDS", ...open.map((x) => `${x.ref} (asked by ${x.as}; ${x.parts.filter((p) => p.key).map((p) => `${p.key} for ${labelOf(p)}`).join(", ")}): ${clip(x.request, 300)}`)].join("\n")
+      d = await readable(() => model(SAME, user, { fixture: "CHANGE_SAME_FIXTURE", max_tokens: 300 }))
+    } catch (error) { log(`Change request ${r.ref}: could not compare with the boards (${clip(error.message ?? error, 100)})`); return false }
+    const twin = typeof d?.same === "string" ? open.find((x) => x.ref === d.same.trim().toUpperCase()) : null
+    if (!twin) return false
+    r.joined = twin.ref; r.state = "joined"; save()
+    step(r, `The same change as ${twin.ref}, which is already on the boards`, plain(d.why, 300) || `It joins ${twin.ref}; no second ticket is made.`)
+    log(`Change request ${r.ref}: joined ${twin.ref}`)
+    step(twin, `Asked again as ${r.ref}, by ${r.as}`, r.request)
+    for (const p of twin.parts.filter((x) => x.key)) await comment(twin, p, [`Developer agent: The same change was asked again, by ${r.as} (reference ${r.ref}): ${r.request}`, "I add it to this ticket instead of making a new one. If it asks for more than this ticket, say so here."])
+    return true
   }
 
   /** Worked out again with what a team said: a part keeps its ticket, and a code part with a pull request stays as it is. */
@@ -633,7 +659,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       if (requests.filter((r) => r.at.slice(0, 10) === today).length >= PER_DAY) return { queued: false, why: "Today's limit for change requests is reached." }
       const r = { ref: `H-${randomBytes(4).toString("hex").toUpperCase().slice(0, 6)}`, at: at(), as: clip(as, 80), role, request: text, product, state: "reading", steps: [], parts: [] }
       requests.push(r); save()
-      const done = once(r.ref, () => work(r).then(() => put(r))).then(() => log(`Change request ${r.ref}: ${r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
+      // The same change already on the boards: it joins that one, and no second ticket or draft is made.
+      const done = once(r.ref, async () => { if (await joinTwin(r)) return; await work(r); await put(r) }).then(() => log(`Change request ${r.ref}: ${r.parts.map((p) => `${p.service}/${p.way} ${p.key ?? "no ticket yet"}`).join(", ")}`)).catch((error) => log(`Change request ${r.ref} failed: ${clip(error.message ?? error, 160)}`))
       return { queued: true, ref: r.ref, done }
     },
     /**
@@ -738,7 +765,9 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     trail(ref) {
       const r = requests.find((x) => x.ref === ref)
       if (!r) return null
-      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, steps: r.steps, parts: r.parts.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key, url: BROWSE + p.key } : {}), ...(p.proposal ? { draft: true } : {}), ...(p.pr ? { pull_request: p.pr } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
+      // A request that joined another shows that one's tickets.
+      const shown = r.joined ? (requests.find((x) => x.ref === r.joined)?.parts ?? []) : r.parts
+      return { ref: r.ref, asked_at: r.at, asked_by: r.as, request: r.request, change_request: true, state: r.state, ...(r.joined ? { joined: r.joined } : {}), steps: r.steps, parts: shown.map((p) => ({ team: labelOf(p), way: p.way, ...(p.key ? { ticket: p.key, url: BROWSE + p.key } : {}), ...(p.proposal ? { draft: true } : {}), ...(p.pr ? { pull_request: p.pr } : {}), ...(p.outcome ? { decided: p.outcome.action } : {}) })) }
     },
     find: (ref) => requests.find((x) => x.ref === ref) ?? null,
     /** How it goes, without a request's words: for the page that shows the system at work. */
