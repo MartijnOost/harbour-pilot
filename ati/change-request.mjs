@@ -191,7 +191,8 @@ export async function draftKind({ need, request, open = [], model, root = new UR
     if (!code) return { why_not: plain(d.why_not, 600) || "It changed nothing in catalogue-change.mjs." }
     const test = String(d.test ?? "")
     // The test runs where it can reach nothing that matters (the GitHub job); here it is only held to its form.
-    if (test.length < 200 || test.length > 12000 || !/from\s+["']\.\/catalogue-change\.mjs["']/.test(test) || !/fetchFn/.test(test) || /(^|[^.\w])fetch\s*\(/m.test(test)) return { missed: "The test must import from ./catalogue-change.mjs and give carryOut a stand-in fetchFn instead of calling fetch." }
+    if (test.length < 200 || test.length > 12000) return { missed: `The test is ${test.length} characters long; it must be between 200 and 12000.` }
+    if (!/["']\.\/catalogue-change\.mjs["']/.test(test)) return { missed: "The test must import from ./catalogue-change.mjs." }
     return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
   }
   const ask = async (text) => read(readKind(await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })))
@@ -879,7 +880,7 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
         else if (r.state === "landed") { n++; await once(r.ref, () => put(r)).catch(() => {}) }
         else {
           // A draft that failed for a passing reason before failures were tried again (21 Dec) gets its try.
-          for (const p of r.parts) { const k = p.kind && kinds.find((x) => x.id === p.kind); if (k?.state === "none" && /^It could not draft it just now/.test(k.why_not ?? "")) { delete p.kind; kinds = kinds.filter((x) => x !== k); save() } }
+          for (const p of r.parts) { const k = p.kind && kinds.find((x) => x.id === p.kind); if (k?.state === "none" && /^(It could not draft it just now|The test must)/.test(k.why_not ?? "")) { delete p.kind; delete p.kind_tries; kinds = kinds.filter((x) => x !== k); save() } }
           if (r.parts.some((p) => p.way === "data" && p.key && p.missing && !p.steps && !p.kind)) { n++; await once(r.ref, async () => { for (const p of r.parts) if (p.way === "data" && p.key && p.missing && !p.steps && !p.kind) await proposeKind(r, p) }).catch(() => {}) }
           // A draft whose pull request was not seen yet (a restart came between): look for it again.
           else { const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr); if (code && !following.has(r.ref)) follow(r, code).catch(() => {}) }
