@@ -1,0 +1,50 @@
+name: Developer agent kinds of step to pull requests
+# When the developer agent lacks a kind of step for the shop's data, it drafts one. This job tests each draft where it
+# can reach nothing, then opens it as a draft pull request here that says what the tests found. It never merges.
+on:
+  schedule:
+    - cron: "3-53/10 * * * *"
+  workflow_dispatch:
+jobs:
+  evaluate:
+    # No key and no write rights: the draft is code a model wrote, and it runs here.
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      results: ${{ steps.run.outputs.results }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test each draft on a fresh copy
+        id: run
+        run: |
+          set -euo pipefail
+          # Both repositories are public: read without a key. The scripts come from main, never from a draft.
+          git clone -q https://github.com/MartijnOost/harbour-pilot.git pilot
+          git clone -q --depth 1 https://github.com/MartijnOost/harbour-shop.git pilot/backend
+          curl -fsS https://ati.harbour.transformaitive.nl/ati/proposals -o /tmp/proposals.json
+          cp pilot/.github/scripts/steps-to-prs.mjs /tmp/steps-to-prs.mjs
+          cd pilot
+          echo "results=$(node /tmp/steps-to-prs.mjs evaluate /tmp/proposals.json)" >> "$GITHUB_OUTPUT"
+  open:
+    needs: evaluate
+    if: needs.evaluate.outputs.results != '{}'
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open the drafts as draft pull requests
+        env:
+          TOKEN: ${{ github.token }}
+          RESULTS: ${{ needs.evaluate.outputs.results }}
+        run: |
+          set -euo pipefail
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" pilot
+          curl -fsS https://ati.harbour.transformaitive.nl/ati/proposals -o /tmp/proposals.json
+          cp pilot/.github/scripts/steps-to-prs.mjs /tmp/steps-to-prs.mjs
+          cd pilot
+          node /tmp/steps-to-prs.mjs open /tmp/proposals.json "$RESULTS"
