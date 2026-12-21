@@ -384,6 +384,22 @@ def offset(stamp):
     return -s if m.group(1) == "+" else s
 
 
+def block_link(blocker, blocked):
+    """Marks on the boards that one ticket blocks another (Jira's link type "Blocks")."""
+    ok = lambda k: isinstance(k, str) and ISSUE.match(k) and k.split("-")[0] in boards()
+    if not (ok(blocker) and ok(blocked) and blocker != blocked):
+        return out(400, {"error": "bad request"})
+    try:
+        code, j = jira("POST", "/rest/api/3/issueLink", {"type": {"name": E.get("JIRA_BLOCK_TYPE", "Blocks")}, "outwardIssue": {"key": blocker}, "inwardIssue": {"key": blocked}})
+    except Exception as x:
+        print("jira unreachable:", repr(x)[:200])
+        return out(502, {"error": "board"})
+    if code not in (200, 201):
+        print("jira said (link):", code, json.dumps(j)[:300])
+        return out(502, {"error": "board"})
+    return out(200, {"linked": True})
+
+
 def keep_log(lines):
     """The Harbour server's warnings and errors, written to this function's own log (CloudWatch), where they can be
     read without a way into the server. At most 50 lines a call and LOG_LINES_PER_DAY (2000) a day."""
@@ -470,6 +486,10 @@ def handler(e, ctx):
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
             return move_ticket(ticket.get("key"), ticket.get("to"))
+        if isinstance(ticket, dict) and ticket.get("action") == "block":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return block_link(ticket.get("blocker"), ticket.get("blocked"))
         if isinstance(ticket, dict) and ticket.get("action") == "log":
             return keep_log(ticket.get("lines"))
         if isinstance(ticket, dict) and ticket.get("action") == "comments":

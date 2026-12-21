@@ -303,9 +303,10 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   review  sets the check "Ticket validated" on a branch's pull request, and says whether it is open, merged or closed
  *   deployed says whether a merged commit is in the shop as it runs now
  *   comments reads what people wrote on a ticket since a time: [{ at, who, text }], never the agent's own comments
+ *   link    marks on the boards that one ticket blocks another: link(blocker, blocked)
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+export function makeChangeRequests({ file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = []
   try { if (file && existsSync(file)) requests = JSON.parse(readFileSync(file, "utf8")).requests ?? [] } catch { requests = [] }
   const save = () => {
@@ -401,7 +402,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
       const o = old.find((x) => x.way === f.way && x.service === f.service)
       if (!o) return f
       if (o.pr) return o
-      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}) }
+      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, waits_on: o.waits_on, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}) }
     })
     for (const o of old) if (o.key && !out.some((x) => x.way === o.way && x.service === o.service)) out.push(o)
     return out
@@ -410,6 +411,8 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
   /** A part the agent could not prepare: it asks the owning team on the ticket, with options. At most two rounds. */
   async function askTeam(r, p) {
     if (!comments || !p.key || p.way === "none" || (p.question?.open) || (p.question?.rounds ?? 0) >= 2) return
+    // The team decided to do it by hand, or not at all: nothing more to ask.
+    if (p.question?.answered && p.question.answered.decision !== "again") return
     const stuck = p.way === "data" ? p.no_steps : p.no_draft
     if (!stuck || (p.way === "data" && p.steps) || (p.way === "code" && p.proposal)) return
     let q = null
@@ -425,6 +428,32 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     log(`Change request ${r.ref}: asked ${p.key} (round ${p.question.rounds}): ${clip(q.text, 160)}`)
     await comment(r, p, [`Developer agent: ${q.text}`, ...q.options.map((o, i) => `${i + 1}. ${o}`), "", `I recommend ${q.recommended}: ${q.why}`, "Answer in a comment on this ticket, in your own words. I read it within a few minutes."])
   }
+
+  const stuck = (p) => p.key && ((p.way === "data" && p.no_steps && !p.steps) || (p.way === "code" && p.no_draft && !p.proposal))
+
+  /**
+   * The parts the agent could not prepare. When both are stuck, only the team whose part comes first is asked; the
+   * other ticket waits, says on what, and is marked on the boards as blocked by it. Its turn comes once the first
+   * part is prepared, or its team has decided.
+   */
+  async function askStuck(r) {
+    const parts = r.parts.filter(stuck)
+    if (parts.length < 2) { for (const p of parts) if (!p.waits_on || !waiting(r, p)) await askTeam(r, p); return }
+    const first = parts.find((p) => p.way === r.landing?.first) ?? parts[0]
+    const second = parts.find((p) => p !== first)
+    await askTeam(r, first)
+    if (first.question?.open && !second.question?.open) {
+      if (second.waits_on !== first.key) {
+        second.waits_on = first.key; save()
+        step(r, `${second.key} waits for the answer on ${first.key}`, `The part of ${labelOf(first)} comes first; ${labelOf(second)} is asked once it is clear.`)
+        log(`Change request ${r.ref}: ${second.key} waits for ${first.key}`)
+        if (link) await Promise.resolve(link(first.key, second.key)).catch(() => null)
+        await comment(r, second, [`Developer agent: This part waits for the answer on ${first.key} (${labelOf(first)}), which comes first. Once that is clear, I work both parts out again and ask you here if I still need something.`])
+      }
+    } else await askTeam(r, second)
+  }
+  /** A part still waits while the part it waits on has an open question. */
+  const waiting = (r, p) => r.parts.some((x) => x.key === p.waits_on && x.question?.open)
 
   /** Reads the answers to an open question on a ticket, and goes on with them. Reminds once after a day. */
   async function listen(r, p) {
@@ -467,8 +496,13 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     step(r, `${labelOf(p)} answered on ${p.key}`, told)
     log(`Change request ${r.ref}: ${p.key} answered, the agent read it as "${decision}": ${clip(told, 160)}`)
     // What the agent writes back says only what it will actually do.
-    if (decision === "by_hand") { await comment(r, p, ["Developer agent: Understood: you make this change by hand. I do nothing more on this part."]); return }
-    if (decision === "drop") { await comment(r, p, ["Developer agent: Understood: this change is not made. I do nothing more on this part."]); return }
+    if (decision === "by_hand" || decision === "drop") {
+      await comment(r, p, [decision === "by_hand" ? "Developer agent: Understood: you make this change by hand. I do nothing more on this part." : "Developer agent: Understood: this change is not made. I do nothing more on this part."])
+      // A part that waited on this one gets its turn, knowing what this team decided.
+      r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: `${decision === "by_hand" ? "They make their part by hand." : "They will not make their part."} ${told}` }]; save()
+      await askStuck(r)
+      return
+    }
     // With what the team said, the agent works the change out again, and the parts follow as they would the first time.
     r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: told }]
     // Asked twice already: after this, the agent says plainly what it cannot do, and asks no more.
@@ -482,7 +516,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     await put(r)
     if (ready) await comment(r, again, [again.way === "data" ? `Developer agent: With what you said, I prepared ${plural(again.steps.length, "step")}. A person of your team gets them to say yes or no; nothing changes before that.` : "Developer agent: With what you said, I drafted a change. Its draft pull request follows here."])
     else if (lastRound) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part. ${sentences(again.way === "data" ? again.no_steps : again.no_draft, 450) || "I have no step for it."} It stays with you, to do by hand.`])
-    for (const x of r.parts) await askTeam(r, x)
+    await askStuck(r)
   }
 
   /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
@@ -569,7 +603,7 @@ export function makeChangeRequests({ file = null, model, ticket, open = null, ca
     r.state = "on the board"
     save()
     // A part the agent could not prepare: it asks that team what it needs.
-    for (const p of r.parts) await askTeam(r, p).catch(() => {})
+    await askStuck(r).catch(() => {})
     const code = r.parts.find((p) => p.way === "code" && p.key && p.proposal && !p.pr)
     if (code) r.following = follow(r, code).catch(() => {}) // not waited for: the tickets are there
     return true
