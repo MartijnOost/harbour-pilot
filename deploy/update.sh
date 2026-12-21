@@ -19,13 +19,50 @@ if [ "${1:-}" != "--deploy" ]; then
   if [ -d "$ROOT/backend/.git" ] && as "cd $ROOT/backend && $SHOP_GIT git fetch -q --depth 20 origin main" 2>/dev/null; then
     [ "$(as "cd $ROOT/backend && git rev-parse HEAD")" = "$(as "cd $ROOT/backend && git rev-parse origin/main")" ] || shop_changed=yes
   fi
-  if [ "${1:-}" = "--if-changed" ] && [ "$shop_changed" = no ] && [ "$(as "cd $ROOT && git rev-parse HEAD")" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
+  was="$(as "cd $ROOT && git rev-parse HEAD")"
+  if [ "${1:-}" = "--if-changed" ] && [ "$shop_changed" = no ] && [ "$was" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
   as "cd $ROOT && git reset -q --hard origin/main"
-  # Continue with the version of this script that was just fetched.
-  exec bash "$ROOT/deploy/update.sh" --deploy
+  # Continue with the version of this script that was just fetched. It is told what this server ran until now and
+  # whether the shop's code changed, so it can leave alone what did not change.
+  exec bash "$ROOT/deploy/update.sh" --deploy "$was" "$shop_changed"
 fi
 . "$ROOT/deploy/names.sh"
-step "deploying $(as "cd $ROOT && git rev-parse --short HEAD")"
+
+# How much is done depends on what changed. The whole deploy rebuilds the API and the shop, which takes minutes.
+# A change to the AI layer alone needs only that layer's restart. A change to the relay's code, the GitHub jobs or
+# the notes changes nothing on this server. In any doubt the whole deploy runs: when the shop's code changed, when
+# the last whole deploy did not finish, when it is not known what ran before, or when any other file changed.
+WAS="${2:-}"; SHOP_CHANGED="${3:-yes}"
+FULL_OK=/var/lib/harbour/full-deploy-ok
+how=all
+if [ "$SHOP_CHANGED" = no ] && [ -f "$FULL_OK" ] && [[ "$WAS" =~ ^[0-9a-f]{7,64}$ ]]; then
+  if changed="$(as "cd $ROOT && git diff --name-only $WAS HEAD" 2>/dev/null)" && [ -n "$changed" ]; then
+    if ! grep -qvE '^(lambdas/|\.github/|[^/]+\.md$)' <<<"$changed"; then
+      how=nothing
+    elif ! grep -qvE '^(ati/|ontology/|lambdas/|\.github/|[^/]+\.md$)' <<<"$changed" && ! grep -qxF 'ontology/team-key.sha256' <<<"$changed"; then
+      how=ati
+    fi
+  fi
+fi
+# The AI layer answers on its own port once it has started.
+ati_up() { for i in $(seq 1 30); do curl -fs http://127.0.0.1:9100/ati/health >/dev/null && return 0; sleep 2; done; return 1; }
+NOW="$(as "cd $ROOT && git rev-parse --short HEAD")"
+if [ "$how" = nothing ]; then
+  step "deploying $NOW: nothing on this server changes (the relay's code, GitHub jobs or notes only)"
+  exit 0
+fi
+if [ "$how" = ati ]; then
+  step "deploying $NOW: the AI layer only (the shop and the API stay as they are)"
+  systemctl restart harbour-ati
+  if ! ati_up; then step "FAILED: the AI layer did not answer after its restart"; exit 1; fi
+  step "DONE: the AI layer is restarted"
+  systemctl start --no-block harbour-tester.service
+  step "tester started"
+  exit 0
+fi
+# The whole deploy. Until it has finished, no smaller deploy is trusted.
+rm -f "$FULL_OK"
+step "deploying $NOW"
 # The shop's code: harbour-shop, read with a read-only key of this server's own, made here once. Only the public half
 # is ever shown: it is added to harbour-shop as a read-only deploy key.
 SHOP_KEY="$(getent passwd harbour | cut -d: -f6)/.ssh/harbour-shop"
@@ -143,7 +180,7 @@ touch "$ROOT/ati/visitor-roles.jsonl" && chown harbour:harbour "$ROOT/ati/visito
 touch "$ROOT/ati/unplaced.jsonl" && chown harbour:harbour "$ROOT/ati/unplaced.jsonl"
 touch "$ROOT/ati/assessed.json" && chown harbour:harbour "$ROOT/ati/assessed.json"
 systemctl restart harbour-ati
-step "ATI is up"
+if ati_up; then step "ATI is up"; else step "WARNING: the AI layer did not answer after its restart"; fi
 
 step "building the shop"
 cat > "$ROOT/backend/apps/storefront/.env.local" <<ENV
@@ -159,6 +196,7 @@ curl -fs "https://api.$HARBOUR_HOST/health" >/dev/null
 as "cd $ROOT/backend/apps/storefront && npx next build"
 systemctl restart harbour-shop
 step "DONE: shop, API and ATI are running"
+mkdir -p /var/lib/harbour && date -u +%Y-%m-%dT%H:%M:%SZ > "$FULL_OK"
 
 # The tester: after every deploy and once an hour. A guest copy stands idle most days, so there it runs once a day. Promotions end with their campaign, so there is no nightly reset.
 cat > /etc/systemd/system/harbour-tester.service <<UNIT
@@ -183,8 +221,9 @@ RandomizedDelaySec=120
 WantedBy=timers.target
 UNIT
 cat > /etc/cron.d/harbour <<CRON
-# New commits on main are deployed within five minutes.
-*/5 * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
+# New commits on main are picked up within a minute. A change to the AI layer alone is live right after;
+# a change that rebuilds the shop takes a few minutes more.
+* * * * * root flock -n /run/harbour-update.lock bash $ROOT/deploy/update.sh --if-changed >> /var/log/harbour-deploy.log 2>&1
 CRON
 systemctl daemon-reload
 systemctl enable --now harbour-tester.timer >/dev/null 2>&1

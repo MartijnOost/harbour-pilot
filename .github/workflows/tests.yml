@@ -1,0 +1,49 @@
+name: Tests
+# Every pull request, and main after every merge: the whole test suite, and a check that nothing in this public
+# repository looks like a key or a person's address. A pull request is merged only when this is green.
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          git fetch -q origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          # A pull request is tested as it will be after the merge. The shop's code is checked out under backend/, as on the server.
+          git clone -q --depth 1 https://github.com/MartijnOost/harbour-shop.git backend
+          git log -1 --format='testing %h %s'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Nothing that does not belong in a public repository
+        working-directory: repo
+        run: node .github/scripts/public-check.mjs
+      - name: The AI layer's tests
+        working-directory: repo
+        run: node --test ati/*.test.mjs
+      - name: The ticket relay's tests
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          python3 lambdas/harbour-ticket-relay/test_index.py | tee relay.out
+          # The relay's tests print a line per failure and "N of M" at the end.
+          if grep -q '^FAIL' relay.out; then exit 1; fi
+          tail -n 1 relay.out | awk '{ if ($1 != $3 || $1 == 0) exit 1 }'
+          for t in lambdas/test_*.py; do python3 "$t"; done
