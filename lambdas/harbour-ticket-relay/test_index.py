@@ -11,7 +11,7 @@ class Table:
             return {"Attributes": {"k": k, **({"n": counts[k], "issue": issues[k]} if k in issues else {})}}
         if UpdateExpression.startswith("SET n"):
             counts[k] = ExpressionAttributeValues[":n"]; issues[k] = ExpressionAttributeValues[":i"]; return {}
-        counts[k] = counts.get(k, 0) + 1
+        counts[k] = counts.get(k, 0) + (ExpressionAttributeValues or {}).get(":o", 1)
         return {"Attributes": {"n": counts[k]}}
 sys.modules["boto3"] = types.SimpleNamespace(resource=lambda n: types.SimpleNamespace(Table=lambda t: Table()))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -222,4 +222,14 @@ t("people's comments after the question, not the agent's own, in plain text, in 
 t("only what came after the time asked for", [c["text"] for c in cm(since="2026-12-20T20:45:00Z")[1]["comments"]] == ["Agreed\nby Friday"])
 t("a board the relay does not write to: refused", cm(key="HR-1")[0] == 400)
 t("a time that is not a time: refused", cm(since="yesterday")[0] == 400)
+# The server's warnings and errors go to this function's own log.
+import io as _io, contextlib
+buf = _io.StringIO()
+with contextlib.redirect_stdout(buf):
+    r = call({"action": "log", "lines": ["Change request H-1: the answer on CAT-7 could not be read (timeout).", "line\nwith\x1b[31m control", 7, ""]})
+t("lines are written to the log, cleaned, and counted", r == (200, {"kept": 2}) and "server: Change request H-1: the answer on CAT-7 could not be read (timeout)." in buf.getvalue() and "server: line with [31m control" in buf.getvalue())
+t("no lines: bad request", call({"action": "log", "lines": []})[0] == 400 and call({"action": "log", "lines": "x"})[0] == 400)
+m.E["LOG_LINES_PER_DAY"] = "3"
+with contextlib.redirect_stdout(_io.StringIO()):
+    t("over the day's lines: refused", call({"action": "log", "lines": ["a", "b"]}) == (429, {"error": "limit"}))
 print(sum(ok), "of", len(ok))

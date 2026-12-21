@@ -352,6 +352,19 @@ async function relay(body) {
   } catch { return null }
 }
 
+/**
+ * The server's warnings and errors, sent on through the relay to its log (CloudWatch), where they can be read
+ * without a way into this machine. Lines wait in a queue and go out once a minute, 50 at a time; the queue holds
+ * at most 500, the oldest go first. Nothing is sent without a relay.
+ */
+export function makeRelayLog({ send = (lines) => relay({ action: "log", lines }), every = 60e3, max = 500 } = {}) {
+  const queue = []
+  const add = (line) => { if (!process.env.TICKET_URL) return; queue.push(`${new Date().toISOString().slice(11, 19)} ${String(line).slice(0, 280)}`); if (queue.length > max) queue.splice(0, queue.length - max) }
+  const flush = async () => { while (queue.length) { const batch = queue.splice(0, 50); if (!(await Promise.resolve(send(batch)).catch(() => null))) { queue.unshift(...batch); return } } }
+  const timer = setInterval(() => flush().catch(() => {}), every); timer.unref?.()
+  return { add, flush, queued: () => queue.length }
+}
+
 /** Moves a ticket to In Review, In Progress or Done, through the relay. Validated is a person's move. */
 export const moveTicket = (key, to) => relay({ action: "move-ticket", key, to })
 
