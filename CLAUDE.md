@@ -40,6 +40,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## Merging and deploying (21 Dec 2026)
 - The job `Tests` runs the whole suite and the public check on every pull request. Nothing is merged while it is red.
+- The job `Real shop` starts the real shop with its own database and holds the stand-in to it (`ati/real-shop.check.mjs`). It is as binding as `Tests`. A new right or a new kind of step gets its line there.
 - Claude merges its own pull requests when `Tests` is green, except changes under `deploy/`, `.github/` or `lambdas/harbour-ticket-relay/`: those wait for Martijn. Merges in harbour-shop are always Martijn's.
 - The server looks for changes every minute. A change under `ati/` or `ontology/` alone restarts only the AI layer; a change to the relay's code, the GitHub jobs or the notes changes nothing on the server; anything else runs the whole deploy.
 - This repository is public: no key and no person's address in it. `node .github/scripts/public-check.mjs` checks that.

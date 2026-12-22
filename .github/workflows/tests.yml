@@ -47,3 +47,65 @@ jobs:
           if grep -q '^FAIL' relay.out; then exit 1; fi
           tail -n 1 relay.out | awk '{ if ($1 != $3 || $1 == 0) exit 1 }'
           for t in lambdas/test_*.py; do python3 "$t"; done
+
+  real-shop:
+    # The stand-in shop is fast, and it can be wrong (21 Dec 2026: it allowed what the shop refused). This job starts the
+    # real shop, with its own database, and holds the stand-in to it. It also carries out a step of the developer agent
+    # on the real shop. Every password here is made for this run and thrown away with it.
+    name: Real shop
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: harbour
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: harbour
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U harbour" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
+          cd repo
+          git fetch -q origin "${GITHUB_REF}"
+          git checkout -q FETCH_HEAD
+          git clone -q --depth 1 https://github.com/MartijnOost/harbour-shop.git backend
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start the real shop
+        working-directory: repo/backend
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          cd apps/backend
+          pw() { openssl rand -hex 12; }
+          {
+            echo "DATABASE_URL=postgres://harbour:local-only@localhost:5432/harbour"
+            echo "REDIS_URL=redis://localhost:6379"
+            echo "JWT_SECRET=$(pw)"; echo "COOKIE_SECRET=$(pw)"
+            echo "STORE_CORS=https://shop.harbour.test"; echo "ADMIN_CORS=http://localhost:9000"; echo "AUTH_CORS=http://localhost:9000"
+            echo "DISABLE_MEDUSA_ADMIN=true"; echo "MEDUSA_DISABLE_TELEMETRY=true"
+            for team in CATALOGUE PLATFORM FRESH MARKET PARTNER PURCHASING; do echo "HARBOUR_PW_${team}=$(pw)"; done
+          } > "$RUNNER_TEMP/shop.env"
+          set -a; . "$RUNNER_TEMP/shop.env"; set +a
+          npx medusa db:migrate > "$RUNNER_TEMP/migrate.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/migrate.log"; exit 1; }
+          # The first data (regions and the like) comes with the migrations.
+          npx medusa exec ./src/scripts/seed-harbour.ts > "$RUNNER_TEMP/seed.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/seed.log"; exit 1; }
+          nohup npx medusa develop > "$RUNNER_TEMP/shop.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fs -o /dev/null http://localhost:9000/health && break; sleep 3; done
+          curl -fs -o /dev/null http://localhost:9000/health || { tail -n 30 "$RUNNER_TEMP/shop.log"; exit 1; }
+      - name: The stand-in is held to the real shop, and the agent's step runs on it
+        working-directory: repo
+        run: |
+          set -euo pipefail
+          set -a; . "$RUNNER_TEMP/shop.env"; set +a
+          node ati/real-shop.check.mjs
