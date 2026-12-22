@@ -36,7 +36,7 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
 
 // Warnings and errors also go to the relay's log in AWS, so they can be read without a way into this machine.
 const relayLog = makeRelayLog()
@@ -49,6 +49,9 @@ import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
+import { makeRuleRegister, rulesPage } from "./rule-register.mjs"
+import { productDetails } from "./shop-rights.mjs"
+import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -563,7 +566,32 @@ const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" }
  * works out which team has to change what, and each part goes on that team's board. A change to the shop's data
  * waits for a person of Catalogue and stock, and is carried out with that team's own rights.
  */
+/**
+ * The rules of a service (rule-register.mjs). A team's decision is proposed here, gets its own ticket with the label
+ * "rule", and is in force only after a named person confirmed it at the rules desk. The ticket follows the desk.
+ */
+const rules = makeRuleRegister({
+  file: new URL("./rules-register.json", import.meta.url),
+  services: RULE_SERVICES,
+  base: process.env.ATI_PUBLIC_URL ?? "",
+  ticket: async (t) => { const sent = await openTicket(t); return sent?.created ? { key: sent.key } : null },
+  follow: followRule,
+  log: (line) => { console.log(line); relayLog.add(line) },
+})
+// What the shop lets Catalogue and stock change of a product is a rule too. It is read from the shop's own code and
+// proposed once; the desk then shows whether the shop still follows the confirmed rule.
+const DETAIL_WORDS = { material: "material", origin_country: "country of origin", weight: "weight", length: "length", width: "width", height: "height", thumbnail: "main picture", images: "pictures" }
+const shopDetails = () => { try { return productDetails(new URL("..", import.meta.url).pathname) } catch { return [] } }
+setTimeout(() => {
+  const details = shopDetails()
+  if (details.length && !rules.all("catalogue").some((r) => r.details && ["proposed", "in force"].includes(r.state))) {
+    rules.propose({ service: "catalogue", statement: `Catalogue and stock may change these details of a product: ${details.map((d) => DETAIL_WORDS[d] ?? d).join(", ")}. Nothing else of a product.`, by: "the developer agent, from the shop's code", why: "This is what the shop allows the team today.", details }).catch(() => {})
+  }
+}, 90e3).unref()
+setTimeout(() => rules.watch().catch(() => {}), 3 * 60e3).unref()
+setInterval(() => rules.watch().catch(() => {}), 5 * 60e3).unref()
 const changes = makeChangeRequests({
+  rules,
   file: new URL("./change-requests.json", import.meta.url),
   model: changeModel,
   ticket: openTicket,
@@ -1075,6 +1103,44 @@ createServer(async (req, res) => {
       heldAgainstOpen({ name: question.about, statement: result.choice.statement }).catch(() => {})
       return send(200, { message: "Approved. The rule is in force." })
     }
+    // The rules of one service: what waits for a yes, what is in force, what was replaced. Anyone may read it.
+    if (req.method === "GET" && path.startsWith("/ati/desk/rules/")) {
+      const service = path.slice("/ati/desk/rules/".length)
+      if (!RULE_SERVICES[service]) return send(404, { error: "No such service." })
+      const inShop = shopDetails().slice().sort().join(",")
+      // A rule about what the team may change is held against the shop's own code: the desk says when they differ.
+      const view = { service, label: RULE_SERVICES[service], rules: rules.all(service).map((r) => (r.details && r.state === "in force" ? { ...r, shop: r.details.slice().sort().join(",") === inShop ? "follows" : "differs" } : r)), people: people.names(service) }
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256 }))
+    }
+    // A named person confirms a rule, sets a proposal aside, or proposes a change to a rule. The yes is given here and nowhere else.
+    if (req.method === "POST" && ["/ati/desk/rules/confirm", "/ati/desk/rules/withdraw", "/ati/desk/rules/propose"].includes(path)) {
+      if (limited(ip, "dr", 30, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 3000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const person = people.who(input?.key)
+      if (!person) return send(403, { error: "Only a named person can do this. Open your own link first." })
+      const id = String(input?.id ?? "").slice(0, 12)
+      if (path.endsWith("/propose")) {
+        // A change to a rule in force, or a new rule, in the person's own words. It waits for a yes like any other.
+        const earlier = id ? rules.get(id) : null
+        if (id && (!earlier || earlier.service !== person.service || earlier.state !== "in force")) return send(409, { error: "That rule is not in force, so it cannot be changed." })
+        const rule = await rules.propose({ service: person.service, statement: input?.statement, why: input?.why, by: person.name, replaces: earlier?.id ?? null })
+        return rule ? send(200, { message: rule.ticket ? `Proposed. Its ticket is ${rule.ticket}; it waits for a yes here.` : "Proposed. It waits for a yes here; its ticket follows.", rule: { id: rule.id, ticket: rule.ticket ?? null } }) : send(400, { error: "Write the rule as one plain sentence." })
+      }
+      const result = path.endsWith("/confirm") ? await rules.confirm(id, person) : rules.withdraw(id, person)
+      return send(result.status, result.status === 200 ? { message: result.message } : { error: result.message })
+    }
     // Who a person's own link belongs to, and the named people of the service: added and removed with the team's key.
     if (req.method === "POST" && ["/ati/desk/me", "/ati/desk/people", "/ati/desk/people/remove"].includes(path)) {
       const me = path === "/ati/desk/me"
@@ -1092,10 +1158,11 @@ createServer(async (req, res) => {
       }
       if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
       if (!isTeam(input?.key)) return send(403, { error: "That is not the team key." })
-      const result = path.endsWith("/remove") ? people.remove(DESK.service.id, input.name) : people.add(DESK.service.id, input.name)
+      const service = typeof input.service === "string" && RULE_SERVICES[input.service] ? input.service : DESK.service.id
+      const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name)
       if (result.status !== 200) return send(result.status, { error: result.message })
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
-      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/desk#me=${result.key}` } : {}) })
+      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : `/ati/desk/rules/${service}`}#me=${result.key}` } : {}) })
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
