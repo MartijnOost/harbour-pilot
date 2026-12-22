@@ -98,7 +98,7 @@ jobs:
           } > "$RUNNER_TEMP/shop.env"
           set -a; . "$RUNNER_TEMP/shop.env"; set +a
           npx medusa db:migrate > "$RUNNER_TEMP/migrate.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/migrate.log"; exit 1; }
-          npx medusa exec ./src/migration-scripts/initial-data-seed.ts > "$RUNNER_TEMP/seed0.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/seed0.log"; exit 1; }
+          # The first data (regions and the like) comes with the migrations.
           npx medusa exec ./src/scripts/seed-harbour.ts > "$RUNNER_TEMP/seed.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/seed.log"; exit 1; }
           nohup npx medusa develop > "$RUNNER_TEMP/shop.log" 2>&1 &
           for i in $(seq 1 60); do curl -fs -o /dev/null http://localhost:9000/health && break; sleep 3; done
