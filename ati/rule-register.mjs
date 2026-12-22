@@ -242,7 +242,7 @@ ${canName ? `<h3>Add a person</h3>
 <input id="pname" type="text" maxlength="40" autocomplete="off">
 <label for="pkey">Team key</label>
 <input id="pkey" type="password" autocomplete="off">
-<div class="acts"><button id="padd" class="btn" type="button">Add this person</button></div>
+<div class="acts"><button id="padd" class="btn" type="button">Add this person</button> <button id="pnew" class="btn plain" type="button">Give a new link</button></div>
 <p id="plink" class="small"></p>
 <p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding a person takes the team's key. The person's own link is shown once, here.</p>` : '<p class="small muted">No team key is set on this server, so nobody can be added here.</p>'}
 </section>
@@ -254,8 +254,10 @@ ${canName ? `<h3>Add a person</h3>
   const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
   if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
-  const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; tell(t); };
-  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + "."; });
+  const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; said.textContent = t; said.scrollIntoView({ block: "center" }); };
+  const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Open your own link. No link any more? Under People, type your name and the team key and choose 'Give a new link'."); };
+  if (!key && document.querySelector("button[data-do]")) signedOut();
+  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + "."; else signedOut(); });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
     if (!key) { tell("Open your own link first: only a named person can do this."); return; }
@@ -283,14 +285,22 @@ ${canName ? `<h3>Add a person</h3>
     const item = b.closest("article"); if (item) item.querySelectorAll("button").forEach((x) => { x.disabled = true; });
     said.scrollIntoView({ block: "center" });
   });
-  const add = document.getElementById("padd");
-  if (add) add.addEventListener("click", async () => {
-    const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)} }) });
+  const add = document.getElementById("padd"), renew = document.getElementById("pnew");
+  const person = async (again) => {
+    const body = { key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)} };
+    const post = (path) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    // A new link for someone who is named already: the old link stops working, the name stays.
+    if (again) await post("/ati/desk/people/remove");
+    const r = await post("/ati/desk/people");
     const j = await r.json().catch(() => ({}));
     document.getElementById("pkey").value = "";
     const out = document.getElementById("plink"); out.textContent = (j.message || j.error || "That did not work.") + " ";
     if (j.link) { const a = document.createElement("a"); a.href = j.link; a.textContent = "Open your own link (keep it: it is shown only now)"; out.appendChild(a); }
-  });
+  };
+  if (add) add.addEventListener("click", () => person(false));
+  if (renew) renew.addEventListener("click", () => person(true));
+  // Opening one's own link on this same page changes only the part after #: sign in without a reload being needed.
+  window.addEventListener("hashchange", () => { if (/^#me=/.test(location.hash)) location.reload(); });
 })();
 </script></body></html>`
 }
