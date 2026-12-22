@@ -3,7 +3,7 @@
 Rules learned from mistakes made here. Each one cost a fix; follow them before opening a pull request.
 
 ## Where the code is
-- This repository holds the AI layer (the wrap, the agents, the rules desk, the explorers, the relay). The shop itself (Medusa backend, shop front, set-up script) is in its own private repository, harbour-shop.
+- This repository holds the AI layer (the wrap, the agents, the rules desk, the explorers, the relay). The shop itself (Medusa backend, shop front, set-up script) is in its own repository, harbour-shop, which is public too (decided 21 Dec 2026).
 - On the server and for the tests, harbour-shop is checked out under `backend/` (ignored here), so paths such as `backend/apps/storefront/...` stay the same. Before running the tests: `git clone https://github.com/MartijnOost/harbour-shop backend`.
 - The developer agent's drafts are branches and pull requests in harbour-shop, opened by the workflow here with the secret `SHOP_TOKEN`.
 
