@@ -49,6 +49,7 @@ import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
+import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
 import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
@@ -792,6 +793,8 @@ async function deskData() {
     held: teamRules(),
     choices: choices.all(),
     answered: (id) => rulesAgent.answered(id),
+    examples: loadExamples(),
+    health: (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })(),
     people: people.names(DESK.service.id),
     others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
   })

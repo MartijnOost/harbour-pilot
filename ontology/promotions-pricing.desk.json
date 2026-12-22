@@ -3,6 +3,7 @@
   "service": { "id": "promotions-pricing", "label": "Promotions & Pricing" },
   "rules": [
     { "id": "max-percentage", "name": "Maximum discount", "rule": "A promotion may give at most the maximum discount.", "setting": { "label": "Maximum discount", "value": 30, "unit": "%" } },
+    { "id": "together-limit", "name": "Maximum discount together", "rule": "Promotions that can apply together to the same products for the same customers give at most the maximum discount in total.", "setting": { "label": "Maximum discount", "value": 30, "unit": "%" } },
     { "id": "percentage-only", "name": "Percentage only", "rule": "A promotion gives a percentage discount, not a fixed amount." },
     { "id": "needs-campaign", "name": "Campaign needed", "rule": "A promotion belongs to a campaign with an end date." },
     { "id": "campaign-window", "name": "Campaign length", "rule": "A campaign has a start and an end date, and runs no longer than the maximum campaign length.", "setting": { "label": "Maximum campaign length", "value": 31, "unit": " days" } },
