@@ -112,4 +112,13 @@ test("the page shows what waits, what is in force and what was replaced, and esc
   assert.match(page, /1 rule\./)
   assert.match(page, /Confirm this rule/)
   assert.ok(!page.includes("<b>the</b>"))
+  // The page's own script runs: a message really is shown (on 22 Dec it called itself and showed nothing).
+  const script = /<script nonce="n">([\s\S]*?)<\/script>/.exec(page)[1]
+  const shownText = []
+  const el = () => ({ hidden: true, set textContent(t) { shownText.push(t) }, get textContent() { return "" }, scrollIntoView() {}, addEventListener() {}, appendChild() {}, dataset: {} })
+  const said = el()
+  const doc = { getElementById: (id) => (id === "said" ? said : el()), querySelector: () => el(), addEventListener() {}, createElement: el }
+  new Function("document", "location", "localStorage", "history", "fetch", "window", script)(doc, { hash: "", pathname: "/ati/desk", search: "" }, { getItem: () => null, setItem() {} }, { replaceState() {} }, async () => ({ ok: false, json: async () => ({}) }), { addEventListener() {} })
+  assert.equal(said.hidden, false)
+  assert.match(shownText.join(" "), /You are not signed in, so you cannot confirm yet/)
 })
