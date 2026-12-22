@@ -66,6 +66,9 @@ test("a team's decision becomes a proposed rule with its own ticket; the agent w
 
     // The yes at the desk: the ticket follows, and the agent works it out with the rule.
     const yes = await w.rules.confirm(waiting[0].id, anna)
+    assert.match(yes.done.join(" "), /Its ticket CAT-20 is on Validated\./)
+    assert.match(yes.done.join(" "), /works this request out again with the rule/)
+    await yes.settled
     assert.equal(yes.status, 200)
     assert.deepEqual(w.follows.at(-1), ["CAT-20", true])
     assert.equal(w.part().rule.in_force, waiting[0].id)
@@ -80,7 +83,7 @@ test("a change of mind on the ticket changes nothing by itself: it is a change t
   const w = await world({ first: { text: "Dairy for the first two.", read: { decision: "again", said: "The first two products belong to the aisle Dairy." } }, later: { read: { decision: "again", said: "The first two products belong to the aisle Fresh." } } })
   try {
     const first = w.rules.all("catalogue")[0]
-    await w.rules.confirm(first.id, anna)
+    await (await w.rules.confirm(first.id, anna)).settled
     assert.equal(w.part().steps.length, 1)
     w.thread.push({ at: "2026-12-20T21:30:00Z", who: "Bo", text: "We changed our mind: they belong to Fresh." })
     await w.changes.listen()
@@ -94,7 +97,7 @@ test("a change of mind on the ticket changes nothing by itself: it is a change t
     assert.equal(ruleTickets.length, 2)
     assert.deepEqual(ruleTickets[1].relates, ["CAT-9", "CAT-20"], "the change's ticket is linked to the ticket it was said on and to the earlier rule")
 
-    await w.rules.confirm(second.id, anna)
+    await (await w.rules.confirm(second.id, anna)).settled
     assert.equal(w.rules.get(first.id).state, "replaced")
     assert.equal(w.part().rule.in_force, second.id)
     assert.match(w.lands.at(-1), /Catalogue and stock \(CAT-9\): The first two products belong to the aisle Fresh\. \(This replaces their earlier rule: The first two products belong to the aisle Dairy\.\)/)
@@ -106,11 +109,11 @@ test("a rule changed at the desk itself reaches the parts that rested on it", as
   const w = await world({ first: { text: "Dairy for the first two.", read: { decision: "again", said: "The first two products belong to the aisle Dairy." } } })
   try {
     const first = w.rules.all("catalogue")[0]
-    await w.rules.confirm(first.id, anna)
+    await (await w.rules.confirm(first.id, anna)).settled
     const before = w.landed()
     const second = await w.rules.propose({ service: "catalogue", statement: "The first two products belong to the aisle Fresh.", by: "Anna", replaces: first.id })
     assert.equal(w.landed(), before)
-    await w.rules.confirm(second.id, anna)
+    await (await w.rules.confirm(second.id, anna)).settled
     assert.ok(w.landed() > before, "the part is worked out again")
     assert.match(w.comments().at(-1) + w.comments().at(-2), /The rule this part rests on was replaced at the rules desk/)
   } finally { await w.shop.close() }

@@ -718,6 +718,10 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
 
   // A rule came into force at the desk: the parts that waited for it, and the parts that rested on the rule it
   // replaces, are worked out again with it.
+  // Which requests a rule touches when it comes into force: the ones that waited for it, and the ones that rested on the rule it replaces.
+  rules?.touchedBy((rule, replaced) => requests.flatMap((r) => (r.parts ?? [])
+    .filter((p) => p.key && !p.closed && !p.outcome && (p.rule?.waits === rule.id || (replaced && p.rule?.in_force === replaced.id)))
+    .map((p) => ({ ref: r.ref, key: p.key, team: labelOf(p) }))))
   rules?.onConfirmed(async (rule, replaced) => {
     for (const r of requests) {
       for (const p of r.parts ?? []) {

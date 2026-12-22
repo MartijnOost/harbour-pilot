@@ -1154,7 +1154,7 @@ createServer(async (req, res) => {
         return rule ? send(200, { message: rule.ticket ? `Proposed. Its ticket is ${rule.ticket}; it waits for a yes here.` : "Proposed. It waits for a yes here; its ticket follows.", rule: { id: rule.id, ticket: rule.ticket ?? null } }) : send(400, { error: "Write the rule as one plain sentence." })
       }
       const result = path.endsWith("/confirm") ? await rules.confirm(id, person) : rules.withdraw(id, person)
-      return send(result.status, result.status === 200 ? { message: result.message } : { error: result.message })
+      return send(result.status, result.status === 200 ? { message: result.message, done: result.done ?? [] } : { error: result.message })
     }
     // Who a person's own link belongs to, and the named people of the service: added and removed with the team's key.
     if (req.method === "POST" && ["/ati/desk/me", "/ati/desk/people", "/ati/desk/people/remove"].includes(path)) {

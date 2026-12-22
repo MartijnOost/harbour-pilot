@@ -77,7 +77,7 @@ test("a rule that replaces another: the earlier one stays readable as replaced, 
   assert.deepEqual(d.tickets[1].relates, ["CAT-1"], "the new rule's ticket is linked to the earlier rule's")
   assert.match(d.tickets[1].description, /It replaces: Marketing supplies the pictures\./)
   assert.equal(d.register.inForce("catalogue")[0].id, first.id, "until the yes the earlier rule holds")
-  await d.register.confirm(second.id, anna)
+  await (await d.register.confirm(second.id, anna)).settled
   assert.deepEqual(d.register.inForce("catalogue").map((r) => r.id), [second.id])
   assert.equal(d.register.get(first.id).state, "replaced")
   assert.equal(d.register.get(first.id).replaced_by, second.id)
