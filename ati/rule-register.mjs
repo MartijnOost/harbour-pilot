@@ -250,18 +250,22 @@ ${canName ? `<h3>Add a person</h3>
 </div>
 <script nonce="${esc(nonce)}">
 (() => {
-  const STORE = "harbour-desk-me";
+  const STORE = "harbour-desk-key";
   const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
   if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
   const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; said.textContent = t; said.scrollIntoView({ block: "center" }); };
   const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Open your own link. No link any more? Under People, type your name and the team key and choose 'Give a new link'."); };
   if (!key && document.querySelector("button[data-do]")) signedOut();
-  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + "."; else signedOut(); });
+  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, service: ${JSON.stringify(service)} }) }).then((r) => r.ok ? r.json() : null).then((j) => {
+    if (!(j && j.person)) return signedOut();
+    document.getElementById("who").textContent = "You are here as " + j.person.name + ".";
+    if (!j.person.here && document.querySelector("button[data-do]")) tell("You are signed in as " + j.person.name + ", but not named for ${esc(label)} yet. Under People, type your name and the team key and choose 'Add this person'. Your link stays the same.");
+  });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
     if (!key) { tell("Open your own link first: only a named person can do this."); return; }
-    const body = { key, id: b.dataset.id };
+    const body = { key, id: b.dataset.id, service: ${JSON.stringify(service)} };
     if (b.dataset.do === "propose") {
       body.statement = (document.querySelector('textarea[data-for="' + b.dataset.id + '"]') || {}).value || "";
       body.why = (document.querySelector('input[data-why="' + b.dataset.id + '"]') || {}).value || "";
@@ -287,7 +291,7 @@ ${canName ? `<h3>Add a person</h3>
   });
   const add = document.getElementById("padd"), renew = document.getElementById("pnew");
   const person = async (again) => {
-    const body = { key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)} };
+    const body = { key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)}, ...(key && !again ? { me: key } : {}) };
     const post = (path) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     // A new link for someone who is named already: the old link stops working, the name stays.
     if (again) await post("/ati/desk/people/remove");
@@ -295,7 +299,15 @@ ${canName ? `<h3>Add a person</h3>
     const j = await r.json().catch(() => ({}));
     document.getElementById("pkey").value = "";
     const out = document.getElementById("plink"); out.textContent = (j.message || j.error || "That did not work.") + " ";
-    if (j.link) { const a = document.createElement("a"); a.href = j.link; a.textContent = "Open your own link (keep it: it is shown only now)"; out.appendChild(a); }
+    if (j.link) {
+      // Signed in at once in this browser. The link is only needed on another device or browser.
+      const own = /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
+      if (own) { try { localStorage.setItem(STORE, own[1]); } catch {} key = own[1]; }
+      out.textContent = "You are signed in here as " + (j.person ? j.person.name : "this person") + ", and stay signed in in this browser. For another device, keep this link (shown only now): ";
+      const a = document.createElement("a"); a.href = j.link; a.textContent = "your own link"; out.appendChild(a);
+      document.getElementById("who").textContent = "You are here as " + (j.person ? j.person.name : "this person") + ".";
+      said.hidden = true;
+    } else if (r.ok) { out.textContent = (j.message || "Done.") + " Your link stays the same."; setTimeout(() => location.reload(), 1200); }
   };
   if (add) add.addEventListener("click", () => person(false));
   if (renew) renew.addEventListener("click", () => person(true));

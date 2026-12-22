@@ -1146,9 +1146,12 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const person = people.who(input?.key)
-      if (!person) return send(403, { error: "Only a named person can do this. Open your own link first." })
       const id = String(input?.id ?? "").slice(0, 12)
+      // One link can count for several services: the person answers for the service of this rule.
+      const about = rules.get(id)?.service ?? (typeof input?.service === "string" && RULE_SERVICES[input.service] ? input.service : null)
+      const person = (about && people.who(input?.key, about)) || (people.who(input?.key) ? { ...people.who(input?.key), service: null } : null)
+      if (!person) return send(403, { error: "Only a named person can do this. Open your own link first." })
+      if (!person.service) return send(403, { error: `You are signed in, but not named for ${RULE_SERVICES[about] ?? "this service"}. Under People, add yourself with the team key: your link stays the same.` })
       if (path.endsWith("/propose")) {
         // A change to a rule in force, or a new rule, in the person's own words. It waits for a yes like any other.
         const earlier = id ? rules.get(id) : null
@@ -1171,13 +1174,14 @@ createServer(async (req, res) => {
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       if (me) {
-        const person = people.who(input?.key)
-        return person ? send(200, { person }) : send(404, { error: "This link is not known here." })
+        const asked = typeof input?.service === "string" ? input.service : null
+        const person = (asked && people.who(input?.key, asked)) || people.who(input?.key)
+        return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked) } }) : send(404, { error: "This link is not known here." })
       }
       if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
       if (!isTeam(input?.key)) return send(403, { error: "That is not the team key." })
       const service = typeof input.service === "string" && RULE_SERVICES[input.service] ? input.service : DESK.service.id
-      const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name)
+      const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name, { link: input.me })
       if (result.status !== 200) return send(result.status, { error: result.message })
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
       return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })

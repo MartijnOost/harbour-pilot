@@ -34,14 +34,16 @@ export function makePeople({ file, now = () => new Date(), newKey = () => random
     names: (service) => all.filter((p) => p.service === service).map((p) => ({ name: p.name, since: p.added_at })),
 
     /** Adds a person. Resolves to { status, message } and, when it worked, the person's key: the only time it is known. */
-    add(service, name) {
+    add(service, name, { link = null } = {}) {
       const clean = String(name ?? "").replace(/\s+/g, " ").trim()
       if (!NAME.test(clean)) return { status: 400, message: "Give a name of at most 40 characters that starts with a letter." }
       const mine = all.filter((p) => p.service === service)
       const twin = mine.find((p) => same(p.name, clean))
       if (twin) return { status: 409, message: `${twin.name} is already named here. Remove that name first to give it a new link.` }
       if (mine.length >= max) return { status: 409, message: `A service has at most ${max} named people.` }
-      const key = newKey()
+      // A person who is signed in already keeps that one link: it then counts for this service too.
+      const known = typeof link === "string" && KEY.test(link) && all.some((p) => p.key_sha256 === fingerprint(link))
+      const key = known ? link : newKey()
       try { save([...all, { service, name: clean, key_sha256: fingerprint(key), added_at: now().toISOString() }]) }
       catch { return { status: 500, message: "The name could not be kept on this server, so nobody was added." } }
       return { status: 200, message: `${clean} is added.`, name: clean, key }
@@ -58,11 +60,13 @@ export function makePeople({ file, now = () => new Date(), newKey = () => random
     },
 
     /** Who a key belongs to: { name, service }, or null. */
-    who(key) {
+    who(key, service = null) {
       if (typeof key !== "string" || !KEY.test(key)) return null
       const print = fingerprint(key)
-      const found = all.find((p) => p.key_sha256 === print)
-      return found ? { name: found.name, service: found.service } : null
+      // One link can count for several services: asked for one service, the person of that service answers.
+      const mine = all.filter((p) => p.key_sha256 === print)
+      const found = (service && mine.find((p) => p.service === service)) || (service ? null : mine[0])
+      return found ? { name: found.name, service: found.service, services: mine.map((p) => p.service) } : null
     },
   }
 }

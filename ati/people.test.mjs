@@ -14,7 +14,7 @@ test("a person is added by name and gets a key of their own, once", () => {
   const added = people.add(S, "  Martijn   Oost ")
   assert.deepEqual([added.status, added.name, added.message], [200, "Martijn Oost", "Martijn Oost is added."])
   assert.match(added.key, /^[A-Za-z0-9_-]{32}$/, "24 random bytes, written so that it fits in a link")
-  assert.deepEqual(people.who(added.key), { name: "Martijn Oost", service: S })
+  assert.deepEqual(people.who(added.key), { name: "Martijn Oost", service: S, services: [S] })
   assert.deepEqual(people.names(S), [{ name: "Martijn Oost", since: "2026-12-19T08:00:00.000Z" }])
 })
 
@@ -33,7 +33,7 @@ test("the people are still there after a restart, and a link still works", () =>
   const { key } = makePeople({ file, now: at }).add(S, "Martijn")
   const again = makePeople({ file })
   assert.deepEqual(again.names(S).map((p) => p.name), ["Martijn"])
-  assert.deepEqual(again.who(key), { name: "Martijn", service: S })
+  assert.deepEqual(again.who(key), { name: "Martijn", service: S, services: [S] })
 })
 
 test("two people of one service cannot share a name, in any spelling of capitals", () => {
@@ -70,7 +70,7 @@ test("a removed person's link stops working at once", () => {
   const gone = people.remove(S, "martijn")
   assert.deepEqual([gone.status, gone.name], [200, "Martijn"])
   assert.equal(people.who(a.key), null)
-  assert.deepEqual(people.who(b.key), { name: "Reviewer", service: S })
+  assert.deepEqual(people.who(b.key), { name: "Reviewer", service: S, services: [S] })
   assert.equal(people.remove(S, "Martijn").status, 404)
   assert.deepEqual(makePeople({ file }).names(S).map((p) => p.name), ["Reviewer"], "and it stays that way after a restart")
 })
