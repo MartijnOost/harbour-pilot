@@ -14,3 +14,6 @@ A Harbour server is recognised by the fingerprint of its key, in the setting `AT
 
 ## Updating the ticket relay
 A merged change to `lambdas/harbour-ticket-relay/index.py` is put on the function by the GitHub job `Update the ticket relay`. It signs in as the role `harbour-relay-deploy`, which can replace the code of that one function and nothing else. The job keeps the code that ran before as a version, reads the result back and compares it with what it sent. It never prints the function's settings. Settings (keys, limits) are still changed by hand in AWS.
+
+## The check "Ticket validated" in harbour-shop
+The relay sets it from the status of the ticket a pull request's title starts with: it passes when a person moved that ticket to Validated. For the developer agent's own drafts the server asks for it with their request (`review`). For any other open pull request the server asks every few minutes (`review-others`). The check is written only when it changed.
