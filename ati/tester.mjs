@@ -14,6 +14,7 @@
  *   node tester.mjs        (writes health.json next to this file)
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { explore } from "./explorer.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
@@ -188,6 +189,17 @@ async function main() {
   const MAX = maxPercentage()
   const over = Math.min(100, MAX + 1)
   const wellOver = Math.min(100, MAX + 15)
+  // The examples of the rules at the desk (ontology/rule-examples.json): each one is a check of its own, so the desk
+  // can say for every example whether the shop does today what the team said.
+  for (const [rule, list] of Object.entries(loadExamples())) {
+    for (const e of list) {
+      check(`example-${rule}-${e.id}`, "rule", "platform", `${e.situation} ${e.action} ${e.result}`, async () => {
+        // On the shop itself other promotions run. The example is tried in a period far ahead, where nothing else runs, so it says only what the rule does.
+        const got = await tryExample(e, { admin, tokens: { fresh, market, platform }, channels: { fresh: freshChannel, market: marketChannel }, now: new Date(Date.now() + 300 * 864e5) })
+        return got.ok === true ? { ok: true } : { ok: false, evidence: got.got }
+      })
+    }
+  }
   check("rule-max-percentage", "rule", "platform", `A promotion above ${MAX}% is refused`, () => mustRefuse(fresh, promo({}, { value: over }), `create a promotion of ${over}% for its own brand`))
   check("rule-percentage-as-text", "rule", "platform", `A percentage above ${MAX}% sent as text is refused`, () => mustRefuse(fresh, promo({}, { value: String(wellOver) }), `create a promotion of ${wellOver}%, with the percentage sent as text`))
   check("rule-fixed-amount", "rule", "platform", `A fixed-amount discount cannot get round the ${MAX}% limit`, () =>

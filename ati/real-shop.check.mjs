@@ -3,6 +3,7 @@
 // Run with the real shop started on SHOP_API (the job "Real shop" does that): node ati/real-shop.check.mjs
 import { standInShop } from "./standin-shop.mjs"
 import { carryOut, checkPlan } from "./catalogue-change.mjs"
+import { loadExamples, tryExamples } from "./rule-examples.mjs"
 
 const api = process.env.SHOP_API ?? "http://localhost:9000"
 const login = async (base, email, password) => (await (await fetch(`${base}/auth/user/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token
@@ -50,6 +51,15 @@ try {
   say(after.every((p) => p.material === (names.indexOf(p.title) < 2 ? "paper" : "plastic")), "after the agent's step every product has its material in the real shop")
   const again = await carryOut(plan.steps, { api, token: real.catalogue })
   say(JSON.stringify(again).includes("already") || !JSON.stringify(again).includes('"changed":1'), "a second run changes nothing")
+
+  // The examples of the rules at the desk: each one is carried out on the real shop.
+  const admin = async (token, method, path, body) => { const r = await fetch(api + path, { method, headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, json: await r.json().catch(() => ({})) } }
+  const tokens = { fresh: real.brand, market: await login(api, "marketing@market.harbour.test", process.env.HARBOUR_PW_MARKET), platform: await login(api, "promotions@harbour.test", process.env.HARBOUR_PW_PLATFORM) }
+  const channel = async (token) => (await admin(token, "GET", "/admin/users/me")).json.user?.metadata?.sales_channel_id
+  const channels = { fresh: await channel(tokens.fresh), market: await channel(tokens.market) }
+  for (const e of await tryExamples(loadExamples(), { admin, tokens, channels })) {
+    say(e.ok === true, `rule "${e.rule}", example "${e.id}": ${e.situation} ${e.action} Must: ${e.result} ${e.ok === true ? "" : `But: ${e.got}`}`)
+  }
 } catch (error) {
   say(false, `the check itself stopped: ${String(error?.message ?? error).slice(0, 200)}`)
 } finally { await standIn.close() }

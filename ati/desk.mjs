@@ -43,15 +43,20 @@ const shown = (setting) => (setting ? (setting.value === undefined ? setting.lab
  *   people      the named people of the service, by name
  *   others      the labels of the services that are not on the desk
  */
-export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [], choices = {}, answered = () => null }) {
+export function deskView({ register, confirmed = [], checks = null, questions = [], held = [], people = [], others = [], choices = {}, answered = () => null, examples = {}, health = null }) {
   const counted = checks?.by_rule && typeof checks.by_rule === "object" ? checks.by_rule : null
   const times = (id) => (counted ? (Number(counted[id]?.confirmed) || 0) + (Number(counted[id]?.built_in) || 0) : null)
   const asData = (id) => confirmed.find((r) => r.id === id) ?? null
+  // The examples that hold a rule, each with what the QA agent found on its last run (true, false, or null: not tried yet).
+  const examplesOf = (id) => (examples[id] ?? []).map((e) => {
+    const found = (health?.checks ?? []).find((c) => c.id === `example-${id}-${e.id}`)
+    return { situation: clip(e.situation, 200), action: clip(e.action, 200), result: clip(e.result, 200), held: found ? found.status === "pass" : null, ...(found?.status === "fail" && found.evidence ? { got: clip(found.evidence, 240) } : {}), ...(found?.last_run ? { tried: found.last_run } : {}) }
+  })
   const rules = register.rules.map((r) => {
     const data = asData(r.id)
     // A rule kept as data takes its value from the confirmed rule, never from the wording file.
     const setting = r.setting && data && r.setting.value !== undefined ? { ...r.setting, value: data.enforce.value } : r.setting
-    return { id: r.id, name: r.name, rule: r.rule, setting: shown(setting), kept_as: data ? "data" : "code", checked: times(r.id) }
+    return { id: r.id, name: r.name, rule: r.rule, setting: shown(setting), kept_as: data ? "data" : "code", checked: times(r.id), ...(examplesOf(r.id).length ? { examples: examplesOf(r.id) } : {}) }
   })
   // A rule the shop checks or keeps as data that nobody worded yet still shows, under its own id.
   const known = new Set(rules.map((r) => r.id))
@@ -266,7 +271,7 @@ ${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeUR
   const be = (k) => (k === 1 ? "is" : "are")
   const KEPT = { data: ["green", "Data"], code: ["grey", "Code"], answer: ["line", "Answer"] }
   const rows = view.rules.map((r) => `<tr>
-<th scope="row"><strong>${esc(r.name)}.</strong> ${esc(r.rule)}</th>
+<th scope="row"><strong>${esc(r.name)}.</strong> ${esc(r.rule)}${r.examples ? `<details class="examples"><summary class="small">${r.examples.every((e) => e.held === true) ? `Held by ${r.examples.length} examples, all true on the shop` : r.examples.some((e) => e.held === false) ? `<span class="pill amber">Broken</span> ${r.examples.filter((e) => e.held === false).length} of ${r.examples.length} examples are not true on the shop` : `${r.examples.length} examples, not all tried on the shop yet`}</summary><ol class="small" style="font-weight:400">${r.examples.map((e) => `<li>${e.held === true ? "✓" : e.held === false ? "✗" : "…"} ${esc(e.situation)} ${esc(e.action)} <strong>${esc(e.result)}</strong>${e.got ? ` <span class="muted">On the shop: ${esc(e.got)}</span>` : ""}</li>`).join("")}</ol></details>` : ""}</th>
 <td>${r.setting ? esc(r.setting) : '<span class="muted">None</span>'}</td>
 <td><span class="pill ${KEPT[r.kept_as][0]}">${KEPT[r.kept_as][1]}</span></td>
 <td>${r.kept_as === "answer" ? '<span class="muted">Not counted</span>' : r.checked === null ? '<span class="muted">Not known</span>' : count(r.checked)}</td>

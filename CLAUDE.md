@@ -33,6 +33,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## Rules and the rules desk (22 Dec 2026)
 - A team's decision is a rule, not a comment. It is proposed in the register (`ati/rule-register.mjs`), gets its own ticket with the label `rule` on the team's board, and is in force only after a named person's yes at the one rules desk (`/ati/desk`, service picked at the top).
 - The ticket follows the desk: the relay sets Validated after that yes and moves a rule's ticket back when it was set by hand. A rule is never in force because of a ticket's status.
+- A rule is held by its examples: a situation, one action and the result that must follow, in plain sentences (`ontology/rule-examples.json`). Each example is tried on a fresh copy of the real shop on every pull request (`Real shop`) and every hour on the shop itself by the QA agent; the desk shows per rule whether its examples are true. No "Given, When, Then" labels; the three parts are the principle.
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
 ## Words
