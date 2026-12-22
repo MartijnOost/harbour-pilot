@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { writeFileSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
-import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, draftKind, kindBranch, titleOf, LAND, DRAFT, VERIFY, ASK, READ, SAME, KIND, deployedHere } from "./change-request.mjs"
+import { makeChangeRequests, checkLanding, partTicket, landText, ground, draftCode, draftKind, kindBranch, titleOf, LAND, DRAFT, VERIFY, ASK, READ, SAME, KIND, CHANGED, deployedHere } from "./change-request.mjs"
 import { carryOut, MOVES } from "./catalogue-change.mjs"
 import { look } from "./system-picture.mjs"
 import { REPO } from "./code-explorer.mjs"
@@ -975,4 +975,86 @@ test("a drafted kind of step says which call the shop's own rules refuse the tea
   const got = await draftKind({ need: "Set a price.", request: ORIGIN, model: async () => kindText(draft) })
   assert.ok(got.needs_rights.includes("POST /admin/price-lists"), "a call outside the team's rights in the shop is named")
   assert.ok(!got.needs_rights.some((c) => c.startsWith("GET /admin/products")), "a call the shop allows is not")
+})
+
+// ---- A decision can be changed ---------------------------------------------------------------------
+
+/** A request whose data part is stuck, asked of its team, with the comments a test gives it. */
+async function decided({ first, later, lands }) {
+  const shop = await standInShop()
+  const tickets = [], seen = { lands: [], changed: [] }, thread = [{ at: "2026-12-20T20:30:00Z", who: "Bo", text: first.text }]
+  let n = 0
+  const changes = makeChangeRequests({ look: () => look({ api: shop.url, key: "pk" }), wait: async () => {}, now: () => new Date("2026-12-20T20:00:00Z"),
+    model: async (system, user) => {
+      if (system === LAND) { seen.lands.push(user); return JSON.stringify(lands[Math.min(n++, lands.length - 1)]) }
+      if (system === ASK) return JSON.stringify({ question: "How do the products get their pictures?", options: ["Tell me where they are.", "You add them by hand."], recommended: 2, why: "y" })
+      if (system === READ) return JSON.stringify(first.read)
+      if (system === CHANGED) { seen.changed.push(user); return JSON.stringify(later.read) }
+      return JSON.stringify({ same: null, why: "x" })
+    },
+    ticket: async (x) => { tickets.push(x); return { created: true, key: "CAT-9", linked: [] } },
+    comments: async (key, since) => thread.filter((c) => c.at > since) })
+  const taken = changes.take({ request: R1, as: AS, product: "shop" })
+  await taken.done
+  await changes.listen()
+  return { shop, changes, tickets, seen, thread, ref: taken.ref, part: () => changes.find(taken.ref).parts.find((p) => p.way === "data"), said: () => tickets.filter((t) => t.count === false).map((t) => t.description) }
+}
+const NO_STEPS = { ...LANDED, data: { needed: true, why: "x", steps: [] }, code: { needed: false } }
+const WITH_STEPS = { ...LANDED, code: { needed: false } }
+
+test("a team changes its decision in a later comment: the agent says what changed, and works it out again with what they say now", async () => {
+  const w = await decided({ first: { text: "Marketing adds them by hand.", read: { decision: "by_hand", said: "Marketing adds the pictures by hand." } }, later: { read: { decision: "again", said: "Marketing has no pictures. Use the aisle of each product." } }, lands: [NO_STEPS, WITH_STEPS] })
+  try {
+    assert.equal(w.part().question.answered.decision, "by_hand")
+    const before = w.said().length
+    // Nothing new on the ticket: nothing is read by the model, nothing is said.
+    await w.changes.listen()
+    assert.equal(w.seen.changed.length, 0); assert.equal(w.said().length, before)
+    // A person writes again.
+    w.thread.push({ at: "2026-12-20T21:00:00Z", who: "Anna", text: "Change of plan: marketing has no pictures. Use the aisle of each product." })
+    await w.changes.listen()
+    assert.match(w.seen.changed[0], /WHAT THE TEAM DECIDED THEN\nThey make the change by hand: Marketing adds the pictures by hand\./)
+    assert.match(w.seen.changed[0], /Anna: Change of plan/); assert.doesNotMatch(w.seen.changed[0], /Bo: Marketing adds them/, "only what was written since")
+    const r = w.changes.find(w.ref), whats = r.steps.map((x) => x.what)
+    const step = r.steps.find((x) => x.what === "Catalogue and stock changed its earlier decision on CAT-9")
+    assert.equal(step.reason, "Before: Marketing adds the pictures by hand. Now: Marketing has no pictures. Use the aisle of each product.")
+    assert.ok(whats.includes("The developer agent works it out again, with what the team says now"))
+    // The model is told what the team says now, and that it replaces the earlier answer.
+    assert.match(w.seen.lands.at(-1), /Marketing has no pictures\. Use the aisle of each product\. \(This replaces what they said before: Marketing adds the pictures by hand\.\)/)
+    assert.equal(r.said.filter((x) => x.key === "CAT-9").length, 1, "one statement from this ticket, the latest")
+    assert.equal(w.part().steps.length, 4); assert.deepEqual([w.part().question.answered.decision, w.part().question.answered.changed], ["again", true])
+    const said = w.said().slice(before)
+    assert.match(said[0], /^Developer agent: Understood, that changes the earlier decision\. I work the change out again with what you say now/)
+    assert.match(said.at(-1), /^Developer agent: With what you said, I prepared 4 steps\./)
+    // Read once: looking again reads nothing new.
+    await w.changes.listen(); assert.equal(w.seen.changed.length, 1)
+  } finally { await w.shop.close() }
+})
+
+test("a later comment that changes nothing gets no reply and no step", async () => {
+  const w = await decided({ first: { text: "We do it by hand.", read: { decision: "by_hand", said: "They do it by hand." } }, later: { read: { decision: "same", said: "" } }, lands: [NO_STEPS] })
+  try {
+    const before = w.said().length, steps = w.changes.find(w.ref).steps.length
+    w.thread.push({ at: "2026-12-20T21:00:00Z", who: "Anna", text: "Thanks, noted for the sprint." })
+    await w.changes.listen()
+    assert.equal(w.seen.changed.length, 1); assert.equal(w.said().length, before); assert.equal(w.changes.find(w.ref).steps.length, steps)
+    assert.equal(w.part().question.answered.decision, "by_hand")
+    // The same decision in other words changes nothing either.
+    w.thread.push({ at: "2026-12-20T22:00:00Z", who: "Bo", text: "As said: by hand." })
+    await w.changes.listen()
+    assert.equal(w.said().length, before)
+  } finally { await w.shop.close() }
+})
+
+test("steps that waited for a yes are withdrawn when the team now makes the change by hand", async () => {
+  const w = await decided({ first: { text: "Use the aisle of each product.", read: { decision: "again", said: "Use each product's aisle." } }, later: { read: { decision: "by_hand", said: "They add them by hand after all." } }, lands: [NO_STEPS, WITH_STEPS] })
+  try {
+    assert.equal(w.part().steps.length, 4, "prepared after the first answer")
+    w.thread.push({ at: "2026-12-20T21:00:00Z", who: "Bo", text: "On second thought we do this by hand." })
+    await w.changes.listen()
+    assert.equal(w.part().steps, undefined)
+    assert.match(w.said().at(-1), /^Developer agent: Understood, that changes the earlier decision\. You make this change by hand\. The steps I had prepared are withdrawn: a yes in the earlier mail no longer does anything\. I do nothing more on this part\.$/)
+    const yes = await w.changes.decided(w.ref, "do-it", "Yes, make this change.")
+    assert.equal(yes.failed, "not known", "a yes from the earlier mail changes nothing")
+  } finally { await w.shop.close() }
 })

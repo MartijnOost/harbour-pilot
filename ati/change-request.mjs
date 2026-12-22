@@ -117,11 +117,11 @@ At most 4 edits per file.`
 
 export const KIND = `You are the developer agent of Harbour Group, a food retailer. A change to the shop's data was asked for, and you could not prepare it: none of the kinds of step you have can make it. You now draft that missing kind of step, for the platform's people to review. They decide whether it goes in; until then nothing changes.
 
-A kind of step lives in one file, catalogue-change.mjs, in four places: the list MOVES (what you are told you may use), inWords (the step in plain words for the person who says yes), checkPlan (what code checks before anyone is asked: the products named are sold, each value is of the right form), and carryOut (the calls to the shop, made after a person's yes, with the team's own rights). Every call carryOut makes must be in catalogue-contract.json, the cut of the shop's Admin API that the team of Catalogue and stock allows. The shop is Medusa 2. A product is changed with POST /admin/products/{id}, whose body holds only the fields to change. A product's own fields include subtitle, material, origin_country (a two-letter country code in lower case, such as "nl"), hs_code, weight, and metadata (an object of short texts).
+A kind of step lives in one file, catalogue-change.mjs, in four places: the list MOVES (what you are told you may use), inWords (the step in plain words for the person who says yes), checkPlan (what code checks before anyone is asked: the products named are sold, each value is of the right form), and carryOut (the calls to the shop, made after a person's yes, with the team's own rights). Every call carryOut makes must be in catalogue-contract.json, the cut of the shop's Admin API that the team of Catalogue and stock allows. The shop is Medusa 2. A product is changed with POST /admin/products/{id}, whose body holds only the fields to change. A product's own fields include subtitle, material, origin_country (a two-letter country code in lower case, such as "nl"), hs_code, weight, thumbnail (the address of its main picture), images (a list of { url }), and metadata (an object of short texts).
 
-Make the kind as narrow as the need: one field, or a few named fields, never "any field". Check each value in checkPlan: its form and its length. A step that was already done is not done twice. Follow the style of the code around it. Add to the contract only the calls the new kind needs, and remove nothing. The test "the kinds of step and the contract say the same" in catalogue-change.test.mjs lists every kind of step and every call that writes, in order: add the new ones there too, and change nothing else in that file.
+Make the kind as narrow as the need: one field, or a few named fields, never "any field". Check each value in checkPlan: its form and its length. A value that is an address is accepted only when it is an https address of the shop itself: it starts with the shop's own address, taken from process.env.SHOP_URL, never an address of another site. A step that was already done is not done twice. Follow the style of the code around it. Add to the contract only the calls the new kind needs, and remove nothing. The test "the kinds of step and the contract say the same" in catalogue-change.test.mjs lists every kind of step and every call that writes, in order: add the new ones there too, and change nothing else in that file.
 
-You also write a new test file for the kind. It uses node:test and node:assert/strict, imports from "./catalogue-change.mjs", and touches no network: give checkPlan a small "data" object made in the test (products as { readable: true, count, items: [{ name }] }), and give carryOut a stand-in fetchFn that answers the calls and records them. It shows that a good step passes and is carried out with the right calls, and that a wrong value and an unknown product are refused.
+You also write a new test file for the kind. It uses node:test and node:assert/strict, imports from "./catalogue-change.mjs", and reaches nothing outside this machine. Give checkPlan a small "data" object made in the test (products as { readable: true, count, items: [{ name }] }). Carry the step out against the stand-in shop: const shop = await standInShop() from "./standin-shop.mjs", then carryOut(steps, { api: shop.url, token: "catalogue@harbour.test" }), and close it with await shop.close() in a finally. Its products are in shop.db.products (title, id), and it records its calls in shop.db.calls. The stand-in holds the team to the shop's own rights, so a call the shop would refuse fails your test. That is wanted: never work around a refusal with a fetchFn of your own; say in "widens" which right the shop has to give first. The test shows that a good step passes and is carried out, and that a wrong value and an unknown product are refused.
 
 When one of the open proposals already adds this kind, do not draft it again: name it in "same_as".
 
@@ -360,6 +360,12 @@ export const READ = `You are the developer agent of Harbour Group, a food retail
 What you can do yourself is only this: work the change out again with what they said, and then either prepare steps for the shop's data of the kinds you know, or draft a change to the shop front's code, or ask them again. You cannot upload, send, post lists, attach files or do anything else.
 "reply" is only used when the decision is "unclear": then it is one plain question back to them, or a short answer to what they asked. Never promise anything in it.
 Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "unclear", "said": "what they told you, as information you can use, in one or two plain sentences", "reply": "only for unclear: your question back, in plain words"}`
+
+/** After a team decided: did a later comment change that decision? */
+export const CHANGED = `You are the developer agent of Harbour Group, a food retailer. A team decided something on its ticket earlier, and you acted on it. People wrote on the ticket again since. Work out whether they changed that decision.
+"again": they now give you information or a choice that lets you work the change out again, in place of what was decided. "by_hand": they now make the change themselves. "drop": the change is now not made at all. "same": nothing they wrote changes the earlier decision: a remark, a thank-you, a question to someone else, or the same decision in other words.
+Only a clear statement by a person changes a decision. In doubt it is "same".
+Answer with JSON only: {"decision": "again" | "by_hand" | "drop" | "same", "said": "what they say now, as information you can use, in one or two plain sentences; empty for same"}`
 
 /** A new request, and the ones already on the boards: is it one of them? */
 export const SAME = `You are the developer agent of Harbour Group, a food retailer. A new request for a change to the online shop came in. Below are the requests already on the teams' boards and not finished. Decide whether the new request asks for the same change as one of them: the same outcome for customers, in other words or from another team. A new request that asks for part of what one of them already asks is the same too: that one covers it. A new request that asks for clearly more, or for something else, is not the same.
@@ -685,6 +691,11 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     const lastRound = (q.rounds ?? 1) >= 2
     await comment(r, p, ["Developer agent: Thank you. I work the change out again with what you said, and write here what I can prepare."])
     step(r, "The developer agent works it out again, with what the team said")
+    await workAgain(r, p, lastRound)
+  }
+
+  /** Works a part out again with what its team said, and writes on the ticket what could be prepared. */
+  async function workAgain(r, p, lastRound) {
     await work(r, true)
     const again = r.parts.find((x) => x.way === p.way && x.service === p.service) ?? p
     const ready = again.way === "data" ? again.steps : again.proposal
@@ -693,6 +704,66 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     if (ready) await comment(r, again, [again.way === "data" ? `Developer agent: With what you said, I prepared ${plural(again.steps.length, "step")}. A person of your team gets them to say yes or no; nothing changes before that.` : "Developer agent: With what you said, I drafted a change. Its draft pull request follows here."])
     else if (lastRound && !again.missing) await comment(r, again, [`Developer agent: I worked it out again with what you said, but I still cannot prepare this part. ${sentences(again.way === "data" ? again.no_steps : again.no_draft, 450) || "I have no step for it."} It stays with you, to do by hand.`])
     await askStuck(r)
+  }
+
+  /**
+   * After a team decided, its ticket is still read: a person can change the decision in a later comment. The agent
+   * then says what changed, on the ticket and on the trail, and acts on the new decision. A comment that changes
+   * nothing gets no reply.
+   */
+  async function relisten(r, p) {
+    const q = p.question
+    if (!comments || !q?.answered || q.open || p.closed || q.answered.decision === "closed") return
+    const got = await Promise.resolve(comments(p.key, q.seen_to ?? q.answered.at)).catch(() => null)
+    const said = Array.isArray(got) ? got : got?.comments
+    if (!Array.isArray(said)) return
+    if (typeof got?.status === "string" && /^(done|closed|resolved)$/i.test(got.status.trim())) { p.closed = p.closed ?? at(); save(); return }
+    const fresh = said.filter((c) => typeof c?.text === "string" && c.text.trim() && typeof c.at === "string")
+    if (!fresh.length) return
+    const last = fresh.map((c) => c.at).sort().at(-1)
+    const before = q.answered
+    let d = null
+    try {
+      const user = ["YOUR QUESTION THEN", q.text, "", "WHAT THE TEAM DECIDED THEN", `${before.decision === "by_hand" ? "They make the change by hand" : before.decision === "drop" ? "The change is not made" : "They gave information, and you worked the change out again"}: ${before.said}`, "", "WHAT PEOPLE WROTE ON THE TICKET SINCE", ...fresh.map((c) => `${clip(c.who, 60) || "Someone"}: ${clip(c.text, 1500)}`)].join("\n")
+      d = await readable(() => model(CHANGED, user, { fixture: "CHANGE_CHANGED_FIXTURE", max_tokens: 600 }))
+    } catch (error) {
+      // Tried again on the next look, three times; then these comments are left unread, so one bad read cannot go on for days.
+      q.reread_fails = (q.reread_fails ?? 0) + 1
+      if (q.reread_fails >= 3) { q.seen_to = last; q.reread_fails = 0 }
+      save()
+      log(`Change request ${r.ref}: a new comment on ${p.key} could not be read (${clip(error.message ?? error, 100)}).`)
+      return
+    }
+    q.seen_to = last; q.reread_fails = 0; save()
+    const decision = ["again", "by_hand", "drop"].includes(d?.decision) ? d.decision : "same"
+    const told = plain(d?.said, 500)
+    if (decision === "same" || !told || (decision === before.decision && decision !== "again")) {
+      log(`Change request ${r.ref}: a new comment on ${p.key} does not change the decision ("${before.decision}").`)
+      return
+    }
+    q.changes = [...(q.changes ?? []), { at: at(), from: before.decision, to: decision, was: clip(before.said, 300), said: told }].slice(-5)
+    q.answered = { at: at(), decision, said: told, changed: true }
+    // What this team said before no longer counts: what it says now takes its place.
+    r.said = [...(r.said ?? []).filter((x) => x.key !== p.key), { team: labelOf(p), key: p.key, text: `${decision === "by_hand" ? "They make their part by hand. " : decision === "drop" ? "They will not make their part. " : ""}${told} (This replaces what they said before: ${clip(before.said, 200)})` }]
+    save()
+    step(r, `${labelOf(p)} changed its earlier decision on ${p.key}`, `Before: ${clip(before.said, 240)} Now: ${told}`)
+    log(`Change request ${r.ref}: ${p.key}: the decision changed from "${before.decision}" to "${decision}": ${clip(told, 160)}`)
+    if (decision === "by_hand" || decision === "drop") {
+      // Steps that still waited for a yes are withdrawn: a yes in an old mail must not carry them out any more.
+      const waited = p.way === "data" && p.steps && !p.outcome
+      if (waited) { delete p.steps; delete p.lines; p.no_steps = "The team changed its decision, and the prepared steps were withdrawn." }
+      save()
+      await comment(r, p, [`Developer agent: Understood, that changes the earlier decision. ${decision === "by_hand" ? "You make this change by hand." : "This change is not made."}${waited ? " The steps I had prepared are withdrawn: a yes in the earlier mail no longer does anything." : ""} I do nothing more on this part.`])
+      await askStuck(r)
+      return
+    }
+    // A new start for this part: one more question may be asked, and a missing kind of step may be drafted or joined again.
+    q.rounds = Math.min(q.rounds ?? 1, 1)
+    delete p.kind; delete p.kind_tries; delete p.revisited
+    save()
+    await comment(r, p, ["Developer agent: Understood, that changes the earlier decision. I work the change out again with what you say now, and write here what I can prepare."])
+    step(r, "The developer agent works it out again, with what the team says now")
+    await workAgain(r, p, false)
   }
 
   /** Reads the system, works out where the change lands, and drafts the code's part. Asks the model twice at most. */
@@ -911,7 +982,11 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       let n = 0
       for (const r of requests) {
         if (now() - Date.parse(r.at) > 14 * 86400e3 || busy.has(r.ref)) continue
-        for (const p of r.parts) if (p.question?.open) { n++; await once(r.ref, () => listen(r, p)).catch(() => {}) }
+        for (const p of r.parts) {
+          if (p.question?.open) { n++; await once(r.ref, () => listen(r, p)).catch(() => {}) }
+          // A decision can be changed: a decided ticket is still read, until it is done.
+          else if (p.key && p.question?.answered && !p.closed && !p.outcome) { await once(r.ref, () => relisten(r, p)).catch((error) => log(`Change request ${r.ref}: reading ${p.key} again failed (${clip(error?.message ?? error, 100)}).`)) }
+        }
       }
       return n
     },
