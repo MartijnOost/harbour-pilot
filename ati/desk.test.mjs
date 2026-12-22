@@ -18,10 +18,10 @@ const checks = {
 const q = (over) => ({ id: "q1", about: "Promotions that run together", question: "May promotions that run at the same time give more than one promotion may?", why_it_matters: "A member got 37% off.", yes_no: true, today: "yes", if_yes: "They may.", if_no: "They may not.", ...over })
 const view = (over = {}) => deskView({ register, confirmed, checks, questions: [], people: [], others: [], ...over })
 
-test("the wording file names the six rules the shop checks, each once", () => {
+test("the wording file names the seven rules the shop checks, each once", () => {
   assert.deepEqual(register.service, { id: "promotions-pricing", label: "Promotions & Pricing" })
-  assert.deepEqual(register.rules.map((r) => r.id), ["max-percentage", "percentage-only", "needs-campaign", "campaign-window", "own-brand", "team-rights"])
-  assert.equal(new Set(register.rules.map((r) => r.name)).size, 6)
+  assert.deepEqual(register.rules.map((r) => r.id), ["max-percentage", "together-limit", "percentage-only", "needs-campaign", "campaign-window", "own-brand", "team-rights"])
+  assert.equal(new Set(register.rules.map((r) => r.name)).size, 7)
   // Every id here is one the shop counts a check under, so no wording can drift away from a rule that exists.
   const shop = readFileSync(new URL("../backend/apps/backend/src/lib/harbour-rules.ts", import.meta.url), "utf8")
   const counted = [...shop.matchAll(/countCheck\("([a-z-]+)"/g)].map((m) => m[1])
@@ -55,16 +55,16 @@ test("a rule kept as data shows the value the team confirmed, not the one in the
   assert.deepEqual(view().checks, { since: "2026-12-17T19:52:03.000Z", total: 2057, on_data: 310, share_on_data: 15.1 })
 })
 
-test("with the real rules file, one of six rules is kept as data", () => {
+test("with the real rules file, one of seven rules is kept as data", () => {
   const rules = view({ confirmed: confirmedRules() }).rules
   assert.deepEqual(rules.filter((r) => r.kept_as === "data").map((r) => r.id), ["max-percentage"])
-  assert.equal(rules.length, 6)
+  assert.equal(rules.length, 7)
 })
 
 test("when the shop does not answer, the rules still show, without counts", () => {
   const v = view({ checks: null })
   assert.equal(v.checks, null)
-  assert.deepEqual(v.rules.map((r) => r.checked), [null, null, null, null, null, null])
+  assert.deepEqual(v.rules.map((r) => r.checked), [null, null, null, null, null, null, null])
   assert.match(deskPage(v), /the shop did not answer just now, so the counts are not shown/)
 })
 
@@ -72,7 +72,7 @@ test("a rule nobody worded yet still shows, under its own id", () => {
   const v = view({ checks: { ...checks, by_rule: { ...checks.by_rule, "new-limit": { confirmed: 0, built_in: 4 } } }, confirmed: [...confirmed, { id: "min-margin", statement: "A promotion keeps a margin.", enforce: { kind: "max_percentage", value: 5 } }] })
   assert.deepEqual(v.rules.find((r) => r.id === "new-limit"), { id: "new-limit", name: "new-limit", rule: "Not worded for people yet.", setting: "", kept_as: "code", checked: 4, unworded: true })
   assert.deepEqual(v.rules.find((r) => r.id === "min-margin"), { id: "min-margin", name: "min-margin", rule: "A promotion keeps a margin.", setting: "", kept_as: "data", checked: 0, unworded: true })
-  assert.equal(v.rules.length, 8)
+  assert.equal(v.rules.length, 9)
 })
 
 test("an answer of the team leaves the waiting list and shows among the rules in force", () => {
@@ -85,7 +85,7 @@ test("an answer of the team leaves the waiting list and shows among the rules in
   ]
   const v = view({ questions: [answered, q({ id: "open" })], held })
   assert.deepEqual(v.waiting.map((w) => w.id), ["open"])
-  assert.deepEqual(v.rules.slice(6), [
+  assert.deepEqual(v.rules.slice(7), [
     { id: "answer-1", name: "Promotions that run together", rule: "They may not. (meant: a customer never gets more than the maximum)", setting: "", kept_as: "answer", checked: null },
     { id: "answer-2", name: "Answer of the team", rule: "A campaign belongs to one brand.", setting: "", kept_as: "answer", checked: null },
   ], "the rule kept as data has its own row already, and is not listed twice")
@@ -131,11 +131,11 @@ test("without a place to answer, a question that needs its own wording carries n
   assert.doesNotMatch(deskPage(view({ questions: [q({ yes_no: false })] })), /Answer on the Harbour page|>Open</)
 })
 
-test("the page shows the six rules with their setting, where they are kept and how often they were checked", () => {
+test("the page shows the seven rules with their setting, where they are kept and how often they were checked", () => {
   const page = deskPage(view({ others: ["Catalogue and stock", "Orders, picking and delivery"] }))
   assert.match(page, /<h2>Rules in force for Promotions &amp; Pricing<\/h2>/)
-  assert.match(page, /6 rules\. 1 is kept as data, 5 are still in the shop&#39;s code\.|6 rules\. 1 is kept as data, 5 are still in the shop's code\./)
-  assert.equal((page.match(/<th scope="row">/g) ?? []).length, 6)
+  assert.match(page, /7 rules\. 1 is kept as data, 6 are still in the shop&#39;s code\.|7 rules\. 1 is kept as data, 6 are still in the shop's code\./)
+  assert.equal((page.match(/<th scope="row">/g) ?? []).length, 7)
   assert.match(page, /<strong>Maximum discount\.<\/strong> A promotion may give at most the maximum discount\.<\/th>\n<td>Maximum discount: 25%<\/td>\n<td><span class="pill green">Data<\/span><\/td>\n<td>310<\/td>/)
   assert.match(page, /<strong>Team rights\.<\/strong>[^]*?<span class="pill grey">Code<\/span><\/td>\n<td>1,505<\/td>/)
   assert.match(page, /since the shop was last started, on 17 December(?: at|,) 20:52\. 310 of 2,057 checks ran on rules kept as data \(15\.1%\)\./)
