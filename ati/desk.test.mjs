@@ -90,7 +90,7 @@ test("an answer of the team leaves the waiting list and shows among the rules in
     { id: "answer-2", name: "Answer of the team", rule: "A campaign belongs to one brand.", setting: "", kept_as: "answer", checked: null },
   ], "the rule kept as data has its own row already, and is not listed twice")
   const page = deskPage(v)
-  assert.match(page, /8 rules\. 1 is kept as data, 5 are still in the shop's code, 2 are an answer of the team\./)
+  assert.match(page, /9 rules\. 1 is kept as data, 6 are still in the shop's code, 2 are an answer of the team\./)
   assert.match(page, /<strong>Promotions that run together\.<\/strong> They may not\. \(meant: a customer never gets more than the maximum\)<\/th>\n<td><span class="muted">None<\/span><\/td>\n<td><span class="pill line">Answer<\/span><\/td>\n<td><span class="muted">Not counted<\/span><\/td>/)
   assert.match(page, /Kept as an answer: the team confirmed it in answer to a question\./)
   assert.doesNotMatch(deskPage(view()), /Kept as an answer/, "said only when there is one")
