@@ -29,6 +29,7 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
   const deskOf = (rule) => `${base}/ati/desk?service=${rule.service}#${rule.id}`
   const shown = (r) => ({ ...r, desk: deskOf(r), ...(r.ticket ? { ticket_url: BROWSE + r.ticket } : {}) })
   const confirmedListeners = []
+  let touches = () => []
 
   /** Opens the rule's ticket, once. A ticket that could not be opened is tried again on the next look. */
   async function open(rule) {
@@ -57,6 +58,8 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
     inForce: (service) => rules.filter((r) => r.service === service && r.state === "in force").map(shown),
     /** Called with (rule, replaced) each time a rule comes into force. */
     onConfirmed: (fn) => { confirmedListeners.push(fn) },
+    /** Says which requests a rule touches when it comes into force: (rule, replaced) => [{ ref, key, team }]. */
+    touchedBy: (fn) => { touches = fn },
 
     /**
      * Proposes a rule. The same rule proposed twice is one rule. Resolves to the rule, or null when nothing
@@ -94,12 +97,23 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
       if (replaced) { replaced.state = "replaced"; replaced.replaced_by = rule.id; replaced.replaced_at = at() }
       save()
       log(`Rule ${rule.id} is in force, confirmed by a named person of ${labelOf(rule.service)}${replaced ? `; it replaces ${replaced.id}` : ""}.`)
+      // What the person sees straight after the yes: what was done, and what now follows.
+      const done = [`The rule is in force since now, confirmed by ${person.name}.`]
+      if (replaced) done.push(`It replaces: "${replaced.statement}"${replaced.ticket ? ` (${replaced.ticket})` : ""}. That rule stays readable as replaced.`)
+      let moved = null
       if (rule.ticket && follow) {
-        const moved = await Promise.resolve(follow(rule.ticket, true)).catch(() => null)
+        moved = await Promise.resolve(follow(rule.ticket, true)).catch(() => null)
         rule.ticket_follows = !!moved; save()
       }
-      for (const fn of confirmedListeners) await Promise.resolve(fn(shown(rule), replaced ? shown(replaced) : null)).catch((error) => log(`After rule ${rule.id}: ${clip(error?.message ?? error, 120)}`))
-      return { status: 200, message: replaced ? "Confirmed. The rule is in force and replaces the earlier one." : "Confirmed. The rule is in force.", rule: shown(rule) }
+      done.push(!rule.ticket ? "Its ticket is not there yet; it is opened on the next look." : moved ? `Its ticket ${rule.ticket} is on ${moved.status ?? "Validated"}.` : `Its ticket ${rule.ticket} could not be moved yet; that is tried again within five minutes.`)
+      let touched = []
+      try { touched = touches(shown(rule), replaced ? shown(replaced) : null) ?? [] } catch { touched = [] }
+      done.push(touched.length
+        ? `The developer agent now works ${touched.length === 1 ? "this request" : "these requests"} out again with the rule, and writes on the ticket what it can prepare: ${touched.map((t) => `${t.ref}${t.key ? ` (${t.key})` : ""}`).join(", ")}. That takes a few minutes.`
+        : "No open request rests on this rule. The developer agent reads it from now on for every request.")
+      // The work that follows runs on its own: the person does not wait for it.
+      const settled = (async () => { for (const fn of confirmedListeners) await Promise.resolve(fn(shown(rule), replaced ? shown(replaced) : null)).catch((error) => log(`After rule ${rule.id}: ${clip(error?.message ?? error, 120)}`)) })()
+      return { status: 200, message: replaced ? "Confirmed. The rule is in force and replaces the earlier one." : "Confirmed. The rule is in force.", rule: shown(rule), done, touched, settled }
     },
 
     /** A named person sets a proposal aside. */
@@ -251,11 +265,23 @@ ${canName ? `<h3>Add a person</h3>
       body.why = (document.querySelector('input[data-why="' + b.dataset.id + '"]') || {}).value || "";
       if (body.statement.trim().length < 8) { tell("Write the rule as one plain sentence first."); return; }
     }
-    b.disabled = true;
+    const was = b.textContent;
+    b.disabled = true; b.setAttribute("aria-busy", "true");
+    b.textContent = { confirm: "Confirming…", withdraw: "Setting aside…", propose: "Proposing…" }[b.dataset.do];
+    tell("One moment: this is being done.");
     const r = await fetch("/ati/desk/rules/" + b.dataset.do, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    tell(j.message || j.error || "That did not work.");
-    if (r.ok) setTimeout(() => location.reload(), 900); else b.disabled = false;
+    b.removeAttribute("aria-busy"); b.textContent = was;
+    if (!r.ok) { tell(j.error || "That did not work."); b.disabled = false; return; }
+    // What was done stays on the page until the person asks for the desk as it is now.
+    said.hidden = false; said.textContent = "";
+    const head = document.createElement("strong"); head.textContent = j.message || "Done."; said.appendChild(head);
+    const list = document.createElement("ul");
+    (j.done || []).forEach((line) => { const li = document.createElement("li"); li.textContent = line; list.appendChild(li); });
+    if (list.children.length) said.appendChild(list);
+    const again = document.createElement("button"); again.type = "button"; again.className = "btn plain"; again.textContent = "Show the desk as it is now"; again.addEventListener("click", () => location.reload()); said.appendChild(again);
+    const item = b.closest("article"); if (item) item.querySelectorAll("button").forEach((x) => { x.disabled = true; });
+    said.scrollIntoView({ block: "center" });
   });
   const add = document.getElementById("padd");
   if (add) add.addEventListener("click", async () => {
