@@ -26,7 +26,7 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
   const save = () => { if (file) { try { writeFileSync(file, JSON.stringify(rules, null, 1)) } catch (error) { log(`The rules could not be kept: ${clip(error.message, 100)}`) } } }
   const at = () => now().toISOString()
   const labelOf = (service) => services[service] ?? service
-  const deskOf = (rule) => `${base}/ati/desk/rules/${rule.service}#${rule.id}`
+  const deskOf = (rule) => `${base}/ati/desk?service=${rule.service}#${rule.id}`
   const shown = (r) => ({ ...r, desk: deskOf(r), ...(r.ticket ? { ticket_url: BROWSE + r.ticket } : {}) })
   const confirmedListeners = []
 
@@ -131,8 +131,15 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
   }
 }
 
-/** The page of one service's rules: in force, waiting for a yes, and what was replaced. */
-export function rulesPage({ service, label, rules, people = [], nonce = "", canName = false }) {
+/** One rules desk for every service: the links that switch between them, with the one that is open marked. */
+export const DESK_HOME = "promotions-pricing"
+export function deskSwitch(services, current) {
+  const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;border:1px solid #1d5fbf;text-decoration:none;${id === current ? "background:#1d5fbf;color:#fff" : "color:#1d5fbf"}">${esc(label)}</a>`).join("")}</nav>`
+}
+
+/** The rules desk for one service: in force, waiting for a yes, and what was replaced. */
+export function rulesPage({ service, label, rules, people = [], nonce = "", canName = false, services = null }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const day = (t) => (t ? String(t).slice(0, 10) : "")
   const link = (r) => (r.ticket ? ` · <a href="${esc(r.ticket_url)}" rel="noopener">${esc(r.ticket)}</a>` : "")
@@ -143,9 +150,10 @@ export function rulesPage({ service, label, rules, people = [], nonce = "", canN
   const inForce = rules.filter((r) => r.state === "in force")
   const earlier = rules.filter((r) => r.state === "replaced")
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Rules of ${esc(label)} · Harbour</title>
+<title>Rules desk · ${esc(label)} · Harbour</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1c2430}h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem}article{border:1px solid #d5dbe3;border-radius:10px;padding:.8rem 1rem;margin:.7rem 0}.rule{font-weight:600;margin:0 0 .3rem}.meta{color:#5a6675;font-size:.88rem;margin:0}button{font:inherit;padding:.45rem .9rem;border-radius:8px;border:1px solid #1d5fbf;background:#1d5fbf;color:#fff;cursor:pointer;margin:.6rem .5rem 0 0}button.quiet{background:#fff;color:#1d5fbf}#said{margin:.8rem 0;font-weight:600}textarea,input{font:inherit;width:100%;max-width:34rem;box-sizing:border-box;margin:.2rem 0 .5rem;padding:.35rem}#pname,#pkey{width:12rem}details{margin-top:.6rem}summary{cursor:pointer;color:#1d5fbf}.who{color:#5a6675}</style></head><body>
-<p><a href="/ati/desk">The rules desk</a></p>
+<p><strong>Rules desk</strong></p>
+${services ? deskSwitch(services, service) : ""}
 <h1>Rules of ${esc(label)}</h1>
 <p class="who" id="who">Open your own link to confirm a rule. Named people here: ${people.length ? people.map((p) => esc(p.name)).join(", ") : "nobody yet"}.</p>
 <p id="said" role="status"></p>
@@ -161,7 +169,7 @@ ${canName ? `<h2>Named people</h2><p class="meta">Adding a person takes the team
 (() => {
   const STORE = "harbour-desk-me";
   const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
-  if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname); }
+  if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
   const said = document.getElementById("said");
   if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + "."; });

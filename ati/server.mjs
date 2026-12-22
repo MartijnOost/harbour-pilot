@@ -49,7 +49,7 @@ import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
-import { makeRuleRegister, rulesPage } from "./rule-register.mjs"
+import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
 import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
 
@@ -588,8 +588,23 @@ setTimeout(() => {
     rules.propose({ service: "catalogue", statement: `Catalogue and stock may change these details of a product: ${details.map((d) => DETAIL_WORDS[d] ?? d).join(", ")}. Nothing else of a product.`, by: "the developer agent, from the shop's code", why: "This is what the shop allows the team today.", details }).catch(() => {})
   }
 }, 90e3).unref()
+const DESK_SERVICES = { [DESK_HOME]: "Promotions and Pricing", ...RULE_SERVICES }
 setTimeout(() => rules.watch().catch(() => {}), 3 * 60e3).unref()
 setInterval(() => rules.watch().catch(() => {}), 5 * 60e3).unref()
+/** The rules desk for one service: what waits for a yes, what is in force, what was replaced. Anyone may read it. */
+function rulesDesk(service, req, res, send) {
+  const inShop = shopDetails().slice().sort().join(",")
+  // A rule about what the team may change is held against the shop's own code: the desk says when they differ.
+  const view = { service, label: RULE_SERVICES[service], rules: rules.all(service).map((r) => (r.details && r.state === "in force" ? { ...r, shop: r.details.slice().sort().join(",") === inShop ? "follows" : "differs" } : r)), people: people.names(service) }
+  if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+  const nonce = randomBytes(16).toString("base64")
+  res.writeHead(200, {
+    "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+  })
+  return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256, services: DESK_SERVICES }))
+}
+
 const changes = makeChangeRequests({
   rules,
   file: new URL("./change-requests.json", import.meta.url),
@@ -1023,6 +1038,15 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
     // a program that asks for data gets data. It reads only.
+    // One desk for every service: the service is picked at the top. The earlier separate pages lead here.
+    const deskOf = req.method === "GET" && path === "/ati/desk" ? new URL(req.url, "http://x").searchParams.get("service") : null
+    if (req.method === "GET" && path.startsWith("/ati/desk/rules/") && String(req.headers.accept ?? "").includes("text/html")) {
+      const service = path.slice("/ati/desk/rules/".length)
+      if (!RULE_SERVICES[service]) return send(404, { error: "No such service." })
+      res.writeHead(302, { location: `/ati/desk?service=${service}`, "cache-control": "no-store" })
+      return res.end()
+    }
+    if (deskOf && RULE_SERVICES[deskOf]) return rulesDesk(deskOf, req, res, send)
     if (req.method === "GET" && path === "/ati/desk") {
       const view = await deskData()
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
@@ -1032,7 +1056,7 @@ createServer(async (req, res) => {
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       // A guest copy has no Harbour page of its own to answer on, so its items carry no link.
-      return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, canName: !!TEAM_KEY_SHA256, nonce }))
+      return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, canName: !!TEAM_KEY_SHA256, nonce, services: deskSwitch(DESK_SERVICES, DESK_HOME) }))
     }
     // One decision: the two rules it can become, and where it stands.
     if (req.method === "GET" && path.startsWith("/ati/desk/decision/")) {
@@ -1103,20 +1127,11 @@ createServer(async (req, res) => {
       heldAgainstOpen({ name: question.about, statement: result.choice.statement }).catch(() => {})
       return send(200, { message: "Approved. The rule is in force." })
     }
-    // The rules of one service: what waits for a yes, what is in force, what was replaced. Anyone may read it.
+    // The rules of one service as data, for a program that asks.
     if (req.method === "GET" && path.startsWith("/ati/desk/rules/")) {
       const service = path.slice("/ati/desk/rules/".length)
       if (!RULE_SERVICES[service]) return send(404, { error: "No such service." })
-      const inShop = shopDetails().slice().sort().join(",")
-      // A rule about what the team may change is held against the shop's own code: the desk says when they differ.
-      const view = { service, label: RULE_SERVICES[service], rules: rules.all(service).map((r) => (r.details && r.state === "in force" ? { ...r, shop: r.details.slice().sort().join(",") === inShop ? "follows" : "differs" } : r)), people: people.names(service) }
-      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
-      const nonce = randomBytes(16).toString("base64")
-      res.writeHead(200, {
-        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
-      })
-      return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256 }))
+      return rulesDesk(service, req, res, send)
     }
     // A named person confirms a rule, sets a proposal aside, or proposes a change to a rule. The yes is given here and nowhere else.
     if (req.method === "POST" && ["/ati/desk/rules/confirm", "/ati/desk/rules/withdraw", "/ati/desk/rules/propose"].includes(path)) {
@@ -1162,7 +1177,7 @@ createServer(async (req, res) => {
       const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name)
       if (result.status !== 200) return send(result.status, { error: result.message })
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
-      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : `/ati/desk/rules/${service}`}#me=${result.key}` } : {}) })
+      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {

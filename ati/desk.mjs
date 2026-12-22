@@ -241,7 +241,7 @@ ${REVIEW_TEXT}
  * The desk as a page. `answerUrl` is where the team answers a question today; without it the items carry no link.
  * `canName` says whether this server has a team key, so that people can be added at all.
  */
-export function deskPage(view, { answerUrl = "", canName = true, nonce = "" } = {}) {
+export function deskPage(view, { answerUrl = "", canName = true, nonce = "", services = "" } = {}) {
   const n = view.waiting.length
   const head = n === 0 ? "Nothing waits" : n === 1 ? "1 decision waits" : `${n} decisions wait`
   const oldest = view.waiting.find((w) => w.since)
@@ -290,6 +290,7 @@ ${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeUR
 <div><span class="brand">Rules desk</span><span class="muted">Overview · ${label}</span></div>
 <div class="me"><span id="who" class="small soft">Not signed in. Open your own link to sign in.</span><button id="out" class="btn plain" hidden>Sign out</button></div>
 </header>
+${services}
 
 <section class="card agent">
 <p class="label">Today</p>
