@@ -950,3 +950,22 @@ test("a draft of a kind of step that failed for a passing reason is tried again 
     assert.equal(w.changes.forKinds().length, 1)
   } finally { await w.close() }
 })
+
+test("a pull request in the shop's repository that is not the agent's own: the relay is asked to set its check, and a change is logged once", async () => {
+  const lines = [], answers = [
+    { checked: [{ number: 8, key: "SHOP-18", status: "In Review", check: "pending" }, { number: 9, key: null, status: null, check: "pending" }] },
+    { checked: [{ number: 8, key: "SHOP-18", status: "In Review", check: "pending" }, { number: 9, key: null, status: null, check: "pending" }] },
+    { checked: [{ number: 8, key: "SHOP-18", status: "Validated", check: "success" }] },
+    null,
+  ]
+  let asked = 0
+  const changes = makeChangeRequests({ model: async () => "{}", ticket: async () => null, others: async () => answers[asked++], log: (l) => lines.push(l) })
+  await changes.watch()
+  assert.deepEqual(lines, ['Pull request #8 in the shop\'s repository (SHOP-18, In Review): the check "Ticket validated" is pending.', 'Pull request #9 in the shop\'s repository, whose title names no ticket: the check "Ticket validated" is pending.'])
+  await changes.watch()
+  assert.equal(lines.length, 2, "nothing new, nothing said")
+  await changes.watch()
+  assert.equal(lines.at(-1), 'Pull request #8 in the shop\'s repository (SHOP-18, Validated): the check "Ticket validated" is success.')
+  await changes.watch() // the relay did not answer: nothing breaks
+  assert.equal(asked, 4); assert.equal(lines.length, 3)
+})

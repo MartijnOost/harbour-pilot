@@ -380,6 +380,12 @@ export const readComments = async (key, since) => { const r = await relay({ acti
 /** Sets the check "Ticket validated" on a branch's draft in harbour-shop, and says whether it is open, merged or closed. */
 export const reviewPull = (branch, key) => relay({ action: "review", branch, key })
 
+/**
+ * Has the relay set the check on the open pull requests in harbour-shop that are not the agent's own drafts, from
+ * the ticket each title starts with: { checked: [{ number, key, status, check }] }, or null.
+ */
+export const reviewOthers = () => relay({ action: "review-others" })
+
 /** What the receiving team's agent did with a handover, in plain words. */
 export function handed(h) {
   const them = `${h.to_label}'s agent`
