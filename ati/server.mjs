@@ -44,7 +44,7 @@ for (const level of ["warn", "error"]) {
   const original = console[level].bind(console)
   console[level] = (...args) => { original(...args); relayLog.add(`${level}: ${args.map((a) => (a instanceof Error ? a.stack ?? a.message : typeof a === "string" ? a : (() => { try { return JSON.stringify(a) } catch { return String(a) } })())).join(" ")}`) }
 }
-import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
+import { deskRegister, deskView, deskPage, decisionPage, STYLE as DESK_STYLE } from "./desk.mjs"
 import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
@@ -602,7 +602,7 @@ function rulesDesk(service, req, res, send) {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
     "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   })
-  return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256, services: DESK_SERVICES }))
+  return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256, services: DESK_SERVICES, style: DESK_STYLE }))
 }
 
 const changes = makeChangeRequests({
