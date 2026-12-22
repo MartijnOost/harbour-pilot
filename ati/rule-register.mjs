@@ -135,57 +135,126 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
 export const DESK_HOME = "promotions-pricing"
 export function deskSwitch(services, current) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
-  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;border:1px solid #1d5fbf;text-decoration:none;${id === current ? "background:#1d5fbf;color:#fff" : "color:#1d5fbf"}">${esc(label)}</a>`).join("")}</nav>`
+  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;text-decoration:none;border:1px solid ${id === current ? "#4fd1a1" : "#39424c"};${id === current ? "background:#1b2b25;color:#8ff0c8;font-weight:600" : "color:#c8d0d8"}">${esc(label)}</a>`).join("")}</nav>`
 }
 
-/** The rules desk for one service: in force, waiting for a yes, and what was replaced. */
-export function rulesPage({ service, label, rules, people = [], nonce = "", canName = false, services = null }) {
+/**
+ * The rules desk for one service: what waits for a yes, the rules in force, what was replaced, and the people.
+ * It is the same desk as for every other service: same parts, same look (the desk's own style is passed in).
+ */
+export function rulesPage({ service, label, rules, people = [], nonce = "", canName = false, services = null, style = "" }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const day = (t) => (t ? String(t).slice(0, 10) : "")
-  const link = (r) => (r.ticket ? ` · <a href="${esc(r.ticket_url)}" rel="noopener">${esc(r.ticket)}</a>` : "")
   const byId = Object.fromEntries(rules.map((r) => [r.id, r]))
-  const card = (r, extra = "") => `<article id="${esc(r.id)}"><p class="rule">${esc(r.statement)}</p>
-<p class="meta">${esc(r.id)}${link(r)}${r.from?.key ? ` · decided on <a href="https://transformaitive.atlassian.net/browse/${esc(r.from.key)}" rel="noopener">${esc(r.from.key)}</a>` : ""}${r.replaces && byId[r.replaces] ? ` · replaces: “${esc(byId[r.replaces].statement)}”` : ""}</p>${extra}</article>`
+  const ticket = (r) => (r.ticket ? `<a href="${esc(r.ticket_url)}" rel="noopener">${esc(r.ticket)}</a>` : "its ticket follows")
   const waiting = rules.filter((r) => r.state === "proposed")
   const inForce = rules.filter((r) => r.state === "in force")
   const earlier = rules.filter((r) => r.state === "replaced")
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+  const n = waiting.length
+  const head = n === 0 ? "Nothing waits" : n === 1 ? "1 rule waits for a yes" : `${n} rules wait for a yes`
+  const lead = n === 0 ? "Every rule that was proposed has its answer." : `The oldest is from ${day(waiting[0].proposed_at)}: "${waiting[0].statement}"`
+  const items = waiting.map((r) => `<article class="item" id="${esc(r.id)}">
+<div class="meta"><span class="pill amber">${r.replaces ? "Change to a rule" : "New rule"}</span><span class="muted">Proposed ${esc(day(r.proposed_at))}${r.proposed_by ? ` by ${esc(r.proposed_by)}` : ""} · ${ticket(r)}${r.from?.key ? ` · decided on <a href="https://transformaitive.atlassian.net/browse/${esc(r.from.key)}" rel="noopener">${esc(r.from.key)}</a>` : ""}</span></div>
+<div class="rule"><p>${esc(r.statement)}</p></div>
+${r.replaces && byId[r.replaces] ? `<p><span class="muted">It replaces: </span>${esc(byId[r.replaces].statement)}</p>` : ""}
+${r.why ? `<p><span class="muted">Why: </span>${esc(r.why)}</p>` : ""}
+<div class="go"><button class="btn" type="button" data-do="confirm" data-id="${esc(r.id)}">Confirm this rule</button> <button class="btn plain" type="button" data-do="withdraw" data-id="${esc(r.id)}">Set aside</button></div>
+</article>`).join("\n")
+  const rows = inForce.map((r) => `<tr id="${esc(r.id)}">
+<th scope="row">${esc(r.statement)}<details><summary class="small">Change this rule</summary><label for="t-${esc(r.id)}">The rule as it should be, in one plain sentence</label><textarea id="t-${esc(r.id)}" rows="2" maxlength="400" data-for="${esc(r.id)}"></textarea><label for="w-${esc(r.id)}">Why (optional)</label><input id="w-${esc(r.id)}" type="text" maxlength="300" data-why="${esc(r.id)}"><div class="acts"><button class="btn plain" type="button" data-do="propose" data-id="${esc(r.id)}">Propose the change</button></div><p class="tiny muted">The change gets its own ticket and waits for a yes here. Until then this rule holds.</p></details></th>
+<td>${ticket(r)}</td>
+<td>${esc(day(r.confirmed_at))}, ${esc(r.confirmed_by)}</td>
+<td>${r.shop === "follows" ? '<span class="pill green">The shop</span>' : r.shop === "differs" ? '<span class="pill amber">The shop differs</span>' : '<span class="muted">Nothing yet</span>'}</td>
+</tr>`).join("\n")
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Rules desk · ${esc(label)} · Harbour</title>
-<style>body{font:16px/1.5 system-ui,sans-serif;max-width:46rem;margin:2rem auto;padding:0 1rem;color:#1c2430}h1{font-size:1.5rem}h2{font-size:1.1rem;margin-top:2rem}article{border:1px solid #d5dbe3;border-radius:10px;padding:.8rem 1rem;margin:.7rem 0}.rule{font-weight:600;margin:0 0 .3rem}.meta{color:#5a6675;font-size:.88rem;margin:0}button{font:inherit;padding:.45rem .9rem;border-radius:8px;border:1px solid #1d5fbf;background:#1d5fbf;color:#fff;cursor:pointer;margin:.6rem .5rem 0 0}button.quiet{background:#fff;color:#1d5fbf}#said{margin:.8rem 0;font-weight:600}textarea,input{font:inherit;width:100%;max-width:34rem;box-sizing:border-box;margin:.2rem 0 .5rem;padding:.35rem}#pname,#pkey{width:12rem}details{margin-top:.6rem}summary{cursor:pointer;color:#1d5fbf}.who{color:#5a6675}</style></head><body>
-<p><strong>Rules desk</strong></p>
+<style>${style}
+textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius:8px;border:1px solid #c9d1dc}details{margin-top:8px;font-weight:400}summary{cursor:pointer}</style>
+</head>
+<body>
+<div class="page">
+<header class="top">
+<div><span class="brand">Rules desk</span><span class="muted">Overview · ${esc(label)}</span></div>
+<div class="me"><span id="who" class="small soft">Not signed in. Open your own link to sign in.</span></div>
+</header>
 ${services ? deskSwitch(services, service) : ""}
-<h1>Rules of ${esc(label)}</h1>
-<p class="who" id="who">Open your own link to confirm a rule. Named people here: ${people.length ? people.map((p) => esc(p.name)).join(", ") : "nobody yet"}.</p>
-<p id="said" role="status"></p>
-<h2>Waiting for a yes (${waiting.length})</h2>
-${waiting.map((r) => card(r, `<p class="meta">Proposed ${esc(day(r.proposed_at))}${r.proposed_by ? ` by ${esc(r.proposed_by)}` : ""}${r.why ? ` · ${esc(r.why)}` : ""}</p><button data-do="confirm" data-id="${esc(r.id)}">Confirm this rule</button><button class="quiet" data-do="withdraw" data-id="${esc(r.id)}">Set aside</button>`)).join("") || "<p>Nothing waits.</p>"}
-<h2>In force (${inForce.length})</h2>
-${inForce.map((r) => card(r, `<p class="meta">Confirmed ${esc(day(r.confirmed_at))} by ${esc(r.confirmed_by)}${r.shop === "follows" ? " · the shop follows this rule" : r.shop === "differs" ? " · <strong>the shop does not follow this rule: what it allows differs</strong>" : ""}</p><details><summary>Change this rule</summary><label>The rule as it should be, in one plain sentence<br><textarea rows="2" maxlength="400" data-for="${esc(r.id)}"></textarea></label><br><label>Why (optional)<br><input maxlength="300" data-why="${esc(r.id)}"></label><br><button data-do="propose" data-id="${esc(r.id)}">Propose the change</button><p class="meta">The change gets its own ticket and waits for a yes here. Until then this rule holds.</p></details>`)).join("") || "<p>No rule is in force yet.</p>"}
-${earlier.length ? `<h2>Replaced (${earlier.length})</h2>${earlier.map((r) => card(r, `<p class="meta">Replaced ${esc(day(r.replaced_at))}${byId[r.replaced_by] ? ` by “${esc(byId[r.replaced_by].statement)}”` : ""}</p>`)).join("")}` : ""}
-<h2>A new rule</h2>
-<label>The rule, in one plain sentence<br><textarea rows="2" maxlength="400" data-for=""></textarea></label><br><button data-do="propose" data-id="">Propose the rule</button>
-${canName ? `<h2>Named people</h2><p class="meta">Adding a person takes the team key. The person's own link is shown once, here.</p><label>Name <input id="pname" maxlength="60" autocomplete="off"></label> <label>Team key <input id="pkey" type="password" autocomplete="off"></label> <button id="padd" class="quiet">Add</button><p id="plink" class="meta"></p>` : ""}
+
+<section class="card agent">
+<p class="label">Today</p>
+<h1>${head}</h1>
+<p class="soft">${esc(lead)}</p>
+</section>
+
+<section class="card">
+<h2>Waiting for a yes</h2>
+<p class="sub">A decision of the team becomes a rule when a named person confirms it here. Each one has its own ticket, which follows this desk. Until the yes nothing changes.</p>
+<p id="said" class="said" role="status" hidden></p>
+${n ? `<div class="items">\n${items}\n</div>` : '<p class="muted">Nothing waits.</p>'}
+</section>
+
+<div class="row">
+<section class="card rules">
+<h2>Rules in force for ${esc(label)}</h2>
+<p class="sub">${inForce.length} ${inForce.length === 1 ? "rule" : "rules"}.${earlier.length ? ` ${earlier.length} earlier ${earlier.length === 1 ? "rule was" : "rules were"} replaced.` : ""}</p>
+${inForce.length ? `<div class="scroll">
+<table>
+<thead><tr><th scope="col" style="width:52%">Rule</th><th scope="col" style="width:12%">Ticket</th><th scope="col" style="width:20%">Confirmed</th><th scope="col" style="width:16%">Held by</th></tr></thead>
+<tbody>
+${rows}
+</tbody>
+</table>
+</div>` : '<p class="muted">No rule is in force yet.</p>'}
+<ul class="notes">
+<li>Held by: what in the system refuses or reports a breach of the rule. "Nothing yet" means the rule is written down and confirmed, and nothing enforces it.</li>
+${earlier.map((r) => `<li>Replaced on ${esc(day(r.replaced_at))}: "${esc(r.statement)}"${byId[r.replaced_by] ? `, by "${esc(byId[r.replaced_by].statement)}"` : ""}.</li>`).join("")}
+</ul>
+<h3>A new rule</h3>
+<label for="t-new">The rule, in one plain sentence</label>
+<textarea id="t-new" rows="2" maxlength="400" data-for=""></textarea>
+<div class="acts"><button class="btn plain" type="button" data-do="propose" data-id="">Propose the rule</button></div>
+</section>
+
+<section class="card people">
+<h2>People of ${esc(label)}</h2>
+<p class="sub">A rule is confirmed by a named person. That is why the desk knows people by name.</p>
+${people.length ? `<ul class="names">${people.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ul>` : '<p class="muted">Nobody is named yet.</p>'}
+${canName ? `<h3>Add a person</h3>
+<label for="pname">Name of the person</label>
+<input id="pname" type="text" maxlength="40" autocomplete="off">
+<label for="pkey">Team key</label>
+<input id="pkey" type="password" autocomplete="off">
+<div class="acts"><button id="padd" class="btn" type="button">Add this person</button></div>
+<p id="plink" class="small"></p>
+<p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding a person takes the team's key. The person's own link is shown once, here.</p>` : '<p class="small muted">No team key is set on this server, so nobody can be added here.</p>'}
+</section>
+</div>
+</div>
 <script nonce="${esc(nonce)}">
 (() => {
   const STORE = "harbour-desk-me";
   const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
   if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
-  const said = document.getElementById("said");
+  const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; tell(t); };
   if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + "."; });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
-    if (!key) { said.textContent = "Open your own link first: only a named person can do this."; return; }
+    if (!key) { tell("Open your own link first: only a named person can do this."); return; }
     const body = { key, id: b.dataset.id };
     if (b.dataset.do === "propose") {
       body.statement = (document.querySelector('textarea[data-for="' + b.dataset.id + '"]') || {}).value || "";
       body.why = (document.querySelector('input[data-why="' + b.dataset.id + '"]') || {}).value || "";
-      if (body.statement.trim().length < 8) { said.textContent = "Write the rule as one plain sentence first."; return; }
+      if (body.statement.trim().length < 8) { tell("Write the rule as one plain sentence first."); return; }
     }
     b.disabled = true;
     const r = await fetch("/ati/desk/rules/" + b.dataset.do, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     const j = await r.json().catch(() => ({}));
-    said.textContent = j.message || j.error || "That did not work.";
+    tell(j.message || j.error || "That did not work.");
     if (r.ok) setTimeout(() => location.reload(), 900); else b.disabled = false;
   });
   const add = document.getElementById("padd");

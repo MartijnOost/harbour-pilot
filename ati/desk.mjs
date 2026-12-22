@@ -107,7 +107,7 @@ const day = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-GB", { 
 const moment = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })
 const count = (n) => Number(n).toLocaleString("en-GB")
 
-const STYLE = `
+export const STYLE = `
 *{box-sizing:border-box}
 body{margin:0;background:#0f1211;color:#e9eeeb;font:14px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
 .page{max-width:1400px;margin:0 auto;padding:20px 24px 40px}
