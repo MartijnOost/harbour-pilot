@@ -337,6 +337,11 @@ async function main() {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
     // A second promotion that is allowed on its own (at the limit), next to the 10% one.
     const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: MAX }))
+    // The shop holds the rule when the promotion is made: one that would add up to more than the limit is refused.
+    if (extra.status === 400 && /together/i.test(String(extra.json?.message ?? ""))) {
+      observations.push({ tried: `run a 10% and a ${MAX}% promotion for the same brand at once`, as: "a brand team", api: 400, said: short(extra.json.message) })
+      return { ok: true }
+    }
     if (extra.status !== 200) return { ok: false, evidence: `Could not create the second promotion: ${extra.status}` }
     try {
       const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
