@@ -267,4 +267,26 @@ m.urllib.request.urlopen = fake3
 r = call({"action": "block", "blocker": "CAT-8", "blocked": "SHOP-12"})
 t("CAT-8 blocks SHOP-12", r == (200, {"linked": True}) and calls[-1][1].endswith("/rest/api/3/issueLink") and calls[-1][2] == {"type": {"name": "Blocks"}, "inwardIssue": {"key": "CAT-8"}, "outwardIssue": {"key": "SHOP-12"}})
 t("a ticket cannot block itself, nor one on a board the relay does not write to", call({"action": "block", "blocker": "CAT-8", "blocked": "CAT-8"})[0] == 400 and call({"action": "block", "blocker": "HR-1", "blocked": "SHOP-12"})[0] == 400)
+# ---- A rule's ticket follows the rules desk ----
+rule = {"status": "In Review", "labels": ["rule"]}
+def fake4(req, timeout=None):
+    calls.append((req.get_method(), req.full_url, json.loads(req.data.decode()) if req.data else None))
+    u = req.full_url
+    if u.endswith("?fields=status,labels"):
+        if "CAT-404" in u: raise urllib.error.HTTPError(u, 404, "Gone", {}, io.BytesIO(b"{}"))
+        return ok200(json.dumps({"fields": {"status": {"name": rule["status"]}, "labels": rule["labels"]}}).encode())
+    if u.endswith("/transitions") and req.get_method() == "GET":
+        return ok200(json.dumps({"transitions": [{"id": "2", "to": {"name": "In Review"}}, {"id": "3", "to": {"name": "Validated"}}]}).encode())
+    if u.endswith("/transitions"): rule["status"] = {"2": "In Review", "3": "Validated"}[json.loads(req.data.decode())["transition"]["id"]]; r = Reply(b""); r.status = 204; return r
+    raise AssertionError(u)
+m.urllib.request.urlopen = fake4
+rt = lambda key, confirmed: call({"action": "rule-ticket", "key": key, "confirmed": confirmed})
+t("a rule not confirmed at the desk stays where it is", rt("CAT-20", False) == (200, {"status": "In Review", "moved": False}))
+t("confirmed at the desk: the rule's ticket goes to Validated", rt("CAT-20", True) == (200, {"status": "Validated", "moved": True, "was": "In Review"}) and rule["status"] == "Validated")
+n = len(calls); t("already there: nothing is moved again", rt("CAT-20", True) == (200, {"status": "Validated", "moved": False}) and len(calls) == n + 1)
+t("put on Validated by hand without the desk: it goes back to In Review", rt("CAT-20", False) == (200, {"status": "In Review", "moved": True, "was": "Validated"}) and rule["status"] == "In Review")
+rule["labels"] = ["playground"]
+t("a ticket that is not a rule's is never set to Validated this way", rt("CAT-20", True) == (400, {"error": "not a rule's ticket"}) and rule["status"] == "In Review")
+t("the ordinary move still never sets Validated", call({"action": "move-ticket", "key": "CAT-20", "to": "Validated"}) == (400, {"error": "bad request"}))
+t("a ticket that is not there, a board the relay does not write to, a yes that is not a yes: refused", rt("CAT-404", True)[0] == 404 and rt("HR-1", True)[0] == 400 and rt("CAT-20", "yes")[0] == 400)
 print(sum(ok), "of", len(ok))

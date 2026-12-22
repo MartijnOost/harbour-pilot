@@ -17,3 +17,10 @@ A merged change to `lambdas/harbour-ticket-relay/index.py` is put on the functio
 
 ## The check "Ticket validated" in harbour-shop
 The relay sets it from the status of the ticket a pull request's title starts with: it passes when a person moved that ticket to Validated. For the developer agent's own drafts the server asks for it with their request (`review`). For any other open pull request the server asks every few minutes (`review-others`). The check is written only when it changed.
+
+### A rule's ticket follows the rules desk (22 Dec 2026)
+
+`{"action": "rule-ticket", "key": "CAT-20", "confirmed": true}` is for tickets with the label `rule` only. A rule is
+confirmed at the rules desk, by a named person; the ticket only shows it. Confirmed at the desk: the relay moves the
+ticket to Validated, the one case in which it sets that status. Not confirmed and put on Validated or Done by hand:
+the relay moves it back to In Review. A ticket without the label is refused.

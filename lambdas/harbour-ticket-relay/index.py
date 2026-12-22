@@ -530,6 +530,47 @@ def review_check(branch, key):
     return out(200, answer)
 
 
+RULE = "rule"
+
+
+def rule_ticket(key, confirmed):
+    """A rule's ticket follows the rules desk, never the other way round. Only a ticket with the label "rule" is
+    touched. Confirmed at the desk: the ticket goes to Validated, the one case in which the relay sets that status.
+    Not confirmed at the desk and put on Validated or Done by hand: it goes back to In Review."""
+    if not (isinstance(key, str) and ISSUE.match(key) and key.split("-")[0] in boards() and isinstance(confirmed, bool)):
+        return out(400, {"error": "bad request"})
+    if bump("move#" + time.strftime("%Y-%m-%d"), 172800) > int(E.get("MOVES_PER_DAY", "100")):
+        return out(429, {"error": "limit"})
+    try:
+        code, j = jira("GET", "/rest/api/3/issue/%s?fields=status,labels" % key, None)
+        f = j.get("fields") or {} if code == 200 else {}
+        now = (f.get("status") or {}).get("name")
+        if code != 200 or not isinstance(now, str):
+            return out(404 if code == 404 else 502, {"error": "no such ticket" if code == 404 else "board"})
+        if RULE not in (f.get("labels") or []):
+            return out(400, {"error": "not a rule's ticket"})
+        to = None
+        if confirmed and now not in ("Validated", "Done"):
+            to = "Validated"
+        if not confirmed and now in ("Validated", "Done"):
+            to = "In Review"
+        if not to:
+            return out(200, {"status": now, "moved": False})
+        code, j = jira("GET", "/rest/api/3/issue/%s/transitions" % key, None)
+        ids = [t.get("id") for t in (j.get("transitions") or []) if isinstance(t, dict) and (t.get("to") or {}).get("name") == to] if code == 200 else []
+        if not ids:
+            print("no way to", to, "from", now, "for", key, code)
+            return out(200, {"status": now, "moved": False})
+        code, j = jira("POST", "/rest/api/3/issue/%s/transitions" % key, {"transition": {"id": str(ids[0])}})
+    except Exception as x:
+        print("jira unreachable:", repr(x)[:200])
+        return out(502, {"error": "board"})
+    if code not in (200, 204):
+        print("jira said (rule):", code, json.dumps(j)[:400])
+        return out(502, {"error": "board"})
+    return out(200, {"status": to, "moved": True, "was": now})
+
+
 def handler(e, ctx):
     h = {k.lower(): v for k, v in (e.get("headers") or {}).items()}
     k = h.get("x-ati-key", "")
@@ -552,6 +593,10 @@ def handler(e, ctx):
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
             return move_ticket(ticket.get("key"), ticket.get("to"))
+        if isinstance(ticket, dict) and ticket.get("action") == "rule-ticket":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return rule_ticket(ticket.get("key"), ticket.get("confirmed"))
         if isinstance(ticket, dict) and ticket.get("action") == "block":
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
