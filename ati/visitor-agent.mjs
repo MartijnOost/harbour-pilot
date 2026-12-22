@@ -386,6 +386,9 @@ export const reviewPull = (branch, key) => relay({ action: "review", branch, key
  */
 export const reviewOthers = () => relay({ action: "review-others" })
 
+/** A rule's ticket follows the rules desk: Validated after the desk's yes, back to In Review when set by hand. */
+export const followRule = (key, confirmed) => relay({ action: "rule-ticket", key, confirmed })
+
 /** What the receiving team's agent did with a handover, in plain words. */
 export function handed(h) {
   const them = `${h.to_label}'s agent`

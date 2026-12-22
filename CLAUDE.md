@@ -13,6 +13,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A check that guards real files is tested against every real file it guards, not only against chosen examples (`ati/allowed.test.mjs`). A name such as `[...category]` must not look like a step up out of a folder.
 - A stand-in is held to the real thing by a test. The stand-in shop's rights are compared with the shop's own code (`ati/shop-rights.test.mjs`); a contract of ours may only allow calls the shop allows that team. On 21 Dec 2026 a person's yes stopped on a call the stand-in allowed and the shop refused.
 - A change to what a team may do in the shop is tried on the real shop before it goes to a person. It runs in a Claude session in about a minute: Postgres and Redis are there, `npx medusa db:migrate`, the Harbour seed, `npx medusa develop`.
+- A new subject gets its own test file. Two pull requests that both add to the end of one big file collide (#118 and #119, 22 Dec 2026).
 - Before opening a pull request: update from `main` and run the whole suite there (`node --test ati/*.test.mjs` and `python3 lambdas/harbour-ticket-relay/test_index.py`). A branch that passed yesterday can fail on today's `main`.
 
 ## Side effects
@@ -26,6 +27,13 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## After a merge
 - Check the real result end to end, not only the stand-ins: the deploy, the trail, the ticket on the board, the draft pull request and its link. The tests use stand-ins for the model, the board and GitHub; only a real request shows what they do.
+
+- After every merge, look at all open pull requests in the three repositories (`gh api repos/…/pulls/N` gives `mergeable`). One of ours that now has a conflict is updated from `main` in the same go, not when someone sees the banner.
+
+## Rules and the rules desk (22 Dec 2026)
+- A team's decision is a rule, not a comment. It is proposed in the register (`ati/rule-register.mjs`), gets its own ticket with the label `rule` on the team's board, and is in force only after a named person's yes at the desk (`/ati/desk/rules/<service>`).
+- The ticket follows the desk: the relay sets Validated after that yes and moves a rule's ticket back when it was set by hand. A rule is never in force because of a ticket's status.
+- The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.

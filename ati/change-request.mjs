@@ -266,8 +266,9 @@ export function filesNamed(list, repo = REPO) {
  * Everything the agent gets to work out where a change lands, as one text.
  *   read   files it asked to read first: they are added as they are now, and the picture narrows to the pages that use them
  */
-export function landText({ request, as, seen, grounding, read = [], said = [], repo = REPO }) {
-  const told = said.length ? ["", "WHAT THE TEAMS SAID ON THEIR TICKETS, WHEN YOU ASKED THEM. Use it: it is information from the people who own the part.", ...said.map((x) => `${x.team} (${x.key}): ${x.text}`)] : []
+export function landText({ request, as, seen, grounding, read = [], said = [], inForce = [], repo = REPO }) {
+  const held = inForce.length ? ["", "THE RULES IN FORCE, CONFIRMED BY THE TEAMS AT THE RULES DESK. They hold for every request: what you prepare must follow them.", ...inForce.map((x) => `${x.team}: ${x.text}`)] : []
+  const told = [...held, ...(said.length ? ["", "WHAT THE TEAMS SAID ON THEIR TICKETS, WHEN YOU ASKED THEM. Use it: it is information from the people who own the part.", ...said.map((x) => `${x.team} (${x.key}): ${x.text}`)] : [])]
   const head = [`REQUEST (from ${as})`, request, ...told, "", "THE KINDS OF STEP FOR THE SHOP'S DATA", ...MOVES.map((m) => JSON.stringify(m))].join("\n")
   const words = groundLines(grounding, read.length ? 2500 : 4500)
   let files = ""
@@ -443,7 +444,7 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   link    marks on the boards that one ticket blocks another: link(blocker, blocked)
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..", import.meta.url).pathname, file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, others = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot = new URL("..", import.meta.url).pathname, file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, others = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = [], kinds = []
   const checked = new Map() // what was last seen of each pull request that is not the agent's own
   try { if (file && existsSync(file)) ({ requests = [], kinds = [] } = JSON.parse(readFileSync(file, "utf8"))) } catch { requests = []; kinds = [] }
@@ -576,7 +577,7 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       const o = old.find((x) => x.way === f.way && x.service === f.service)
       if (!o) return f
       if (o.pr) return o
-      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, waits_on: o.waits_on, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}), ...(o.kind ? { kind: o.kind } : {}) }
+      return { ...f, key: o.key, linked: o.linked, named: o.named, question: o.question, waits_on: o.waits_on, ...(o.mailed && !f.steps ? { mailed: o.mailed } : {}), ...(o.kind ? { kind: o.kind } : {}), ...(o.rule ? { rule: o.rule } : {}) }
     })
     for (const o of old) if (o.key && !out.some((x) => x.way === o.way && x.service === o.service)) out.push(o)
     return out
@@ -685,6 +686,8 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       await askStuck(r)
       return
     }
+    // A team's decision is a rule: it goes to the rules desk, and the agent works with it once it is confirmed there.
+    if (await toDesk(r, p, told, false)) return
     // With what the team said, the agent works the change out again, and the parts follow as they would the first time.
     r.said = [...(r.said ?? []), { team: labelOf(p), key: p.key, text: told }]
     // Asked twice already: after this, the agent says plainly what it cannot do, and asks no more.
@@ -693,6 +696,49 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     step(r, "The developer agent works it out again, with what the team said")
     await workAgain(r, p, lastRound)
   }
+
+  /**
+   * A team's decision goes to the rules desk as a proposed rule, with its own ticket. Returns true when the part now
+   * waits for the desk's yes; false when there is no desk here, or the rule is in force already.
+   */
+  async function toDesk(r, p, told, changed) {
+    if (!rules) return false
+    const rule = await Promise.resolve(rules.propose({ service: p.service, statement: told, by: "the developer agent", from: { key: p.key, ref: r.ref }, replaces: p.rule?.in_force ?? null })).catch(() => null)
+    if (!rule) return false
+    if (rule.state === "in force") { p.rule = { in_force: rule.id }; save(); return false }
+    p.rule = { ...(p.rule ?? {}), waits: rule.id, changed: !!changed }; save()
+    step(r, `${labelOf(p)}'s decision on ${p.key} is proposed as a rule (${rule.id})`, `"${told}" It is in force once a named person of the team confirms it at the rules desk.`)
+    await comment(r, p, [
+      `Developer agent: ${changed ? "Understood: that would change the earlier decision." : "Thank you."} A decision of your team is a rule, so it now waits at the rules desk${rule.ticket ? ` and has its own ticket (${BROWSE}${rule.ticket})` : ""}.`,
+      `A named person of your team confirms it here: ${rule.desk}`,
+      "I work the change out with it as soon as it is confirmed. Until then nothing changes.",
+    ])
+    return true
+  }
+
+  // A rule came into force at the desk: the parts that waited for it, and the parts that rested on the rule it
+  // replaces, are worked out again with it.
+  rules?.onConfirmed(async (rule, replaced) => {
+    for (const r of requests) {
+      for (const p of r.parts ?? []) {
+        const waited = p.rule?.waits === rule.id
+        const rested = replaced && p.rule?.in_force === replaced.id
+        if (!(waited || rested) || !p.key || p.closed || p.outcome) continue
+        await once(r.ref, async () => {
+          const changed = rested || p.rule?.changed
+          p.rule = { in_force: rule.id }
+          r.said = [...(r.said ?? []).filter((x) => x.key !== p.key), { team: labelOf(p), key: p.key, text: `${rule.statement}${replaced ? ` (This replaces their earlier rule: ${clip(replaced.statement, 300)})` : ""}` }]
+          // Steps that waited for a yes under the earlier rule are withdrawn: a yes in an old mail must not carry them out.
+          if (changed && p.way === "data" && p.steps && !p.outcome) { delete p.steps; delete p.lines }
+          if (changed) { if (p.question) p.question.rounds = Math.min(p.question.rounds ?? 1, 1); delete p.kind; delete p.kind_tries; delete p.revisited }
+          save()
+          step(r, replaced ? `A rule of ${labelOf(p)} was replaced at the rules desk (${rule.id})` : `The rule is confirmed at the rules desk (${rule.id})`, `${replaced ? `Before: "${clip(replaced.statement, 300)}" Now: ` : ""}"${rule.statement}" Confirmed by a named person of the team.`)
+          await comment(r, p, [`Developer agent: ${replaced ? "The rule this part rests on was replaced at the rules desk" : "The rule is confirmed at the rules desk"}${rule.ticket ? ` (${BROWSE}${rule.ticket})` : ""}: "${rule.statement}"`, "I work the change out with it now, and write here what I can prepare."])
+          await workAgain(r, p, false)
+        })
+      }
+    }
+  })
 
   /** Works a part out again with what its team said, and writes on the ticket what could be prepared. */
   async function workAgain(r, p, lastRound) {
@@ -714,6 +760,8 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
   async function relisten(r, p) {
     const q = p.question
     if (!comments || !q?.answered || q.open || p.closed || q.answered.decision === "closed") return
+    // A decision taken before the rules desk was in the flow: it becomes a proposed rule too, so every rule has its ticket.
+    if (rules && !p.rule && !p.outcome && q.answered.decision === "again" && q.answered.said) { await toDesk(r, p, q.answered.said, false); return }
     const got = await Promise.resolve(comments(p.key, q.seen_to ?? q.answered.at)).catch(() => null)
     const said = Array.isArray(got) ? got : got?.comments
     if (!Array.isArray(said)) return
@@ -757,6 +805,8 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       await askStuck(r)
       return
     }
+    // A changed decision is a change to a rule: it waits at the rules desk for a named person's yes.
+    if (await toDesk(r, p, told, true)) return
     // A new start for this part: one more question may be asked, and a missing kind of step may be drafted or joined again.
     q.rounds = Math.min(q.rounds ?? 1, 1)
     delete p.kind; delete p.kind_tries; delete p.revisited
@@ -779,13 +829,15 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
       const grounding = ground(r.request, seen, repo)
       const answer = (user) => readable(() => model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
       const said = r.said ?? []
-      let text = landText({ request: r.request, as: r.as, seen, grounding, said, repo })
+      // The rules desk is read first: what the teams confirmed there holds for every request.
+      const inForce = rules ? Object.keys(SERVICES).flatMap((s) => rules.inForce(s).map((x) => ({ team: SERVICES[s], text: x.statement }))).slice(0, 20) : []
+      let text = landText({ request: r.request, as: r.as, seen, grounding, said, inForce, repo })
       let reply = await answer(text)
       // The picture says what a part reads, not what it does with it. The agent can ask to read the code first, once.
       const read = filesNamed(reply?.read_first, repo).slice(0, 4)
       if (read.length) {
         step(r, "It read the code behind the part the request is about", read.map(short).join(", "))
-        text = landText({ request: r.request, as: r.as, seen, grounding, read, said, repo })
+        text = landText({ request: r.request, as: r.as, seen, grounding, read, said, inForce, repo })
         reply = await answer(text)
       }
       let landing = checkLanding(reply, { request: r.request, seen, repo })
