@@ -170,7 +170,7 @@ for bad in ["main", "agent-fix/../x", "agent-fix/A", None, 7, "agent-fix/x&state
     t("branch %r: bad request" % (bad,), call({"action": "find-pull-request", "branch": bad}) == (400, {"error": "bad request"}))
 # Moving tickets, and the check "Ticket validated" on a draft pull request in harbour-shop.
 m.E["JIRA_PROJECTS"] = json.dumps({"catalogue": "CAT", "shop": "SHOP"})
-board = {"status": "In Progress", "pr": {"title": "SHOP-9: Show the aisles", "state": "open", "merged_at": None, "merge_commit_sha": None, "head": {"sha": "abc123"}, "html_url": "https://github.com/MartijnOost/harbour-shop/pull/4"}}
+board = {"posted": {}, "status": "In Progress", "pr": {"title": "SHOP-9: Show the aisles", "state": "open", "merged_at": None, "merge_commit_sha": None, "head": {"sha": "abc123"}, "html_url": "https://github.com/MartijnOost/harbour-shop/pull/4"}}
 calls = []
 def ok200(body): r = Reply(body); r.status = 200; return r
 def fake(req, timeout=None):
@@ -180,8 +180,10 @@ def fake(req, timeout=None):
     if u.endswith("/transitions") and req.get_method() == "GET":
         return ok200(json.dumps({"transitions": [{"id": "2", "to": {"name": "In Review"}}, {"id": "3", "to": {"name": "Validated"}}, {"id": "41", "to": {"name": "Done"}}, {"id": "31", "to": {"name": "In Progress"}}]}).encode())
     if u.endswith("/transitions"): board["status"] = {"2": "In Review", "3": "Validated", "41": "Done", "31": "In Progress"}[json.loads(req.data.decode())["transition"]["id"]]; r = Reply(b""); r.status = 204; return r
+    if "/pulls?state=open" in u: return ok200(json.dumps(board.get("open", [])).encode())
     if "/pulls?" in u: return ok200(json.dumps([board["pr"]] if board["pr"] else []).encode())
-    if "/statuses/" in u: return Reply(b"{}")
+    if "/commits/" in u and "/statuses?" in u: return ok200(json.dumps(board["posted"].get(u.split("/commits/")[1].split("/")[0], [])).encode())
+    if "/statuses/" in u: board["posted"].setdefault(u.rsplit("/", 1)[1], []).insert(0, json.loads(req.data.decode())); return Reply(b"{}")
     raise AssertionError(u)
 m.urllib.request.urlopen = fake
 mv = lambda key, to: call({"action": "move-ticket", "key": key, "to": to})
@@ -195,13 +197,36 @@ r = rv(); st = [c for c in calls if "/statuses/" in c[1]][-1]
 t("in review: the check waits", r[1]["check"] == "pending" and r[1]["open"] and not r[1]["merged"] and st[1].endswith("/repos/MartijnOost/harbour-shop/statuses/abc123") and st[2]["context"] == "Ticket validated" and st[2]["description"] == "SHOP-9 is In Review" and st[2]["target_url"].endswith("/browse/SHOP-9"))
 board["status"] = "Validated"; r = rv(); st = [c for c in calls if "/statuses/" in c[1]][-1]
 t("validated: the check passes", r[1]["check"] == "success" and st[2]["state"] == "success")
+n = len([c for c in calls if "/statuses/" in c[1]]); r = rv(); r2 = rv()
+t("the same answer is not written again: GitHub keeps at most 1,000 for one commit", r[1]["check"] == "success" and r2[1]["check"] == "success" and len([c for c in calls if "/statuses/" in c[1]]) == n)
 n = len([c for c in calls if "/statuses/" in c[1]]); r = rv(key="SHOP-10")
 t("a pull request that does not name its ticket fails, and no check is set", r[1]["check"] == "failure" and len([c for c in calls if "/statuses/" in c[1]]) == n)
 board["pr"] = dict(board["pr"], state="closed", merged_at="2026-12-20T10:00:00Z", merge_commit_sha="def456"); n = len([c for c in calls if "/statuses/" in c[1]]); r = rv()
 t("merged: said so, with its commit, and no check is set any more", r[1]["merged"] and r[1]["merged_sha"] == "def456" and not r[1]["open"] and len([c for c in calls if "/statuses/" in c[1]]) == n)
 board["pr"] = None; t("no pull request yet", rv() == (200, {"found": False}))
+# A person's pull request in harbour-shop gets the same check, from the ticket its title starts with.
+others = lambda: call({"action": "review-others"})
+posts = lambda: [c for c in calls if "/statuses/" in c[1]]
+board["status"] = "In Review"
+board["open"] = [
+    {"number": 7, "title": "SHOP-17: the agent's own draft", "head": {"ref": "agent-fix/req-h6f7767", "sha": "aaa111"}},
+    {"number": 8, "title": "SHOP-18: Catalogue and stock may change the details", "head": {"ref": "catalogue-product-details", "sha": "bbb222"}},
+    {"number": 9, "title": "Fix a typo", "head": {"ref": "typo", "sha": "ccc333"}},
+    {"number": 10, "title": "HR-4: a board the relay does not know", "head": {"ref": "hr", "sha": "ddd444"}},
+]
+n = len(posts()); r = others()
+t("a person's pull request waits while its ticket is in review; the agent's own draft is left to its request", r[0] == 200 and [c["number"] for c in r[1]["checked"]] == [8, 9, 10] and r[1]["checked"][0] == {"number": 8, "key": "SHOP-18", "status": "In Review", "check": "pending"} and board["posted"]["bbb222"][0]["description"] == "SHOP-18 is In Review" and board["posted"]["bbb222"][0]["target_url"].endswith("/browse/SHOP-18") and "aaa111" not in board["posted"])
+t("a title without a ticket, or with one of an unknown board, is told so and waits", all(c["key"] is None and c["check"] == "pending" for c in r[1]["checked"][1:]) and board["posted"]["ccc333"][0]["description"].startswith("The title must start with its ticket") and "target_url" not in board["posted"]["ccc333"][0] and len(posts()) == n + 3)
+n = len(posts()); others(); t("looking again writes nothing", len(posts()) == n)
+board["status"] = "Validated"; n = len(posts()); r = others()
+t("validated by a person: the check passes, and only that is written", r[1]["checked"][0]["check"] == "success" and board["posted"]["bbb222"][0]["state"] == "success" and len(posts()) == n + 1)
+board["open"] = [{"number": 20 + i, "title": "SHOP-%d: x" % (20 + i), "head": {"ref": "b%d" % i, "sha": "%04x" % (4096 + i)}} for i in range(14)]
+t("at most ten in one look", len(others()[1]["checked"]) == 10)
+board["open"] = [{"number": 8, "title": "SHOP-18: x", "head": {"ref": "x", "sha": "../../x"}}]; n = len(calls); r = others()
+t("a commit name that is not one: no check is set", r[1]["checked"][0]["check"] is None and not any("/x" in c[1] and "statuses" in c[1] for c in calls[n:]))
+board["open"] = []; board["status"] = "Validated"
 t("a branch that is not the agent's: refused", rv(branch="main") == (400, {"error": "bad request"}))
-m.E.pop("GITHUB_TOKEN", None); t("without a GitHub key: not connected", rv() == (503, {"error": "not connected"}))
+m.E.pop("GITHUB_TOKEN", None); t("without a GitHub key: not connected", rv() == (503, {"error": "not connected"}) and others() == (503, {"error": "not connected"}))
 # What people wrote on a ticket: the agent reads the answers to its question.
 m.E["GITHUB_TOKEN"] = "gh-secret"; m._me = None
 adf = lambda t: {"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": t}]}]}

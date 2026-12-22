@@ -432,6 +432,70 @@ def github(method, path, payload=None):
         return x.code, {}
 
 
+CHECK = "Ticket validated"
+
+
+def set_check(repo, sha, state, said, url=None):
+    """Sets the check "Ticket validated" on a commit, unless it says exactly this already. GitHub keeps at most
+    1,000 statuses for one commit and one check, so the same answer is not written again on every look.
+    Returns the state that stands, or None when GitHub did not take it."""
+    if not re.match(r"^[0-9a-f]{4,64}$", sha or ""):
+        return None
+    said = said[:140]
+    code, seen = github("GET", "/repos/%s/commits/%s/statuses?per_page=100" % (repo, sha))
+    if code == 200 and isinstance(seen, list):
+        # The newest comes first.
+        last = next((x for x in seen if isinstance(x, dict) and x.get("context") == CHECK), None)
+        if last and last.get("state") == state and last.get("description") == said:
+            return state
+    payload = {"state": state, "context": CHECK, "description": said}
+    if url:
+        payload["target_url"] = url
+    code, _ = github("POST", "/repos/%s/statuses/%s" % (repo, sha), payload)
+    if code not in (200, 201):
+        print("github said (status):", code)
+        return None
+    return state
+
+
+TITLE_KEY = re.compile(r"^([A-Z][A-Z0-9]{1,9}-[0-9]{1,9})\b")
+
+
+def review_others():
+    """Pull requests in harbour-shop that are not the developer agent's own drafts: each open one gets the check
+    "Ticket validated" from the ticket its title starts with, the way the agent's drafts do. One whose title names
+    no ticket of a board the relay knows is told so, and waits. At most 10 a call."""
+    if not E.get("GITHUB_TOKEN", "").strip():
+        return out(503, {"error": "not connected"})
+    repo = E.get("SHOP_REPO", "MartijnOost/harbour-shop")
+    try:
+        code, pulls = github("GET", "/repos/%s/pulls?state=open&per_page=50" % repo)
+        if code != 200 or not isinstance(pulls, list):
+            print("github said:", code)
+            return out(502, {"error": "github"})
+        seen = []
+        for pr in pulls:
+            head = pr.get("head") if isinstance(pr, dict) else None
+            if not isinstance(head, dict) or BRANCH.match(str(head.get("ref") or "")):
+                continue  # the agent's own drafts are checked with their request
+            if len(seen) >= 10:
+                break
+            found = TITLE_KEY.match(str(pr.get("title") or ""))
+            key = found.group(1) if found and found.group(1).split("-")[0] in boards() else None
+            if key:
+                status = status_of(key)
+                state = "success" if status in ("Validated", "Done") else "pending"
+                said = ("%s is %s" % (key, status)) if status else ("%s could not be read" % key)
+            else:
+                status, state, said = None, "pending", "The title must start with its ticket, such as SHOP-12"
+            check = set_check(repo, str(head.get("sha") or ""), state, said, BROWSE + key if key else None)
+            seen.append({"number": pr.get("number"), "key": key, "status": status, "check": check})
+    except Exception as x:
+        print("review not checked:", repr(x)[:200])
+        return out(502, {"error": "review"})
+    return out(200, {"checked": seen})
+
+
 def review_check(branch, key):
     """For the draft pull request of a branch in harbour-shop: sets its check "Ticket validated" from the status of
     its ticket, and says whether the pull request is open, merged or closed. The pull request must name the ticket."""
@@ -459,11 +523,7 @@ def review_check(branch, key):
         if answer["open"]:
             state = "success" if status in ("Validated", "Done") else "pending"
             said = ("%s is %s" % (key, status)) if status else ("%s could not be read" % key)
-            code, _ = github("POST", "/repos/%s/statuses/%s" % (repo, (pr.get("head") or {}).get("sha", "")),
-                             {"state": state, "context": "Ticket validated", "description": said[:140], "target_url": BROWSE + key})
-            answer["check"] = state if code in (200, 201) else None
-            if code not in (200, 201):
-                print("github said (status):", code)
+            answer["check"] = set_check(repo, str((pr.get("head") or {}).get("sha") or ""), state, said, BROWSE + key)
     except Exception as x:
         print("review not checked:", repr(x)[:200])
         return out(502, {"error": "review"})
@@ -502,6 +562,10 @@ def handler(e, ctx):
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})
             return read_comments(ticket.get("key"), ticket.get("since"))
+        if isinstance(ticket, dict) and ticket.get("action") == "review-others":
+            if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
+                return out(503, {"error": "not connected"})
+            return review_others()
         if isinstance(ticket, dict) and ticket.get("action") == "review":
             if not (E.get("JIRA_TOKEN", "").strip() and E.get("JIRA_EMAIL", "").strip()):
                 return out(503, {"error": "not connected"})

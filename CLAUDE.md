@@ -3,7 +3,7 @@
 Rules learned from mistakes made here. Each one cost a fix; follow them before opening a pull request.
 
 ## Where the code is
-- This repository holds the AI layer (the wrap, the agents, the rules desk, the explorers, the relay). The shop itself (Medusa backend, shop front, set-up script) is in its own private repository, harbour-shop.
+- This repository holds the AI layer (the wrap, the agents, the rules desk, the explorers, the relay). The shop itself (Medusa backend, shop front, set-up script) is in its own repository, harbour-shop, which is public too (decided 21 Dec 2026).
 - On the server and for the tests, harbour-shop is checked out under `backend/` (ignored here), so paths such as `backend/apps/storefront/...` stay the same. Before running the tests: `git clone https://github.com/MartijnOost/harbour-shop backend`.
 - The developer agent's drafts are branches and pull requests in harbour-shop, opened by the workflow here with the secret `SHOP_TOKEN`.
 
@@ -16,6 +16,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## Side effects
 - Starting a job, sending a mail, writing a ticket or a comment happens once per item. Store that it was done before or as it is done, and check that on every later run: retries and restarts look again, they do not act again.
 - Every ticket and every comment counts against the ticket relay's daily limit (`PER_DAY`). Retries and comments add up; size the limit for real use and keep comments to what a team needs.
+- A check or status is written only when it changed. GitHub keeps at most 1,000 statuses for one commit and one check; writing the same answer on every look uses them up, and then the check can never turn green.
 
 ## Files and uploads
 - Binary files (pictures, icons, zips) never go through the AWS connector of a Claude session: it passes text only and garbles every other byte. The site is published by its own GitHub job; the relay's code is put on its function by the GitHub job `Update the ticket relay` (see `lambdas/README.md`).
