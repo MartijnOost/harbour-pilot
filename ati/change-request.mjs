@@ -428,8 +428,9 @@ export function partTicket({ ref, request, as, landing, part, other = null, base
  *   link    marks on the boards that one ticket blocks another: link(blocker, blocked)
  *   wait    waits a number of milliseconds (tests do not wait)
  */
-export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..", import.meta.url).pathname, file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
+export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..", import.meta.url).pathname, file = null, model, ticket, open = null, carry = null, start = null, pulls = null, move = null, review = null, others = null, comments = null, link = null, deployed = deployedHere, wait = (ms) => new Promise((done) => setTimeout(done, ms).unref?.()), look = lookNow, repo = REPO, now = () => new Date(), base = process.env.ATI_PUBLIC_URL ?? "", log = () => {} } = {}) {
   let requests = [], kinds = []
+  const checked = new Map() // what was last seen of each pull request that is not the agent's own
   try { if (file && existsSync(file)) ({ requests = [], kinds = [] } = JSON.parse(readFileSync(file, "utf8"))) } catch { requests = []; kinds = [] }
   const save = () => {
     requests = requests.filter((r) => now() - Date.parse(r.at) < KEEP_DAYS * 86400e3).slice(-KEEP)
@@ -858,6 +859,17 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
      * the deploy has the agent check the shop. Returns how many it looked at.
      */
     async watch() {
+      // Pull requests in the shop's repository that are not the agent's own drafts get their check too. The relay
+      // sets it; here a change is only written to the log, once.
+      if (others) {
+        const seen = await Promise.resolve(others()).catch(() => null)
+        for (const c of Array.isArray(seen?.checked) ? seen.checked.slice(0, 10) : []) {
+          const said = `${c.key ?? "none"}:${c.status ?? ""}:${c.check ?? ""}`
+          if (checked.get(c.number) === said) continue
+          checked.set(c.number, said)
+          log(`Pull request #${clip(c.number, 8)} in the shop's repository${c.key ? ` (${clip(c.key, 20)}${c.status ? `, ${clip(c.status, 30)}` : ""})` : ", whose title names no ticket"}: the check "Ticket validated" is ${c.check ? clip(c.check, 12) : "not set"}.`)
+        }
+      }
       if (!review) return 0
       let n = 0
       for (const r of requests) {
