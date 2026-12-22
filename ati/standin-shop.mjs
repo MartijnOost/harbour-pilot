@@ -10,12 +10,13 @@ const TEAMS = {
   "marketing@fresh.harbour.test": "brand",
   "promotions@harbour.test": "promotions-pricing",
 }
-/** What each team may call, as in backend/apps/backend/src/lib/harbour-rules.ts. */
-const RIGHTS = {
+/** What each team may call, as in backend/apps/backend/src/lib/harbour-rules.ts. A test holds the catalogue team's to that file. */
+export const RIGHTS = {
   catalogue: [
     ["GET", /^\/admin\/users\/me$/],
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
     ["POST", /^\/admin\/products$/],
+    ["POST", /^\/admin\/products\/prod_[0-9A-Za-z]+$/],
     ["GET", /^\/admin\/collections(\/[^/]+)?$/],
     ["POST", /^\/admin\/collections$/],
     ["POST", /^\/admin\/collections\/[^/]+\/products$/],
@@ -27,6 +28,9 @@ const RIGHTS = {
   brand: [["GET", /^\/admin\/users\/me$/], ["GET", /^\/admin\/products(\/[^/]+)?$/]],
   "promotions-pricing": [["GET", /^\/admin\/users\/me$/], ["GET", /^\/admin\/products(\/[^/]+)?$/]],
 }
+
+/** The details of a product a team may change, as the shop's PRODUCT_DETAILS. */
+export const DETAILS = ["material", "origin_country", "weight", "length", "width", "height"]
 
 export const GROCERIES = [
   ["Organic whole milk 1L", "milk-1l", "Dairy"], ["Free-range eggs, 10 pack", "eggs-10", "Dairy"], ["Sourdough loaf", "sourdough", "Bakery"],
@@ -44,7 +48,7 @@ export async function standInShop({ categories = ["Shirts", "Merch", "Sweatshirt
     calls: [],
   }
   let n = 100
-  const product = (p) => ({ id: p.id, title: p.title, subtitle: p.subtitle, handle: p.handle, collection_id: p.collection_id, collection: db.collections.find((c) => c.id === p.collection_id) ?? null, thumbnail: null, created_at: "2026-12-07T07:00:00.000Z" })
+  const product = (p) => ({ id: p.id, title: p.title, subtitle: p.subtitle, handle: p.handle, collection_id: p.collection_id, collection: db.collections.find((c) => c.id === p.collection_id) ?? null, thumbnail: null, created_at: "2026-12-07T07:00:00.000Z", ...Object.fromEntries(DETAILS.map((k) => [k, p[k] ?? null])) })
   const collection = (c, withProducts) => ({ id: c.id, title: c.title, handle: c.handle, created_at: c.created_at, ...(withProducts ? { products: db.products.filter((p) => p.collection_id === c.id).map(product) } : {}) })
   const category = (c, withProducts) => ({ id: c.id, name: c.name, handle: c.handle, is_active: c.is_active, is_internal: c.is_internal, parent_category_id: c.parent_category_id, category_children: db.categories.filter((x) => x.parent_category_id === c.id).map((x) => ({ id: x.id, name: x.name, handle: x.handle })), ...(withProducts ? { products: db.products.filter((p) => p.category_ids.includes(c.id)).map(product) } : {}) })
 
@@ -79,6 +83,16 @@ export async function standInShop({ categories = ["Shirts", "Merch", "Sweatshirt
     if (!(rights[team] ?? []).some(([method, pattern]) => method === req.method && pattern.test(path))) return send(403, { message: `Not allowed for team "${team}": ${req.method} ${path}` })
     if (path === "/admin/users/me") return send(200, { user: { metadata: { team } } })
     if (path === "/admin/products" && req.method === "GET") return send(200, { products: db.products.map(product), count: db.products.length })
+    let one = /^\/admin\/products\/([^/]+)$/.exec(path)
+    if (one && req.method === "POST") {
+      // As the shop: a team changes only the details a product page shows, and at least one of them.
+      const b = body(), asked = Object.keys(b), other = asked.filter((k) => !DETAILS.includes(k))
+      if (!asked.length || other.length) return send(403, { message: `Not allowed for team "${team}": of a product it may change only ${DETAILS.join(", ")}${other.length ? ` (asked: ${other.join(", ")})` : ""}` })
+      const p = db.products.find((x) => x.id === one[1])
+      if (!p) return send(404, { message: `Product with id: ${one[1]} was not found` })
+      Object.assign(p, b)
+      return send(200, { product: product(p) })
+    }
     if (path === "/admin/collections" && req.method === "GET") return send(200, { collections: db.collections.map((c) => collection(c, fields.includes("products"))), count: db.collections.length })
     if (path === "/admin/collections" && req.method === "POST") {
       const b = body()

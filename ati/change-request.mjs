@@ -27,6 +27,7 @@ import { randomBytes } from "node:crypto"
 import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
+import { shopRights, missingRights } from "./shop-rights.mjs"
 import { REPO } from "./code-explorer.mjs"
 import { apply, sentences, branchOf } from "./developer.mjs"
 import { look as lookNow, inLines, wordsOf, inCode, inData, shopFrontFiles, SHOP } from "./system-picture.mjs"
@@ -188,6 +189,8 @@ export async function draftKind({ need, request, open = [], model, log = null, r
   const user = [
     "THE KIND OF STEP THAT IS MISSING", need, "",
     "THE REQUEST IT WAS MISSING FOR", request, "",
+    "WHAT THE SHOP ITSELF LETS THIS TEAM'S ACCOUNT CALL TODAY (a call outside this is refused by the shop, whatever our contract says; when the new kind needs one, say so plainly in \"widens\")",
+    ...((shopRights("catalogue", root) ?? []).map(([m, pattern]) => `${m} ${pattern.source.replace(/\\\//g, "/")}`)), "",
     "OPEN PROPOSALS FOR NEW KINDS OF STEP", ...(open.length ? open.map((k) => `${k.id}: ${k.need}${k.move ? ` (${k.move})` : ""}`) : ["none"]), "",
     ...texts.flatMap((t) => [`FILE ${t.file}${t.file.endsWith(".test.mjs") ? " (only the part to change)" : ""}`, t.file.endsWith(".test.mjs") ? pinned(t.text) : t.text, `END OF FILE ${t.file}`, ""]),
   ].join("\n")
@@ -210,7 +213,13 @@ export async function draftKind({ need, request, open = [], model, log = null, r
     // The test runs where it can reach nothing that matters (the GitHub job); here it is only held to its form.
     if (test.length < 200 || test.length > 12000) return { missed: `The test is ${test.length} characters long; it must be between 200 and 12000.` }
     if (!/["']\.\/catalogue-change\.mjs["']/.test(test)) return { missed: "The test must import from ./catalogue-change.mjs." }
-    return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400) }
+    // A call the new kind needs, and the shop's own rules refuse this team today: said with the draft, because a
+    // person's yes would stop on it. Unknown when the shop's code is not here.
+    const rights = shopRights("catalogue", root)
+    const contract = changes.find((c) => c.file === KIND_FILES[1])
+    let needs = []
+    if (rights) { try { needs = missingRights(JSON.parse(contract ? apply(texts.find((t) => t.file === KIND_FILES[1]).text, contract.edits) : texts.find((t) => t.file === KIND_FILES[1]).text), rights) } catch { needs = [] } }
+    return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400), ...(needs.length ? { needs_rights: needs.slice(0, 6) } : {}) }
   }
   const ask = async (text) => {
     const raw = await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })
@@ -834,14 +843,15 @@ export function makeChangeRequests({ liveMoves = null, pilotRoot = new URL("..",
     if (d.same_as) k = kinds.find((x) => x.id === d.same_as)
     if (k) { k.asked_by = [...new Set([...(k.asked_by ?? []), r.ref])]; k.tickets = [...new Set([...(k.tickets ?? []), p.key])] }
     else {
-      k = { id: `K-${randomBytes(3).toString("hex").toUpperCase()}`, at: at(), need: p.missing, asked_by: [r.ref], tickets: [p.key], ...(d.changes ? { state: "drafted", move: d.move, proposal: { changes: d.changes, test: d.test, test_file: d.test_file, explanation: d.explanation, widens: d.widens } } : { state: "none", why_not: d.why_not }) }
+      k = { id: `K-${randomBytes(3).toString("hex").toUpperCase()}`, at: at(), need: p.missing, asked_by: [r.ref], tickets: [p.key], ...(d.changes ? { state: "drafted", move: d.move, proposal: { changes: d.changes, test: d.test, test_file: d.test_file, explanation: d.explanation, widens: d.widens, ...(d.needs_rights ? { needs_rights: d.needs_rights } : {}) } } : { state: "none", why_not: d.why_not }) }
       kinds.push(k)
     }
     p.kind = k.id; save()
     log(`Change request ${r.ref}: missing kind of step "${clip(p.missing, 100)}": ${d.same_as ? `joins ${k.id}` : k.state === "drafted" ? `drafted ${k.id} (${k.move})` : `no draft (${clip(k.why_not, 120)})`}`)
     if (k.state === "drafted") {
-      step(r, `It drafted the missing kind of step for the platform (${k.id})`, `${k.proposal.explanation} The platform's people review it; once it is live, this part is prepared.`)
-      await comment(r, p, [`Developer agent: I cannot prepare this part yet: I have no step to ${needOf(p.missing)}.`, `I drafted that kind of step, for the platform's people to review: ${draftLink(k)}`, "Once it is live, I prepare this part and a person of your team gets the steps to say yes or no. You do not need to do anything now."])
+      const needs = k.proposal.needs_rights?.length ? `The shop's own rules do not let this team's account make the call it needs (${k.proposal.needs_rights.join("; ")}). The shop's people have to allow that first, or the change stops on a yes.` : ""
+      step(r, `It drafted the missing kind of step for the platform (${k.id})`, `${k.proposal.explanation} The platform's people review it; once it is live, this part is prepared.${needs ? ` ${needs}` : ""}`)
+      await comment(r, p, [`Developer agent: I cannot prepare this part yet: I have no step to ${needOf(p.missing)}.`, `I drafted that kind of step, for the platform's people to review: ${draftLink(k)}`, ...(needs ? ["The shop's own rules do not let your team's account make this kind of change yet. The shop's people have to allow that first; I have told them so with the draft."] : []), "Once it is live, I prepare this part and a person of your team gets the steps to say yes or no. You do not need to do anything now."])
     } else {
       step(r, "It could not draft the missing kind of step", k.why_not)
       await comment(r, p, [`Developer agent: I cannot prepare this part: I have no step to ${needOf(p.missing)}, and I could not draft one that holds. The platform's people can see why on the trail.`, "It stays with you, to do by hand."])

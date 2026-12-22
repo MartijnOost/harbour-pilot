@@ -970,6 +970,13 @@ test("a pull request in the shop's repository that is not the agent's own: the r
   assert.equal(asked, 4); assert.equal(lines.length, 3)
 })
 
+test("a drafted kind of step says which call the shop's own rules refuse the team today", async () => {
+  const draft = { ...KIND_DRAFT, changes: [KIND_DRAFT.changes[0], { file: "ati/catalogue-contract.json", edits: [{ find: '"/admin/products": [', replace: '"/admin/price-lists": [\n   "post"\n  ],\n  "/admin/products": [' }] }] }
+  const got = await draftKind({ need: "Set a price.", request: ORIGIN, model: async () => kindText(draft) })
+  assert.ok(got.needs_rights.includes("POST /admin/price-lists"), "a call outside the team's rights in the shop is named")
+  assert.ok(!got.needs_rights.some((c) => c.startsWith("GET /admin/products")), "a call the shop allows is not")
+})
+
 // ---- A decision can be changed ---------------------------------------------------------------------
 
 /** A request whose data part is stuck, asked of its team, with the comments a test gives it. */

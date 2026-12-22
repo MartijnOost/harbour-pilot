@@ -11,6 +11,8 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A test must not depend on today's date. Pass a fixed `now` to everything that keeps or expires something, also to a second instance made inside the same test.
 - A test must not depend on code that the agents themselves change (the shop front, the shop's data). Take what it needs from the file as it is (see `FIND` in `ati/change-request.test.mjs`), or check only what stays true.
 - A check that guards real files is tested against every real file it guards, not only against chosen examples (`ati/allowed.test.mjs`). A name such as `[...category]` must not look like a step up out of a folder.
+- A stand-in is held to the real thing by a test. The stand-in shop's rights are compared with the shop's own code (`ati/shop-rights.test.mjs`); a contract of ours may only allow calls the shop allows that team. On 21 Dec 2026 a person's yes stopped on a call the stand-in allowed and the shop refused.
+- A change to what a team may do in the shop is tried on the real shop before it goes to a person. It runs in a Claude session in about a minute: Postgres and Redis are there, `npx medusa db:migrate`, the Harbour seed, `npx medusa develop`.
 - Before opening a pull request: update from `main` and run the whole suite there (`node --test ati/*.test.mjs` and `python3 lambdas/harbour-ticket-relay/test_index.py`). A branch that passed yesterday can fail on today's `main`.
 
 ## Side effects
