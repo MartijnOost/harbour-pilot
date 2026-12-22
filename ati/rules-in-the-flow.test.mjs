@@ -58,7 +58,7 @@ test("a team's decision becomes a proposed rule with its own ticket; the agent w
     assert.equal(w.part().rule.waits, waiting[0].id)
     assert.equal(w.part().steps, undefined, "nothing is prepared before the yes")
     assert.match(w.comments().at(-1), /A decision of your team is a rule, so it now waits at the rules desk and has its own ticket \(https:\/\/transformaitive\.atlassian\.net\/browse\/CAT-20\)/)
-    assert.match(w.comments().at(-1), /confirms it here: https:\/\/ati\.harbour\.test\/ati\/desk\/rules\/catalogue#R-/)
+    assert.match(w.comments().at(-1), /confirms it here: https:\/\/ati\.harbour\.test\/ati\/desk\?service=catalogue#R-/)
     const before = w.landed()
     await w.changes.listen()
     assert.equal(w.landed(), before, "looking again does not work it out, and proposes nothing twice")

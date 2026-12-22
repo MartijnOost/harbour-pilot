@@ -31,7 +31,7 @@ test("a proposed rule gets its own ticket with the label rule, and is not in for
   assert.deepEqual(d.tickets[0].labels, ["rule", "needs-person"])
   assert.deepEqual(d.tickets[0].relates, ["CAT-7"])
   assert.match(d.tickets[0].summary, /^Rule: Marketing supplies/)
-  assert.match(d.tickets[0].description, /confirms it at the rules desk: https:\/\/ati\.harbour\.test\/ati\/desk\/rules\/catalogue#R-/)
+  assert.match(d.tickets[0].description, /confirms it at the rules desk: https:\/\/ati\.harbour\.test\/ati\/desk\?service=catalogue#R-/)
   assert.equal(d.register.inForce("catalogue").length, 0)
 })
 

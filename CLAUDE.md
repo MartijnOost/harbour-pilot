@@ -31,7 +31,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - After every merge, look at all open pull requests in the three repositories (`gh api repos/…/pulls/N` gives `mergeable`). One of ours that now has a conflict is updated from `main` in the same go, not when someone sees the banner.
 
 ## Rules and the rules desk (22 Dec 2026)
-- A team's decision is a rule, not a comment. It is proposed in the register (`ati/rule-register.mjs`), gets its own ticket with the label `rule` on the team's board, and is in force only after a named person's yes at the desk (`/ati/desk/rules/<service>`).
+- A team's decision is a rule, not a comment. It is proposed in the register (`ati/rule-register.mjs`), gets its own ticket with the label `rule` on the team's board, and is in force only after a named person's yes at the one rules desk (`/ati/desk`, service picked at the top).
 - The ticket follows the desk: the relay sets Validated after that yes and moves a rule's ticket back when it was set by hand. A rule is never in force because of a ticket's status.
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
