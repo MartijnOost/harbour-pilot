@@ -62,6 +62,9 @@ const ORIGINS = (process.env.ATI_CORS ?? "http://localhost:8000").split(",")
 const AUDIT = new URL("./audit.jsonl", import.meta.url)
 const WORDING_FILE = new URL("./wording.jsonl", import.meta.url)
 const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
+// Where people run the system: the control room's own address. Links to the rules desk and the cockpit in tickets,
+// mails and answers point there. Without a setting of its own it follows the naming of the addresses: ati. becomes control.
+const CONTROL_URL = (process.env.CONTROL_PUBLIC_URL ?? (process.env.ATI_PUBLIC_URL ?? "").replace("://ati.", "://control.")).replace(/\/+$/, "")
 // The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
 const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
 useBands(cockpit.bands)
@@ -460,7 +463,7 @@ async function handleAnswer(input, ip, by = null) {
   if (value === "wording" && !given.letter) return [400, { error: "A wording is missing." }]
   const effect = effectOf(question, given)
   // A yes or a no takes two named people on the rules desk (desk-choices.mjs): the team's key alone no longer does it.
-  if (!by && value !== "wording" && isTeam(input.key)) return [200, { mode: "desk", desk: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/desk/decision/${question.id}` }]
+  if (!by && value !== "wording" && isTeam(input.key)) return [200, { mode: "desk", desk: `${CONTROL_URL}/ati/desk/decision/${question.id}` }]
   const team = !!by || isTeam(input.key)
   let ati = null
   if (effect.matches_today === false) {
@@ -582,7 +585,7 @@ const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" }
 const rules = makeRuleRegister({
   file: new URL("./rules-register.json", import.meta.url),
   services: RULE_SERVICES,
-  base: process.env.ATI_PUBLIC_URL ?? "",
+  base: CONTROL_URL,
   ticket: async (t) => { const sent = await openTicket(t); return sent?.created ? { key: sent.key } : null },
   follow: followRule,
   log: (line) => { console.log(line); relayLog.add(line) },
@@ -782,7 +785,7 @@ const withHistory = async () => ({ ...(await deskData()), history: historyNow() 
 async function heldAgainstOpen(rule) {
   const view = await deskData()
   const found = await rulesAgent.heldAgainst(rule, view)
-  if (found?.length) await sendMail(answeredMail({ ...rule, service: view.service.label }, found, process.env.ATI_PUBLIC_URL ?? "")).catch(() => {})
+  if (found?.length) await sendMail(answeredMail({ ...rule, service: view.service.label }, found, CONTROL_URL)).catch(() => {})
 }
 // A rule in force from an answer that was never held against the open decisions is held once, a minute after the start.
 setTimeout(async () => {
@@ -1256,7 +1259,7 @@ createServer(async (req, res) => {
       const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name, { link: input.me })
       if (result.status !== 200) return send(result.status, { error: result.message })
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
-      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : service === "cockpit" ? "/ati/cockpit" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
+      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${CONTROL_URL}${service === DESK.service.id ? "/ati/desk" : service === "cockpit" ? "/ati/cockpit" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
