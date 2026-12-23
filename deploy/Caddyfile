@@ -30,3 +30,9 @@ api.harbour.transformaitive.nl {
 ati.harbour.transformaitive.nl {
 	reverse_proxy 127.0.0.1:9100
 }
+
+# The control room: the side where the system is run (rules desk, cockpit, requests), apart from the site that
+# sells it. The same server as ATI answers; on this address its root leads to the control room's front page.
+control.harbour.transformaitive.nl {
+	reverse_proxy 127.0.0.1:9100
+}
