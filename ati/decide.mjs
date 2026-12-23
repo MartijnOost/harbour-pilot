@@ -9,8 +9,10 @@
  *   refused   – a fixed rule says no
  */
 const TZ = "Europe/Amsterdam"
-const LOW = 0.3
-const HIGH = 0.7
+// The two bands of the judge's answers. They are set in the cockpit; without one they are 0.30 and 0.70.
+let bandsNow = () => ({ low: 0.3, high: 0.7 })
+/** Lets the cockpit say where the bands lie: fn() => { low, high }. */
+export function useBands(fn) { bandsNow = fn }
 
 // ---- Time ------------------------------------------------------------------
 
@@ -96,7 +98,8 @@ const READS = [
 
 const ONLY_EVERYTHING = "This asks for a discount on particular products only. The service can give a discount on everything a brand sells, and it cannot limit one to a product today. It goes to the Promotions & Pricing backlog, with this request as evidence."
 
-export function decide({ text, agent, answers, requester, contract, products = null }) {
+export function decide({ text, agent, answers, requester, contract, products = null, bands = null }) {
+  const { low: LOW, high: HIGH } = bands ?? bandsNow()
   const intent = agent?.intent
   const a = answers ?? {}
   const unsure = (p) => p > LOW && p < HIGH
@@ -109,7 +112,7 @@ export function decide({ text, agent, answers, requester, contract, products = n
       return { verdict: "questions", questions: ["The request seems to contradict itself. What exactly should happen?"] }
     }
     if ([a.asks_discount, a.asks_read, a.asks_personal_data].some(unsure) && !(a.asks_discount >= HIGH || a.asks_read >= HIGH)) {
-      return { verdict: "people", reason: "The judge is not sure what is being asked (an answer between 0.30 and 0.70)." }
+      return { verdict: "people", reason: `The judge is not sure what is being asked (an answer between ${LOW.toFixed(2)} and ${HIGH.toFixed(2)}).` }
     }
   }
 
@@ -198,6 +201,7 @@ export function decide({ text, agent, answers, requester, contract, products = n
  * The judge says how likely each rule is broken; these bands decide.
  */
 export function againstRules(rules, probabilities) {
+  const { low: LOW, high: HIGH } = bandsNow()
   const broken = rules.filter((_, i) => probabilities[i] >= HIGH)
   if (broken.length) return { verdict: "refused", reason: `The owning team confirmed a rule that this request would break: "${broken[0].statement}" The API itself would still accept it today; ATI holds to what the team means.` }
   const unsure = rules.filter((_, i) => probabilities[i] > LOW)

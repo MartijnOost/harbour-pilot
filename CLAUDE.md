@@ -36,6 +36,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A rule is held by its examples: a situation, one action and the result that must follow, in plain sentences (`ontology/rule-examples.json`). Each example is tried on a fresh copy of the real shop on every pull request (`Real shop`) and every hour on the shop itself by the QA agent; the desk shows per rule whether its examples are true. No "Given, When, Then" labels; the three parts are the principle.
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
+## The cockpit (23 Dec 2026)
+- `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is a named person of `cockpit`, added with the team key. Anyone may look.
+- Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
+- A slider that only steers a language model says so on the screen. Hard limits stay in code.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
