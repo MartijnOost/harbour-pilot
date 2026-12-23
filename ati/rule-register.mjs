@@ -149,7 +149,7 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
 export const DESK_HOME = "promotions-pricing"
 export function deskSwitch(services, current) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
-  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;text-decoration:none;border:1px solid ${id === current ? "#4fd1a1" : "#39424c"};${id === current ? "background:#1b2b25;color:#8ff0c8;font-weight:600" : "color:#c8d0d8"}">${esc(label)}</a>`).join("")}<a href="/ati/cockpit" style="margin-left:auto;padding:.35rem .8rem;color:#c8d0d8;text-decoration:underline">Cockpit</a></nav>`
+  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;text-decoration:none;border:1px solid ${id === current ? "#4fd1a1" : "#39424c"};${id === current ? "background:#1b2b25;color:#8ff0c8;font-weight:600" : "color:#c8d0d8"}">${esc(label)}</a>`).join("")}<span style="margin-left:auto"><a href="/ati/control" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Control room</a><a href="/ati/cockpit" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Cockpit</a></span></nav>`
 }
 
 /**

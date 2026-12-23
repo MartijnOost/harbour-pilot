@@ -1,0 +1,43 @@
+/**
+ * The control room: the front page of the side of Harbour where the system is run, apart from the site that
+ * sells it. One page that says where things stand and leads on: the rules desk, the cockpit, what the QA agent
+ * found, and the latest requests with their trails. Anyone may look; changing something takes a sign-in.
+ */
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
+
+/** What the front page shows, from what the server already keeps. */
+export function controlView({ services, rules = [], settings, does = [], health = null, requests = [] }) {
+  return {
+    desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
+    cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
+    qa: health?.summary ? { passed: health.summary.passed, checks: health.summary.checks, run_at: health.run_at ?? null } : null,
+    requests: requests.filter((e) => e?.ref && e?.request?.text).slice(-8).reverse().map((e) => ({ ref: e.ref, at: e.at, by: e.requester?.label ?? "", text: String(e.request.text).replace(/\s+/g, " ").slice(0, 110), went: WORDS[e.verdict] ?? e.verdict })),
+  }
+}
+
+export function controlPage(view, { style = "", nonce = "", home = "promotions-pricing" } = {}) {
+  const waiting = view.desks.reduce((n, d) => n + d.waiting, 0)
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Control room · Harbour</title><style>${style}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:14px}.tiles a.card{display:block;text-decoration:none;color:inherit}.tiles a.card:hover{border-color:#4fd1a1}</style></head>
+<body><div class="page">
+<header class="top"><div><span class="brand">Control room</span><span class="muted">Harbour · where the system is run</span></div>
+<div class="me"><span id="who" class="small soft">You are looking. Changing something takes a sign-in.</span></div></header>
+<section class="card agent"><p class="label">Now</p>
+<h1>${waiting === 0 ? "Nothing waits for a decision" : waiting === 1 ? "1 rule waits for a yes" : `${waiting} rules wait for a yes`}</h1>
+<p class="soft">${esc(view.cockpit.says)}${view.qa ? ` The QA agent's last run: ${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold.` : ""}</p></section>
+<div class="tiles">
+${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `?service=${esc(d.id)}`}"><p class="label">Rules desk</p><h2>${esc(d.label)}</h2><p class="sub">${d.id === home ? "Decisions, rules and their examples." : `${d.waiting} waiting for a yes · ${d.in_force} in force`}</p></a>`).join("\n")}
+<a class="card" href="/ati/cockpit"><p class="label">Cockpit</p><h2>How much the AI does by itself</h2><p class="sub">Goes ahead from ${view.cockpit.sure.toFixed(2)}, counts as no below ${view.cockpit.doubt.toFixed(2)}.</p></a>
+<a class="card" href="https://github.com/MartijnOost/harbour-pilot/issues?q=is%3Aissue+is%3Aopen+label%3Atester" rel="noopener"><p class="label">QA agent</p><h2>${view.qa ? `${esc(view.qa.checks - view.qa.passed)} open findings` : "Findings"}</h2><p class="sub">${view.qa ? `${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold${view.qa.run_at ? `, last run ${esc(String(view.qa.run_at).slice(0, 16).replace("T", " "))} UTC` : ""}.` : "Not run yet on this server."}</p></a>
+</div>
+<section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
+${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}
+</section></div>
+<script nonce="${esc(nonce)}">
+(() => { let key = null; try { key = localStorage.getItem("harbour-desk-key"); } catch {}
+  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + (j.person.expert ? ", expert." : "."); }); })();
+</script></body></html>`
+}
