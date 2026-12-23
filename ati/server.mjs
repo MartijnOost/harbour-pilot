@@ -14,7 +14,8 @@ import { createServer } from "node:http"
 import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
-import { decide, againstRules } from "./decide.mjs"
+import { decide, againstRules, useBands } from "./decide.mjs"
+import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings } from "./cockpit.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { makeChangeRequests } from "./change-request.mjs"
@@ -60,6 +61,9 @@ const ORIGINS = (process.env.ATI_CORS ?? "http://localhost:8000").split(",")
 const AUDIT = new URL("./audit.jsonl", import.meta.url)
 const WORDING_FILE = new URL("./wording.jsonl", import.meta.url)
 const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.url)))
+// The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
+const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
+useBands(cockpit.bands)
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
 // Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
 const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
@@ -350,6 +354,9 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     // Only the asker knows, so the asker is asked. Nothing is counted and nobody is mailed here.
     else if (picked?.missing?.length) decision = { verdict: "questions", kind: "not-sold", questions: [`The shop does not sell ${picked.missing.join(", ")}, so no discount was prepared. Did you mean another product, or should the shop sell ${picked.missing.length > 1 ? "them" : "it"}?`] }
   }
+  // The cockpit's "who handles a request": set lower, a request the rules would let through goes to a person instead.
+  const cockpitHeld = heldBy(cockpit.get().does, decision, decision.verdict === "accept" && (decision.plan ?? []).some((c) => c.method !== "GET"))
+  if (cockpitHeld) decision = cockpitHeld
   const base = {
     id,
     // A short reference for people: it is in the answer, in every mail and on the ticket, and it opens the trail.
@@ -1041,6 +1048,40 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
     // a program that asks for data gets data. It reads only.
+    // The cockpit. Anyone may look; only an expert (a named person of "cockpit") moves the sliders.
+    if (req.method === "GET" && path === "/ati/cockpit") {
+      const view = { settings: cockpit.get(), history: cockpit.history() }
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/desk">The rules desk</a></nav>` }))
+    }
+    if (req.method === "POST" && ["/ati/cockpit/set", "/ati/cockpit/undo", "/ati/cockpit/replay"].includes(path)) {
+      if (limited(ip, "ck", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 2000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const known = people.who(input?.key, "cockpit")
+      const person = known ? { ...known, expert: true } : null
+      if (!person) return send(403, { error: "Only an expert can use the cockpit's sliders. Others can look." })
+      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}) }
+      if (path.endsWith("/replay")) {
+        const next = checkedSettings(asked, cockpit.get())
+        if (!next.ok) return send(400, { error: next.why })
+        const since = Date.now() - 30 * 864e5
+        const entries = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-3000).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((e) => e && Date.parse(e.at) >= since) : []
+        return send(200, replay(entries, next.settings, { decide, contract, current: cockpit.get(), changes: (answers, bands) => (answers?.asks_discount ?? 0) >= bands.high }))
+      }
+      const result = path.endsWith("/set") ? cockpit.set(asked, person) : cockpit.undo(person)
+      return send(result.status, result.status === 200 ? { message: result.message, settings: result.settings } : { error: result.message })
+    }
     // One desk for every service: the service is picked at the top. The earlier separate pages lead here.
     const deskOf = req.method === "GET" && path === "/ati/desk" ? new URL(req.url, "http://x").searchParams.get("service") : null
     if (req.method === "GET" && path.startsWith("/ati/desk/rules/") && String(req.headers.accept ?? "").includes("text/html")) {
@@ -1176,15 +1217,15 @@ createServer(async (req, res) => {
       if (me) {
         const asked = typeof input?.service === "string" ? input.service : null
         const person = (asked && people.who(input?.key, asked)) || people.who(input?.key)
-        return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked) } }) : send(404, { error: "This link is not known here." })
+        return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit") } }) : send(404, { error: "This link is not known here." })
       }
       if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
       if (!isTeam(input?.key)) return send(403, { error: "That is not the team key." })
-      const service = typeof input.service === "string" && RULE_SERVICES[input.service] ? input.service : DESK.service.id
+      const service = typeof input.service === "string" && (RULE_SERVICES[input.service] || input.service === "cockpit") ? input.service : DESK.service.id
       const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name, { link: input.me })
       if (result.status !== 200) return send(result.status, { error: result.message })
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
-      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
+      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${process.env.ATI_PUBLIC_URL ?? ""}${service === DESK.service.id ? "/ati/desk" : service === "cockpit" ? "/ati/cockpit" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
