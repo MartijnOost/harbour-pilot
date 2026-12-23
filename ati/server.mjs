@@ -15,7 +15,8 @@ import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules, useBands } from "./decide.mjs"
-import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings } from "./cockpit.mjs"
+import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
+import { controlView, controlPage } from "./control.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { makeChangeRequests } from "./change-request.mjs"
@@ -1048,6 +1049,20 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
     // a program that asks for data gets data. It reads only.
+    // The control room: the front page of the side where the system is run. Anyone may look.
+    if (req.method === "GET" && (path === "/ati/control" || (path === "/" && String(req.headers.host ?? "").startsWith("control.")))) {
+      if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
+      const tail = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-200).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((e) => e && !["tester", "sandbox"].includes(e.source)) : []
+      const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail })
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(controlPage(view, { style: DESK_STYLE, nonce, home: DESK_HOME }))
+    }
     // The owner signs in with the team key, on any device: named in every service and in the cockpit under one link.
     // This stands in for a proper login until there is one.
     if (req.method === "POST" && path === "/ati/desk/owner") {
@@ -1073,7 +1088,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/desk">The rules desk</a></nav>` }))
+      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a></nav>` }))
     }
     if (req.method === "POST" && ["/ati/cockpit/set", "/ati/cockpit/undo", "/ati/cockpit/replay"].includes(path)) {
       if (limited(ip, "ck", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
