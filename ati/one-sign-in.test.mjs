@@ -28,3 +28,17 @@ test("removed from one service, the link still counts for the other", () => {
   assert.equal(people.who(first.key, "catalogue"), null)
   assert.equal(people.who(first.key, "shop").name, "Martijn Oost")
 })
+
+test("the owner signs in with the team key and is named everywhere under one link; asked again, the old link stops", () => {
+  const people = makePeople({})
+  const services = ["promotions-pricing", "catalogue", "shop", "cockpit"]
+  const first = people.owner(services, "Martijn Oost")
+  assert.equal(first.status, 200)
+  for (const s of services) assert.equal(people.who(first.key, s).name, "Martijn Oost")
+  const again = people.owner(services, "martijn oost")
+  assert.notEqual(again.key, first.key)
+  assert.equal(people.who(first.key), null, "the earlier link no longer works")
+  assert.deepEqual(people.who(again.key).services.sort(), [...services].sort())
+  assert.equal(people.names("catalogue").length, 1, "and the owner is named once per service")
+  assert.equal(people.owner(services, "x").status, 400)
+})

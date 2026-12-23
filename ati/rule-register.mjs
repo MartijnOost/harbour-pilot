@@ -244,7 +244,11 @@ ${canName ? `<h3>Add a person</h3>
 <input id="pkey" type="password" autocomplete="off">
 <div class="acts"><button id="padd" class="btn" type="button">Add this person</button> <button id="pnew" class="btn plain" type="button">Give a new link</button></div>
 <p id="plink" class="small"></p>
-<p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding a person takes the team's key. The person's own link is shown once, here.</p>` : '<p class="small muted">No team key is set on this server, so nobody can be added here.</p>'}
+<p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding a person takes the team's key. The person's own link is shown once, here.</p>
+<h3>Owner sign-in</h3><p class="tiny muted">With the team key you are signed in for every service and the cockpit, on this device. Use it on any device where you are not signed in.</p>
+<label for="oname">Your name</label><input id="oname" type="text" maxlength="40" autocomplete="name">
+<label for="okey">Team key</label><input id="okey" type="password" autocomplete="off">
+<div class="acts"><button id="osign" class="btn" type="button">Sign in everywhere</button></div><p id="osaid" class="small"></p>` : '<p class="small muted">No team key is set on this server, so nobody can be added here.</p>'}
 </section>
 </div>
 </div>
@@ -288,6 +292,14 @@ ${canName ? `<h3>Add a person</h3>
     const again = document.createElement("button"); again.type = "button"; again.className = "btn plain"; again.textContent = "Show the desk as it is now"; again.addEventListener("click", () => location.reload()); said.appendChild(again);
     const item = b.closest("article"); if (item) item.querySelectorAll("button").forEach((x) => { x.disabled = true; });
     said.scrollIntoView({ block: "center" });
+  });
+  const osign = document.getElementById("osign");
+  if (osign) osign.addEventListener("click", async () => {
+    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) });
+    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = "";
+    if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
+    document.getElementById("osaid").textContent = r.ok ? j.message : (j.error || "That did not work.");
+    if (r.ok) setTimeout(() => location.reload(), 1000);
   });
   const add = document.getElementById("padd"), renew = document.getElementById("pnew");
   const person = async (again) => {
