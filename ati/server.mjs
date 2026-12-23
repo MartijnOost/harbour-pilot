@@ -1048,6 +1048,22 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
     // a program that asks for data gets data. It reads only.
+    // The owner signs in with the team key, on any device: named in every service and in the cockpit under one link.
+    // This stands in for a proper login until there is one.
+    if (req.method === "POST" && path === "/ati/desk/owner") {
+      if (limited(ip, "ow", 8, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server." })
+      if (!isTeam(input.key)) return send(403, { error: "That is not the team key." })
+      const result = people.owner([DESK.service.id, ...Object.keys(RULE_SERVICES), "cockpit"], input.name)
+      return send(result.status, result.status === 200 ? { message: result.message, person: { name: result.name }, me: result.key } : { error: result.message })
+    }
     // The cockpit. Anyone may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
       const view = { settings: cockpit.get(), history: cockpit.history() }

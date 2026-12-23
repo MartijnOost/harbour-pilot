@@ -59,6 +59,21 @@ export function makePeople({ file, now = () => new Date(), newKey = () => random
       return { status: 200, message: `${found.name} is removed. That link no longer works.`, name: found.name }
     },
 
+    /**
+     * The owner: one person named in every service given, under one link. Asked again, the owner gets a new
+     * link and the earlier one stops working. For as long as there is no proper login, this is how the owner
+     * always gets in: with the team key, on any device.
+     */
+    owner(services, name) {
+      const clean = String(name ?? "").replace(/\s+/g, " ").trim()
+      if (clean.length < 2 || clean.length > 40 || !/^[\p{L}\p{N} .'-]+$/u.test(clean)) return { status: 400, message: "Write the name as it should be shown: letters, digits and spaces, at most 40." }
+      const key = newKey()
+      const kept = all.filter((p) => !(services.includes(p.service) && same(p.name, clean)))
+      try { save([...kept, ...services.map((service) => ({ service, name: clean, key_sha256: fingerprint(key), added_at: now().toISOString() }))]) }
+      catch { return { status: 500, message: "The change could not be kept on this server." } }
+      return { status: 200, message: `${clean} is signed in for every service and for the cockpit.`, name: clean, key }
+    },
+
     /** Who a key belongs to: { name, service }, or null. */
     who(key, service = null) {
       if (typeof key !== "string" || !KEY.test(key)) return null

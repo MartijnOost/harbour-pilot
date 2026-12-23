@@ -153,7 +153,11 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
 <h3>Experts</h3><p class="tiny muted">Making someone an expert takes the team key. Signed in already? Your link stays the same.</p>
 <label for="pname">Name</label><input id="pname" type="text" maxlength="40" autocomplete="off">
 <label for="pkey">Team key</label><input id="pkey" type="password" autocomplete="off">
-<div class="acts"><button id="padd" class="btn plain" type="button">Make this person an expert</button></div><p id="plink" class="small"></p></section>
+<div class="acts"><button id="padd" class="btn plain" type="button">Make this person an expert</button></div><p id="plink" class="small"></p>
+<h3>Owner sign-in</h3><p class="tiny muted">With the team key you are signed in for every service and the cockpit, on this device. Use it on any device where you are not signed in.</p>
+<label for="oname">Your name</label><input id="oname" type="text" maxlength="40" autocomplete="name">
+<label for="okey">Team key</label><input id="okey" type="password" autocomplete="off">
+<div class="acts"><button id="osign" class="btn" type="button">Sign in everywhere</button></div><p id="osaid" class="small"></p></section>
 </div></div>
 <script nonce="${esc(nonce)}">
 (() => {
@@ -171,6 +175,14 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }
     $("who").textContent = "You are here as " + j.person.name + ", expert.";
     ["does", "sure", "doubt", "look", "apply", "undo"].forEach((id) => { $(id).disabled = false; });
+  });
+  const osign = document.getElementById("osign");
+  if (osign) osign.addEventListener("click", async () => {
+    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) });
+    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = "";
+    if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
+    document.getElementById("osaid").textContent = r.ok ? j.message : (j.error || "That did not work.");
+    if (r.ok) setTimeout(() => location.reload(), 1000);
   });
   $("padd").addEventListener("click", async () => {
     const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: $("pkey").value, name: $("pname").value, service: "cockpit", ...(key ? { me: key } : {}) }) });
