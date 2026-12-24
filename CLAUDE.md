@@ -47,6 +47,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The answer to "mail me a link" never says whether a name is known.
 - "Owner sign-in" with the team key stays until Martijn says the mail link worked.
 
+## Every click shows (24 Dec 2026)
+- A click changes the screen at once: the button says what is happening ("Sending…") and a box says what the server is asked. When the answer is there the screen changes again and says what was done, green, or why not, red. Never the same screen as before the click.
+- Where a form has done its work it makes way for what to do next.
+- A page's test presses its buttons and holds this (`ati/sign-in.test.mjs`: the screen before, during and after must differ).
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
