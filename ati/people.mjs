@@ -11,7 +11,7 @@
  *   removing   Whoever holds the team's key removes a person. Their link stops working at once.
  *
  * Only a name is kept, with the fingerprint of the key. No address and no password: a person who loses the
- * link is removed and added again.
+ * link asks for a sign-in link by mail (sign-in.mjs), or is removed and added again.
  */
 import { createHash, randomBytes } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -22,7 +22,7 @@ const KEY = /^[A-Za-z0-9_-]{24,80}$/
 const NAME = /^\p{L}[\p{L}\p{N} .,'()-]{0,39}$/u
 const same = (a, b) => a.toLowerCase() === b.toLowerCase()
 
-export function makePeople({ file, now = () => new Date(), newKey = () => randomBytes(24).toString("base64url"), max = 12 } = {}) {
+export function makePeople({ file, now = () => new Date(), newKey = () => randomBytes(24).toString("base64url"), max = 12, session = () => null } = {}) {
   let all = []
   try { if (file && existsSync(file)) all = JSON.parse(readFileSync(file, "utf8")) } catch { all = [] }
   if (!Array.isArray(all)) all = []
@@ -74,12 +74,17 @@ export function makePeople({ file, now = () => new Date(), newKey = () => random
       return { status: 200, message: `${clean} is signed in for every service and for the cockpit.`, name: clean, key }
     },
 
+    /** Whether somebody of this name is named in any service. */
+    knows: (name) => all.some((p) => same(p.name, String(name ?? "").replace(/\s+/g, " ").trim())),
+
     /** Who a key belongs to: { name, service }, or null. */
     who(key, service = null) {
       if (typeof key !== "string" || !KEY.test(key)) return null
       const print = fingerprint(key)
       // One link can count for several services: asked for one service, the person of that service answers.
-      const mine = all.filter((p) => p.key_sha256 === print)
+      let mine = all.filter((p) => p.key_sha256 === print)
+      // A browser signed in by mail (sign-in.mjs) is the person of that name, in each service the name is named.
+      if (!mine.length) { const name = session(key); if (name) mine = all.filter((p) => same(p.name, name)) }
       const found = (service && mine.find((p) => p.service === service)) || (service ? null : mine[0])
       return found ? { name: found.name, service: found.service, services: mine.map((p) => p.service) } : null
     },

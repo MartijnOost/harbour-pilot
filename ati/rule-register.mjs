@@ -149,7 +149,7 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
 export const DESK_HOME = "promotions-pricing"
 export function deskSwitch(services, current) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
-  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;text-decoration:none;border:1px solid ${id === current ? "#4fd1a1" : "#39424c"};${id === current ? "background:#1b2b25;color:#8ff0c8;font-weight:600" : "color:#c8d0d8"}">${esc(label)}</a>`).join("")}<span style="margin-left:auto"><a href="/ati/control" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Control room</a><a href="/ati/cockpit" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Cockpit</a></span></nav>`
+  return `<nav class="services" aria-label="Services" style="display:flex;flex-wrap:wrap;gap:.5rem;margin:.6rem 0 1rem">${Object.entries(services).map(([id, label]) => `<a href="/ati/desk${id === DESK_HOME ? "" : `?service=${esc(id)}`}"${id === current ? ' aria-current="page"' : ""} style="padding:.35rem .8rem;border-radius:999px;text-decoration:none;border:1px solid ${id === current ? "#4fd1a1" : "#39424c"};${id === current ? "background:#1b2b25;color:#8ff0c8;font-weight:600" : "color:#c8d0d8"}">${esc(label)}</a>`).join("")}<span style="margin-left:auto"><a href="/ati/control" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Control room</a><a href="/ati/cockpit" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Cockpit</a><a href="/ati/signin${current ? `?to=/ati/desk${current === DESK_HOME ? "" : `?service=${esc(current)}`}` : ""}" style="padding:.35rem .5rem;color:#c8d0d8;text-decoration:underline">Sign in or out</a></span></nav>`
 }
 
 /**
@@ -194,7 +194,7 @@ textarea{width:100%;box-sizing:border-box;font:inherit;padding:8px;border-radius
 <div class="page">
 <header class="top">
 <div><span class="brand">Rules desk</span><span class="muted">Overview · ${esc(label)}</span></div>
-<div class="me"><span id="who" class="small soft">Not signed in. Open your own link to sign in.</span></div>
+<div class="me"><span id="who" class="small soft">Not signed in. Choose “Sign in or out” above.</span></div>
 </header>
 ${services ? deskSwitch(services, service) : ""}
 
@@ -259,7 +259,7 @@ ${canName ? `<h3>Add a person</h3>
   if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
   const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; said.textContent = t; said.scrollIntoView({ block: "center" }); };
-  const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Open your own link. No link any more? Under People, type your name and the team key and choose 'Give a new link'."); };
+  const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Choose 'Sign in or out' at the top for a sign-in link by mail, or open your own link."); };
   if (!key && document.querySelector("button[data-do]")) signedOut();
   if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, service: ${JSON.stringify(service)} }) }).then((r) => r.ok ? r.json() : null).then((j) => {
     if (!(j && j.person)) return signedOut();

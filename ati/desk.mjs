@@ -202,7 +202,7 @@ const SCRIPT = `
 ${REVIEW_TEXT}
   const signedOut = (text) => { $('who').textContent = text; $('out').hidden = true; };
   const key = keep.get();
-  if (!key) signedOut('Not signed in. Open your own link to sign in.');
+  if (!key) signedOut('Not signed in. Choose “Sign in or out” above.');
   else post('/ati/desk/me', { key }).then(({ status, body }) => {
     if (status !== 200 || !body.person) { if (status === 404) keep.drop(); return signedOut(status === 404 ? 'Your link no longer works. Ask a colleague who holds the team key for a new one.' : 'Could not check who you are just now.'); }
     $('who').textContent = 'Signed in as ' + body.person.name;
@@ -210,7 +210,7 @@ ${REVIEW_TEXT}
     for (const el of document.querySelectorAll('[data-for]')) el.textContent = el.getAttribute('data-for');
     for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name).replace(' Open your own link to review it.', '');
   }).catch(() => signedOut('Could not check who you are just now.'));
-  $('out').addEventListener('click', () => { keep.drop(); location.reload(); });
+  $('out').addEventListener('click', () => { const done = () => { keep.drop(); location.reload(); }; post('/ati/signin/out', { key }).then(done, done); });
 
   const said = (text, ok) => { const el = $('said'); el.textContent = text; el.className = 'said ' + (ok ? 'ok' : 'no'); el.hidden = false; };
   const change = (path) => {
@@ -293,7 +293,7 @@ ${w.if_yes ? `<div class="go"><a class="btn" href="/ati/desk/decision/${encodeUR
 <div class="page">
 <header class="top">
 <div><span class="brand">Rules desk</span><span class="muted">Overview · ${label}</span></div>
-<div class="me"><span id="who" class="small soft">Not signed in. Open your own link to sign in.</span><button id="out" class="btn plain" hidden>Sign out</button></div>
+<div class="me"><span id="who" class="small soft">Not signed in. Choose “Sign in or out” above.</span><button id="out" class="btn plain" hidden>Sign out</button></div>
 </header>
 ${services}
 
@@ -377,7 +377,7 @@ ${REVIEW_TEXT}
     $('review').hidden = !me || me.toLowerCase() === asked.getAttribute('data-by').toLowerCase(); };
   const act = (path, body) => { if (!key) return said('Open your own link to the desk first. Only a named person can do this.', false);
     post(path, { key, id, ...body }).then(({ status, body: b }) => { if (status === 200) location.reload(); else said(b.error || 'That did not work.', false); }).catch(() => said('The desk did not answer. Try again.', false)); };
-  if (!key) $('who').textContent = 'Not signed in. Open your own link to sign in.';
+  if (!key) $('who').textContent = 'Not signed in. Choose “Sign in or out” above.';
   else post('/ati/desk/me', { key }).then(({ status, body }) => { const me = status === 200 && body.person ? body.person.name : '';
     $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me); }).catch(() => {});
 

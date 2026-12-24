@@ -34,6 +34,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
+import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
@@ -760,7 +761,12 @@ async function rulesView() {
 
 const DESK = deskRegister()
 // The named people of the service. Only names and the fingerprints of their keys are kept (people.mjs).
-const people = makePeople({ file: new URL("./people.json", import.meta.url) })
+// Signing in by mail (sign-in.mjs): a one-time link through the mail service, then thirty days for that browser.
+const signIn = makeSignIn({
+  file: new URL("./sign-in.json", import.meta.url), knows: (name) => people.knows(name), mail: (m) => sendMail(m),
+  base: CONTROL_URL || (process.env.ATI_PUBLIC_URL ?? ""), log: (line) => console.error(line),
+})
+const people = makePeople({ file: new URL("./people.json", import.meta.url), session: (key) => signIn.name(key) })
 // Where the team answers a question today: the Ontology tab of the Harbour page.
 // What a named person chose and a colleague reviewed (desk-choices.mjs).
 const choices = makeChoices({ file: new URL("./desk-choices.json", import.meta.url) })
@@ -1082,6 +1088,34 @@ createServer(async (req, res) => {
       const result = people.owner([DESK.service.id, ...Object.keys(RULE_SERVICES), "cockpit"], input.name)
       return send(result.status, result.status === 200 ? { message: result.message, person: { name: result.name }, me: result.key } : { error: result.message })
     }
+    // Signing in by mail: the page, asking for a link, handing it in, signing out.
+    if (req.method === "GET" && path === "/ati/signin") {
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(signInPage({ nonce, style: DESK_STYLE, owner: !!TEAM_KEY_SHA256 }))
+    }
+    if (req.method === "POST" && ["/ati/signin/ask", "/ati/signin/use", "/ati/signin/out"].includes(path)) {
+      const ask = path.endsWith("/ask")
+      if (limited(ip, ask ? "sa" : "su", ask ? 5 : 20, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      if (ask) {
+        if (!process.env.TRIAGE_MAIL_URL) return send(503, { error: "No mail service is connected here, so no link can be sent." })
+        const r = await signIn.ask(input?.name)
+        return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
+      }
+      if (path.endsWith("/out")) { const r = signIn.out(input?.key); return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message }) }
+      const r = signIn.use(input?.token)
+      return send(r.status, r.status === 200 ? { message: r.message, me: r.key, person: { name: r.name }, until: r.until } : { error: r.message })
+    }
     // The cockpit. Anyone may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
       const view = { settings: cockpit.get(), history: cockpit.history() }
@@ -1091,7 +1125,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a></nav>` }))
+      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a> · <a href="/ati/signin?to=/ati/cockpit">Sign in or out</a></nav>` }))
     }
     if (req.method === "POST" && ["/ati/cockpit/set", "/ati/cockpit/undo", "/ati/cockpit/replay"].includes(path)) {
       if (limited(ip, "ck", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })

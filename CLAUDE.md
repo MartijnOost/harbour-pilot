@@ -41,6 +41,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
 - A slider that only steers a language model says so on the screen. Hard limits stay in code.
 
+## Signing in (24 Dec 2026)
+- A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
+- The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.
+- The answer to "mail me a link" never says whether a name is known.
+- "Owner sign-in" with the team key stays until Martijn says the mail link worked.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
