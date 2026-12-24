@@ -1108,7 +1108,6 @@ createServer(async (req, res) => {
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       if (ask) {
-        if (!process.env.TRIAGE_MAIL_URL) return send(503, { error: "No mail service is connected here, so no link can be sent." })
         const r = await signIn.ask(input?.name)
         return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
       }

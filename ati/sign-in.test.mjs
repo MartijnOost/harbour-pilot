@@ -32,10 +32,12 @@ test("a named person gets a link by mail, and opening it signs that browser in f
   assert.deepEqual(people.who(used.key).services.sort(), ["catalogue", "cockpit", "shop"])
 })
 
-test("the answer is the same for a name nobody has, and no mail goes out", async () => {
+test("a name nobody has is told so, and no mail goes out", async () => {
   const { mails, people, signIn } = setUp()
   people.add("catalogue", "Martijn")
-  assert.deepEqual(await signIn.ask("Somebody Else"), { status: 200, message: ASKED })
+  const r = await signIn.ask("Somebody Else")
+  assert.equal(r.status, 404)
+  assert.match(r.message, /Nobody is named “somebody else” here/)
   assert.equal(mails.length, 0)
   assert.equal((await signIn.ask("")).status, 400)
 })
@@ -83,20 +85,30 @@ test("a link asked for a name that was removed since does not sign anyone in", a
   assert.equal(signIn.use(token()).status, 403)
 })
 
-test("at most three mails an hour for one name, and a day has its limit", async () => {
+test("at most three mails an hour for one name, and a day has its limit; both are said", async () => {
   const { c, mails, people, signIn } = setUp({ perDay: 5 })
   people.add("catalogue", "Martijn")
-  for (let i = 0; i < 5; i++) assert.equal((await signIn.ask("Martijn")).message, ASKED)
+  const first = []
+  for (let i = 0; i < 5; i++) first.push((await signIn.ask("Martijn")).status)
+  assert.deepEqual(first, [200, 200, 200, 429, 429])
+  assert.match((await signIn.ask("Martijn")).message, /3 links were mailed for this name in the last hour/)
   assert.equal(mails.length, 3)
   c.on(61 * MIN)
-  for (let i = 0; i < 5; i++) await signIn.ask("Martijn")
+  for (let i = 0; i < 2; i++) await signIn.ask("Martijn")
   assert.equal(mails.length, 5)
+  assert.match((await signIn.ask("Martijn")).message, /Today's limit/)
 })
 
-test("a mail that could not be sent still gets the same answer", async () => {
-  const { people, signIn } = setUp({ mail: async () => { throw new Error("down") } })
-  people.add("catalogue", "Martijn")
-  assert.deepEqual(await signIn.ask("Martijn"), { status: 200, message: ASKED })
+test("a mail that could not be sent is said with the reason, and its link does not work", async () => {
+  for (const [mail, words] of [[async () => { throw new Error("down") }, /No mail was sent: the mail service failed\./], [async () => ({ sent: false, why: "the mail service said 429" }), /No mail was sent: the mail service said 429\./], [async () => ({ sent: false, why: "no mail service is connected" }), /no mail service is connected/]]) {
+    let token = null
+    const { people, signIn } = setUp({ newKey: () => (token = "t".repeat(32)), mail })
+    people.add("catalogue", "Martijn")
+    const r = await signIn.ask("Martijn")
+    assert.equal(r.status, 502)
+    assert.match(r.message, words)
+    assert.equal(signIn.use(token).status, 403)
+  }
 })
 
 test("a person's own link still works next to a sign-in by mail", async () => {
@@ -191,7 +203,7 @@ test("a click that cannot go on says why, in red: no name, a refusal, no answer"
   assert.equal(empty.els.said.className, "said bad")
   assert.equal(empty.calls.length, 0)
 
-  for (const [answer, words] of [[{ status: 429, body: { error: "Too many tries. Wait a few minutes." } }, /Too many tries/], [{ status: 503, body: { error: "No mail service is connected here, so no link can be sent." } }, /No mail service/]]) {
+  for (const [answer, words] of [[{ status: 429, body: { error: "Too many tries. Wait a few minutes." } }, /Too many tries/], [{ status: 404, body: { error: "Nobody is named “martijn” here." } }, /Nobody is named/], [{ status: 502, body: { error: "No mail was sent: the mail service said 429." } }, /No mail was sent/]]) {
     const p = pageWorld({ answer: () => answer })
     p.els.name.value = "Martijn"
     p.els.send.click()

@@ -4,8 +4,9 @@
  * A named person asks for a sign-in link. The link comes by mail, works once and for a short time. Opening it
  * signs that browser in for thirty days, or until "Sign out". No password and no team key.
  *
- *   asking    A person gives the name they are named under. The answer is the same whether the name is known
- *             or not, so the page does not tell who is named here.
+ *   asking    A person gives the name they are named under. The answer says plainly what happened: the mail
+ *             was sent, nobody has that name, the limit is reached, or the mail could not be sent and why
+ *             (Martijn, 24 Dec 2026: say what the machinery did). The names are on the rules desk anyway.
  *   the mail  Goes through the mail service, to the mailbox that service is set to: the team's own. The
  *             address is not typed here and not kept here. Until the mail service can send to a person's own
  *             address, this works for whoever reads that mailbox.
@@ -23,7 +24,7 @@ const fingerprint = (v) => createHash("sha256").update(String(v)).digest("hex")
 const TOKEN = /^[A-Za-z0-9_-]{24,80}$/
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 
-export const ASKED = "If that name is named here, a sign-in link is on its way to the team's mailbox. It works once, for 15 minutes."
+export const ASKED = "A mail with the sign-in link was sent to the team's mailbox just now. The link works once, for 15 minutes."
 
 export function makeSignIn({
   file, now = () => new Date(), newKey = () => randomBytes(24).toString("base64url"),
@@ -43,17 +44,18 @@ export function makeSignIn({
   const lower = (name) => String(name ?? "").replace(/\s+/g, " ").trim().toLowerCase()
 
   return {
-    /** Asks for a link. The answer never says whether the name is known. */
+    /** Asks for a link. The answer says what happened. */
     async ask(name) {
       const who = lower(name)
       if (!who || who.length > 40) return { status: 400, message: "Give the name you are named under." }
-      const answer = { status: 200, message: ASKED }
-      if (!knows(who)) return answer
+      if (!knows(who)) return { status: 404, message: `Nobody is named “${who}” here. Type the name as it stands under People on a rules desk.` }
       const state = fresh()
-      if (state.asked.filter((a) => a.name === who && a.at > t() - 3600e3).length >= perNameHour || state.asked.length >= perDay) { log("sign-in: limit reached, no mail sent"); return answer }
+      if (state.asked.filter((a) => a.name === who && a.at > t() - 3600e3).length >= perNameHour) return { status: 429, message: `${perNameHour} links were mailed for this name in the last hour. Use the newest mail, or try again later.` }
+      if (state.asked.length >= perDay) return { status: 429, message: "Today's limit for sign-in mails is reached. Try again tomorrow." }
       const token = newKey()
-      try { save({ ...state, links: [...state.links, { t: fingerprint(token), name: who, until: t() + minutes * 60e3 }], asked: [...state.asked, { name: who, at: t() }] }) }
-      catch { log("sign-in: the link could not be kept, no mail sent"); return answer }
+      const link = { t: fingerprint(token), name: who, until: t() + minutes * 60e3 }
+      try { save({ ...state, links: [...state.links, link], asked: [...state.asked, { name: who, at: t() }] }) }
+      catch { return { status: 500, message: "The link could not be kept on this server, so no mail was sent." } }
       const sent = await mail({
         kind: "triage",
         subject: "[Sign-in] A sign-in link for the control room",
@@ -66,8 +68,13 @@ export function makeSignIn({
           "Was this not you? Then do nothing: without this link nobody is signed in.",
         ].join("\n"),
       }).catch(() => ({ sent: false, why: "the mail service failed" }))
-      if (!sent?.sent) log(`sign-in: the mail was not sent (${sent?.why ?? "unknown"})`)
-      return answer
+      if (!sent?.sent) {
+        // A link nobody received is taken back; the try still counts against the limit.
+        log(`sign-in: the mail was not sent (${sent?.why ?? "unknown"})`)
+        try { save({ ...kept, links: kept.links.filter((l) => l.t !== link.t) }) } catch { /* it ends by itself */ }
+        return { status: 502, message: `No mail was sent: ${sent?.why ?? "the mail service gave no reason"}.` }
+      }
+      return { status: 200, message: ASKED }
     },
 
     /** Hands a link in. It works once: the answer holds the browser's own key, the only time it is known. */
@@ -121,7 +128,7 @@ export function signInPage({ style = "", nonce = "", owner = true } = {}) {
 <div class="row"><input id="name" autocomplete="off" maxlength="40"><button id="send" class="btn">Mail me a sign-in link</button></div>
 <p class="tiny muted">The link goes to the team's mailbox. It works once, for 15 minutes, and keeps this browser signed in for 30 days.</p></div>
 <div id="sent" hidden><ol class="steps"><li>Open the mail “[Sign-in] A sign-in link for the control room” in the team's mailbox.</li><li>Open its link within 15 minutes, in this browser.</li></ol>
-<p class="tiny muted">No mail after a minute? Then the name is not named here as you typed it, or the mail could not be sent.${owner ? " “Owner sign-in” at the bottom of a rules desk still works." : ""}</p>
+<p class="tiny muted">No mail after a minute? Look in the spam folder of that mailbox.${owner ? " “Owner sign-in” at the bottom of a rules desk still works." : ""}</p>
 <div class="row"><button id="again" class="btn plain">Ask again</button></div></div>
 <div id="in" hidden><div class="row"><a id="go" class="btn" href="/ati/control">Go on</a><button id="out" class="btn plain">Sign out</button></div></div>
 <p id="said" class="said" role="status" aria-live="polite" hidden></p>
@@ -160,7 +167,7 @@ export function signInPage({ style = "", nonce = "", owner = true } = {}) {
     const done = busy("send", "Sending…"); say("busy", "Asking the server for a sign-in link for “" + name + "”…");
     post("/ati/signin/ask", { name }).then(({ status, body }) => { done();
       if (status !== 200) return say("bad", body.error || (status === 0 ? "The server did not answer. Check your connection and try again." : "That did not work. Try again in a moment."));
-      show("sent", "Check the team's mailbox", "Your request for “" + name + "” was received.");
+      show("sent", "Check the team's mailbox", "The mail for “" + name + "” is sent.");
       say("ok", body.message); }); });
   $("name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
   $("again").addEventListener("click", () => { show("ask", "Sign in", "You are not signed in on this browser."); say("", ""); $("name").focus(); });

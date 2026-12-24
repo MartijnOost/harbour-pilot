@@ -44,7 +44,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## Signing in (24 Dec 2026)
 - A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
 - The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.
-- The answer to "mail me a link" never says whether a name is known.
+- The answer to "mail me a link" says plainly what happened: sent, nobody of that name, the limit, or why the mail could not be sent (Martijn, 24 Dec). A link whose mail was not sent is taken back.
 - "Owner sign-in" with the team key stays until Martijn says the mail link worked.
 
 ## Every click shows (24 Dec 2026)
