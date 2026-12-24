@@ -27,6 +27,7 @@ ati/rule-proposals.json
 __pycache__/
 ati/workshops.json
 ati/people.json
+ati/sign-in.json
 ati/cockpit.json
 ati/rules-register.json
 ati/desk-choices.json
