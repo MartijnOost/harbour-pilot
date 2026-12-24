@@ -169,6 +169,10 @@ ENV
 if [ "$HARBOUR_KIND" = guest ]; then
   { echo "WORKSHOP=on"; echo "WORKSHOP_MAIL_URL=https://t5pbxztwr52xyedg66btoxc7ke0jraxd.lambda-url.eu-west-1.on.aws/ws"; } >> /etc/harbour/ati.env
 fi
+# Questions in Microsoft Teams: only when all three settings stand in secrets.env, and never in a guest copy.
+if [ "$HARBOUR_KIND" != guest ] && [ -n "${TEAMS_APP_ID:-}" ] && [ -n "${TEAMS_TENANT_ID:-}" ] && [ -n "${TEAMS_APP_SECRET:-}" ]; then
+  { echo "TEAMS_APP_ID=$TEAMS_APP_ID"; echo "TEAMS_TENANT_ID=$TEAMS_TENANT_ID"; echo "TEAMS_APP_SECRET=$TEAMS_APP_SECRET"; } >> /etc/harbour/ati.env
+fi
 chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
 touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
 touch "$ROOT/ati/visitor-roles.jsonl" && chown harbour:harbour "$ROOT/ati/visitor-roles.jsonl"
