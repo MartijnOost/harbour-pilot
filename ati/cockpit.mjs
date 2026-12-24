@@ -177,32 +177,44 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
     ["does", "sure", "doubt", "look", "apply", "undo"].forEach((id) => { $(id).disabled = false; });
   });
   const osign = document.getElementById("osign");
+  // Every click shows at once that it was taken: the button says what is happening, a line says what is asked.
+  const press = (b, doing) => { const was = b.textContent; b.disabled = true; b.textContent = doing; return () => { b.disabled = false; b.textContent = was; }; };
+  const down = { ok: false, json: async () => ({ error: "The server did not answer. Try again." }) };
+  // A box that cannot be missed: blue while busy, green when done, red when not.
+  const note = (el, kind, text) => { el.className = "said " + kind; el.textContent = text; };
   if (osign) osign.addEventListener("click", async () => {
-    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) });
-    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = "";
+    const out = document.getElementById("osaid");
+    if (!document.getElementById("oname").value.trim() || !document.getElementById("okey").value) { note(out, "no", "Type your name and the team key first."); return; }
+    const free = press(osign, "Signing in…"); note(out, "busy", "Checking the team key…");
+    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) }).catch(() => down);
+    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = ""; free();
     if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
-    document.getElementById("osaid").textContent = r.ok ? j.message : (j.error || "That did not work.");
+    note(out, r.ok ? "ok" : "no", r.ok ? j.message + " Showing the page as it is now…" : (j.error || "That did not work."));
     if (r.ok) setTimeout(() => location.reload(), 1000);
   });
   $("padd").addEventListener("click", async () => {
-    const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: $("pkey").value, name: $("pname").value, service: "cockpit", ...(key ? { me: key } : {}) }) });
-    const j = await r.json().catch(() => ({})); $("pkey").value = "";
+    if (!$("pname").value.trim() || !$("pkey").value) { note($("plink"), "no", "Type the name and the team key first."); return; }
+    const free = press($("padd"), "Adding…"); note($("plink"), "busy", "Checking the team key and adding the expert…");
+    const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: $("pkey").value, name: $("pname").value, service: "cockpit", ...(key ? { me: key } : {}) }) }).catch(() => down);
+    const j = await r.json().catch(() => ({})); $("pkey").value = ""; free();
     const own = j.link && /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
     if (own) { try { localStorage.setItem(STORE, own[1]); } catch {} }
-    $("plink").textContent = r.ok ? (j.message || "Done.") + " You are signed in here." : (j.error || "That did not work.");
+    note($("plink"), r.ok ? "ok" : "no", r.ok ? (j.message || "Done.") + " You are signed in here. Showing the cockpit as it is now…" : (j.error || "That did not work."));
     if (r.ok) setTimeout(() => location.reload(), 1200);
   });
   const busy = async (b, words, work) => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await work(); } finally { b.disabled = false; b.textContent = was; } };
   $("look").addEventListener("click", () => busy($("look"), "Looking…", async () => {
-    const { ok, j } = await post("/ati/cockpit/replay", now());
+    $("replay").textContent = "Trying these settings on the last 30 days of requests. Nothing changes.";
+    const { ok, j } = await post("/ati/cockpit/replay", now()).catch(() => ({ ok: false, j: { error: "The server did not answer. Try again." } }));
     const out = $("replay"); out.textContent = "";
     if (!ok) { out.textContent = j.error || "That did not work."; return; }
     const head = document.createElement("p"); head.textContent = j.looked ? "Of the last " + j.looked + " requests in plain words, " + j.same + " would have gone the same way." : "There are no requests to look back at yet."; out.appendChild(head);
     (j.moved || []).forEach((m) => { const p = document.createElement("p"); p.textContent = m.count + " would have gone from \\"" + m.from + "\\" to \\"" + m.to + "\\". For example: " + m.examples.join(" · "); out.appendChild(p); });
   }));
   const change = (b, words, path, body) => busy(b, words, async () => {
-    const { ok, j } = await post(path, body);
-    tell(ok ? j.message : (j.error || "That did not work."));
+    tell(words + " This holds at once for every new request.");
+    const { ok, j } = await post(path, body).catch(() => ({ ok: false, j: { error: "The server did not answer. Nothing changed." } }));
+    tell(ok ? j.message + " Showing the cockpit as it is now…" : (j.error || "That did not work."));
     if (ok) setTimeout(() => location.reload(), 1200);
   });
   $("apply").addEventListener("click", () => change($("apply"), "Applying…", "/ati/cockpit/set", now()));

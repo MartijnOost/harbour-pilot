@@ -268,7 +268,7 @@ ${canName ? `<h3>Add a person</h3>
   });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
-    if (!key) { tell("Open your own link first: only a named person can do this."); return; }
+    if (!key) { tell("Sign in first (“Sign in or out” at the top): only a named person can do this."); return; }
     const body = { key, id: b.dataset.id, service: ${JSON.stringify(service)} };
     if (b.dataset.do === "propose") {
       body.statement = (document.querySelector('textarea[data-for="' + b.dataset.id + '"]') || {}).value || "";
@@ -279,7 +279,7 @@ ${canName ? `<h3>Add a person</h3>
     b.disabled = true; b.setAttribute("aria-busy", "true");
     b.textContent = { confirm: "Confirming…", withdraw: "Setting aside…", propose: "Proposing…" }[b.dataset.do];
     tell("One moment: this is being done.");
-    const r = await fetch("/ati/desk/rules/" + b.dataset.do, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const r = await fetch("/ati/desk/rules/" + b.dataset.do, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => ({ ok: false, json: async () => ({ error: "The desk did not answer. Nothing was done. Try again." }) }));
     const j = await r.json().catch(() => ({}));
     b.removeAttribute("aria-busy"); b.textContent = was;
     if (!r.ok) { tell(j.error || "That did not work."); b.disabled = false; return; }
@@ -294,23 +294,34 @@ ${canName ? `<h3>Add a person</h3>
     said.scrollIntoView({ block: "center" });
   });
   const osign = document.getElementById("osign");
+  // Every click shows at once that it was taken: the button says what is happening, a line says what is asked.
+  const press = (b, doing) => { const was = b.textContent; b.disabled = true; b.textContent = doing; return () => { b.disabled = false; b.textContent = was; }; };
+  const down = { ok: false, json: async () => ({ error: "The server did not answer. Try again." }) };
+  // A box that cannot be missed: blue while busy, green when done, red when not.
+  const note = (el, kind, text) => { el.className = "said " + kind; el.textContent = text; };
   if (osign) osign.addEventListener("click", async () => {
-    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) });
-    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = "";
+    const out = document.getElementById("osaid");
+    if (!document.getElementById("oname").value.trim() || !document.getElementById("okey").value) { note(out, "no", "Type your name and the team key first."); return; }
+    const free = press(osign, "Signing in…"); note(out, "busy", "Checking the team key…");
+    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) }).catch(() => down);
+    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = ""; free();
     if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
-    document.getElementById("osaid").textContent = r.ok ? j.message : (j.error || "That did not work.");
+    note(out, r.ok ? "ok" : "no", r.ok ? j.message + " Showing the page as it is now…" : (j.error || "That did not work."));
     if (r.ok) setTimeout(() => location.reload(), 1000);
   });
   const add = document.getElementById("padd"), renew = document.getElementById("pnew");
   const person = async (again) => {
+    const out0 = document.getElementById("plink");
+    if (!document.getElementById("pname").value.trim() || !document.getElementById("pkey").value) { note(out0, "no", "Type the name and the team key first."); return; }
+    const free = press(again ? renew : add, again ? "Making a new link…" : "Adding…"); note(out0, "busy", "Checking the team key…");
     const body = { key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)}, ...(key && !again ? { me: key } : {}) };
-    const post = (path) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const post = (path) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => down);
     // A new link for someone who is named already: the old link stops working, the name stays.
     if (again) await post("/ati/desk/people/remove");
     const r = await post("/ati/desk/people");
     const j = await r.json().catch(() => ({}));
-    document.getElementById("pkey").value = "";
-    const out = document.getElementById("plink"); out.textContent = (j.message || j.error || "That did not work.") + " ";
+    document.getElementById("pkey").value = ""; free();
+    const out = document.getElementById("plink"); note(out, r.ok ? "ok" : "no", (j.message || j.error || "That did not work.") + " ");
     if (j.link) {
       // Signed in at once in this browser. The link is only needed on another device or browser.
       const own = /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);

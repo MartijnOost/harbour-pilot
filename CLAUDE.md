@@ -50,7 +50,8 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## Every click shows (24 Dec 2026)
 - A click changes the screen at once: the button says what is happening ("Sending…") and a box says what the server is asked. When the answer is there the screen changes again and says what was done, green, or why not, red. Never the same screen as before the click.
 - Where a form has done its work it makes way for what to do next.
-- A page's test presses its buttons and holds this (`ati/sign-in.test.mjs`: the screen before, during and after must differ).
+- A page's test presses its buttons and holds this: the screen before, during and after must differ, also when the server refuses or does not answer (`ati/every-click.test.mjs` with `ati/page-harness.mjs`, and `ati/sign-in.test.mjs`). A new button gets its line there.
+- Messages go in a box (`said ok`, `said no`, `said busy`), not in a small grey line.
 
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.

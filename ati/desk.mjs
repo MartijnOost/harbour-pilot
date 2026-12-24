@@ -166,7 +166,7 @@ label{display:block;font-size:12px;color:#a3b0aa;margin:10px 0 6px}
 input[type=text],input[type=password]{display:block;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .said{margin-top:12px;padding:8px 12px;border-radius:8px;font-size:13px}
-.said.ok{background:#1f3a2e;color:#9be3bd}.said.no{background:#4a1f1b;color:#ffb4a8}
+.said.ok{background:#1f3a2e;color:#9be3bd}.said.busy{background:#22303a;color:#bcd7ea}.said.no{background:#4a1f1b;color:#ffb4a8}
 .link{margin-top:12px;padding:12px;border-radius:8px;background:#18241f;border:1px solid #2f5e49}
 .foot{margin-top:20px;font-size:13px;color:#a3b0aa}
 [hidden]{display:none!important}
@@ -210,15 +210,21 @@ ${REVIEW_TEXT}
     for (const el of document.querySelectorAll('[data-for]')) el.textContent = el.getAttribute('data-for');
     for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name).replace(' Open your own link to review it.', '');
   }).catch(() => signedOut('Could not check who you are just now.'));
-  $('out').addEventListener('click', () => { const done = () => { keep.drop(); location.reload(); }; post('/ati/signin/out', { key }).then(done, done); });
+  // Every click shows at once that it was taken: the button says what is happening.
+  $('out').addEventListener('click', () => { $('out').disabled = true; $('out').textContent = 'Signing out…'; $('who').textContent = 'Ending the sign-in of this browser…';
+    const done = () => { keep.drop(); location.reload(); }; post('/ati/signin/out', { key }).then(done, done); });
 
   const said = (text, ok) => { const el = $('said'); el.textContent = text; el.className = 'said ' + (ok ? 'ok' : 'no'); el.hidden = false; };
-  const change = (path) => {
+  const change = (path, b, doing) => {
     const name = $('name').value.trim(), team = $('team').value;
     $('link').hidden = true;
     if (!name) return said('Give the name first.', false);
     if (!team) return said('Give the team key first.', false);
+    const was = b.textContent; b.disabled = true; b.textContent = doing;
+    const free = () => { b.disabled = false; b.textContent = was; };
+    said('Asking the desk: ' + doing.toLowerCase() + ' “' + name + '”', true);
     post(path, { name, key: team }).then(({ status, body }) => {
+      free();
       if (status !== 200) return said(body.error || 'That did not work.', false);
       said(body.message, true);
       $('name').value = '';
@@ -233,12 +239,13 @@ ${REVIEW_TEXT}
         for (const li of [...list.children]) if (li.textContent.toLowerCase() === body.person.name.toLowerCase()) li.remove();
         if (!list.children.length) $('nobody').hidden = false;
       }
-    }).catch(() => said('The desk did not answer. Try again.', false));
+    }).catch(() => { free(); said('The desk did not answer. Try again.', false); });
   };
   if (!$('add')) return;
-  $('add').addEventListener('click', () => change('/ati/desk/people'));
-  $('remove').addEventListener('click', () => change('/ati/desk/people/remove'));
-  $('copy').addEventListener('click', () => { const v = $('link-value'); v.select(); (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => { $('copy').textContent = 'Copied'; }).catch(() => {}); });
+  $('add').addEventListener('click', () => change('/ati/desk/people', $('add'), 'Adding…'));
+  $('remove').addEventListener('click', () => change('/ati/desk/people/remove', $('remove'), 'Removing…'));
+  $('copy').addEventListener('click', () => { const v = $('link-value'); v.select(); $('copy').textContent = 'Copying…';
+    (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => { $('copy').textContent = 'Copied'; }).catch(() => { $('copy').textContent = 'Not copied: it is selected, copy it by hand'; }); });
 })();
 `
 
@@ -375,8 +382,11 @@ ${REVIEW_TEXT}
   const asked = $('asked');
   const speak = (me) => { if (!asked) return; asked.textContent = reviewText(asked, me);
     $('review').hidden = !me || me.toLowerCase() === asked.getAttribute('data-by').toLowerCase(); };
-  const act = (path, body) => { if (!key) return said('Open your own link to the desk first. Only a named person can do this.', false);
-    post(path, { key, id, ...body }).then(({ status, body: b }) => { if (status === 200) location.reload(); else said(b.error || 'That did not work.', false); }).catch(() => said('The desk did not answer. Try again.', false)); };
+  const act = (path, body, b, doing) => { if (!key) return said('Sign in first (“Sign in or out” at the top). Only a named person can do this.', false);
+    const was = b.textContent; b.disabled = true; b.textContent = doing;
+    const free = () => { b.disabled = false; b.textContent = was; };
+    said('One moment: the desk is recording this.', true);
+    post(path, { key, id, ...body }).then(({ status, body: r }) => { if (status === 200) { said('Recorded. Showing the decision as it is now…', true); location.reload(); } else { free(); said(r.error || 'That did not work.', false); } }).catch(() => { free(); said('The desk did not answer. Try again.', false); }); };
   if (!key) $('who').textContent = 'Not signed in. Choose “Sign in or out” above.';
   else post('/ati/desk/me', { key }).then(({ status, body }) => { const me = status === 200 && body.person ? body.person.name : '';
     $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me); }).catch(() => {});
@@ -393,15 +403,15 @@ ${REVIEW_TEXT}
   }).catch(() => fill('The rules agent did not answer.', 'muted'));
   const talk = [];
   const say = (who, text) => { const p = document.createElement('p'); p.className = 'turn ' + who; const b = document.createElement('b'); b.textContent = who === 'agent' ? 'Rules agent: ' : 'You: '; p.appendChild(b); p.appendChild(document.createTextNode(text)); $('talk').appendChild(p); p.scrollIntoView({ block: 'nearest' }); return p; };
-  const ask = () => { const q = $('q').value.trim(); if (q.length < 3) return; $('q').value = ''; $('send').disabled = true; say('you', q);
+  const ask = () => { const q = $('q').value.trim(); if (q.length < 3) { $('q').placeholder = 'Type your question first.'; return $('q').focus(); } $('q').value = ''; $('send').disabled = true; say('you', q);
     const wait = say('agent', 'working on it…');
     post('/ati/desk/ask', { id, question: q, messages: talk.slice(-6) }).then(({ status, body }) => { const text = status === 200 ? body.say : (body.error || 'The rules agent did not answer.');
       wait.lastChild.textContent = text; if (status === 200) talk.push({ who: 'person', text: q }, { who: 'agent', text }); })
       .catch(() => { wait.lastChild.textContent = 'The rules agent did not answer. Try again.'; }).finally(() => { $('send').disabled = false; }); };
   if ($('send')) { $('send').addEventListener('click', ask); $('q').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } }); }
-  for (const b of document.querySelectorAll('[data-choose]')) b.addEventListener('click', () => act('/ati/desk/choose', { value: b.getAttribute('data-choose') }));
-  if ($('approve')) $('approve').addEventListener('click', () => act('/ati/desk/review', { do: 'approve' }));
-  if ($('back')) $('back').addEventListener('click', () => act('/ati/desk/review', { do: 'back', remark: $('remark').value }));
+  for (const b of document.querySelectorAll('[data-choose]')) b.addEventListener('click', () => act('/ati/desk/choose', { value: b.getAttribute('data-choose') }, b, 'Choosing…'));
+  if ($('approve')) $('approve').addEventListener('click', () => act('/ati/desk/review', { do: 'approve' }, $('approve'), 'Approving…'));
+  if ($('back')) $('back').addEventListener('click', () => act('/ati/desk/review', { do: 'back', remark: $('remark').value }, $('back'), 'Sending back…'));
 })();
 `
 
