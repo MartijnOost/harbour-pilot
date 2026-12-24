@@ -53,6 +53,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A page's test presses its buttons and holds this: the screen before, during and after must differ, also when the server refuses or does not answer (`ati/every-click.test.mjs` with `ati/page-harness.mjs`, and `ati/sign-in.test.mjs`). A new button gets its line there.
 - Messages go in a box (`said ok`, `said no`, `said busy`), not in a small grey line.
 
+## Questions in Teams (24 Dec 2026)
+- `ati/teams.mjs`: the question that goes to a person by mail also goes to a Teams channel or chat, with the same choices. Mail stays. Off unless `TEAMS_APP_ID`, `TEAMS_TENANT_ID` and `TEAMS_APP_SECRET` are set on the server; Martijn sets them himself.
+- Only messages signed by Microsoft for this bot, from our own organisation, get in. There is no switch to skip that check, also not for a test: a test signs its messages.
+- Every way to answer (mail, link, Teams) ends in `triage.choose`. A new channel listens with `triage.listen` and does nothing of its own to the shop.
+- Until a real question has been answered in a real Teams, the site says nothing of Teams as running.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
