@@ -9,14 +9,14 @@ step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
 as() { sudo -u harbour -H bash -lc "$1"; }
 trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /var/log/harbour-deploy.log 2>/dev/null | grep -viE "password|secret|postgres://|_PW_" >> "$STATUS" || true' ERR
 
-# The shop's code lives in its own private repository, harbour-shop, checked out under backend/. This server
-# reads it with its own read-only key (see below).
-SHOP_GIT="GIT_SSH_COMMAND='ssh -i ~/.ssh/harbour-shop -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20'"
+# The shop's code lives in its own repository, harbour-shop, checked out under backend/. It is public (21 Dec 2026),
+# so a server reads it without a key of its own: a copy of Harbour needs nothing added in GitHub.
+SHOP_URL="https://github.com/MartijnOost/harbour-shop.git"
 if [ "${1:-}" != "--deploy" ]; then
   as "cd $ROOT && git fetch -q origin main"
   # A change in either repository is a reason to deploy: the wrap's in this one, the shop's in harbour-shop.
   shop_changed=no
-  if [ -d "$ROOT/backend/.git" ] && as "cd $ROOT/backend && $SHOP_GIT git fetch -q --depth 20 origin main" 2>/dev/null; then
+  if [ -d "$ROOT/backend/.git" ] && as "cd $ROOT/backend && git fetch -q --depth 20 $SHOP_URL main:refs/remotes/origin/main" 2>/dev/null; then
     [ "$(as "cd $ROOT/backend && git rev-parse HEAD")" = "$(as "cd $ROOT/backend && git rev-parse origin/main")" ] || shop_changed=yes
   fi
   was="$(as "cd $ROOT && git rev-parse HEAD")"
@@ -63,21 +63,16 @@ fi
 # The whole deploy. Until it has finished, no smaller deploy is trusted.
 rm -f "$FULL_OK"
 step "deploying $NOW"
-# The shop's code: harbour-shop, read with a read-only key of this server's own, made here once. Only the public half
-# is ever shown: it is added to harbour-shop as a read-only deploy key.
-SHOP_KEY="$(getent passwd harbour | cut -d: -f6)/.ssh/harbour-shop"
-if [ ! -f "$SHOP_KEY" ]; then
-  as "mkdir -p ~/.ssh && chmod 700 ~/.ssh && ssh-keygen -q -t ed25519 -N '' -C 'harbour-shop read-only, $HARBOUR_HOST' -f ~/.ssh/harbour-shop"
-fi
-if ! as "$SHOP_GIT git ls-remote -q git@github.com:MartijnOost/harbour-shop.git main" >/dev/null 2>&1; then
+# The shop's code: harbour-shop, read over https. A checkout made earlier with a key is pointed at the same address.
+if ! as "git ls-remote -q $SHOP_URL main" >/dev/null 2>&1; then
   # The shop keeps running on what was built before: nothing is restarted.
-  step "STOPPED: this server cannot read harbour-shop. Its read-only key is on the server in $SHOP_KEY.pub; add that as a deploy key in harbour-shop."
+  step "STOPPED: this server cannot read harbour-shop at $SHOP_URL."
   exit 1
 fi
 if [ ! -d "$ROOT/backend/.git" ]; then
-  as "mkdir -p $ROOT/backend && cd $ROOT/backend && git init -q -b main && git remote add origin git@github.com:MartijnOost/harbour-shop.git"
+  as "mkdir -p $ROOT/backend && cd $ROOT/backend && git init -q -b main && git remote add origin $SHOP_URL"
 fi
-as "cd $ROOT/backend && $SHOP_GIT git fetch -q --depth 20 origin main && git reset -q --hard origin/main"
+as "cd $ROOT/backend && git remote set-url origin $SHOP_URL && git fetch -q --depth 20 origin main && git reset -q --hard origin/main"
 step "the shop's code: harbour-shop $(as "cd $ROOT/backend && git rev-parse --short HEAD")"
 # The Caddyfile is written for the first Harbour; a copy gets its own address in it.
 sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile && systemctl reload caddy
