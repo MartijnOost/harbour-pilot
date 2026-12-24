@@ -234,8 +234,14 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
   try { if (file && existsSync(file)) items = JSON.parse(readFileSync(file, "utf8")) } catch { items = [] }
   const save = () => { if (file) try { writeFileSync(file, JSON.stringify(items.slice(-KEEP))) } catch { /* the list is not worth an answer */ } }
   const shown = ({ key, ...rest }) => rest
+  // Other places that show the same question (Teams). They hear that it opened and what became of it; what goes
+  // wrong there never holds up the question itself.
+  const listeners = []
+  const tell = async (what, item) => { for (const l of listeners) try { await l[what]?.(item) } catch (error) { console.warn(`triage: ${what} was not passed on: ${error.message}`) } }
+  const working = new Set()
 
   return {
+    listen: (listener) => { listeners.push(listener) },
     /** A request in doubt starts to wait. Drafts and the mail follow; the one who asked does not wait for them. */
     async open(body, { service = "Promotions & Pricing", role, kind = "doubt" }) {
       const item = { id: body.id, ref: body.ref ?? "H-000000", kind, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(body.reason, 300), drafts: { texts: {}, advice: null, why: "" } }
@@ -243,6 +249,7 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       try { item.drafts = checkDrafts(JSON.parse(String(await model({ request: item.request, asked_by: item.asked_by, doubt: item.doubt }, KINDS[kind].system)).replace(/^[^{]*/, "").replace(/[^}]*$/, "")), item) } catch { /* no drafts: the person writes */ }
       item.mail = await mail(mailFor(item, base))
       save()
+      await tell("opened", item)
       return shown(item)
     },
     /**
@@ -258,9 +265,12 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       items.push(item); save()
       item.mail = await mail(mailFor(item, base))
       save()
+      await tell("opened", item)
       return shown(item)
     },
     find: (key) => items.find((i) => i.key === key) ?? null,
+    /** For a channel that proves in its own way who answers. The id gives no right by itself. */
+    byId: (id) => (typeof id === "string" && items.find((i) => i.id === id)) || null,
     /** For the one who asked: what became of a request that went to a person. */
     /** When each item came in and where it stands, and nothing else: no keys, no words. */
     all: () => items.map(({ at, state }) => ({ at, state })),
@@ -271,7 +281,7 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
      * The person chose. `act` does the work for each choice and returns what happened, in one sentence.
      * A request that comes back in doubt after it was sent on stays with the person: two choices are left.
      */
-    async choose(key, action, text, act) {
+    async choose(key, action, text, act, who = null) {
       const item = items.find((i) => i.key === key)
       if (!item) return { status: 404, message: "Nothing waits under this link." }
       if (item.state !== "waiting") return { status: 409, message: `This was already handled: ${item.outcome ?? item.state}` }
@@ -279,13 +289,18 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       const words = clip(text, 500)
       if (!words) return { status: 400, message: "Write what should go out first." }
       if (action === "send-on" && item.sent_on) return { status: 409, message: "It was sent on once and came back in doubt. Answer the one who asked, or make it a ticket." }
-      const done = await act[action](item, words)
+      // Two people can answer at the same moment, one by mail and one in Teams: the second waits for nothing.
+      if (working.has(key)) return { status: 409, message: "Someone is answering this right now. Look again in a moment." }
+      working.add(key)
+      let done
+      try { done = await act[action](item, words) } finally { working.delete(key) }
       if (action === "send-on" && done.again) { item.sent_on = true; item.doubt = clip(done.again, 300); save(); return { status: 200, again: true, message: `It came back in doubt: ${item.doubt} Answer the one who asked, or make it a ticket.` } }
       // A change that could not be carried out to the end stays open: the person can try again, or say no.
       if (action === "do-it" && done.failed) { item.tried = { at: now().toISOString(), failed: clip(done.failed, 300) }; save(); return { status: 200, again: true, message: clip(done.message, 600) } }
       item.state = { "send-on": "sent on", answer: "answered", ticket: "ticket", "will-add": "will be added", "will-not": item.kind === "change" ? "not changed" : "will not be added", ask: "asked back", "do-it": "changed" }[action]
-      item.outcome = clip(done.message, 400); item.chosen = { action, at: now().toISOString(), followed_advice: action === item.drafts.advice }
+      item.outcome = clip(done.message, 400); item.chosen = { action, at: now().toISOString(), followed_advice: action === item.drafts.advice, ...(who?.via ? { by: clip(who.by, 80), via: who.via } : {}) }
       save()
+      tell("closed", item)
       return { status: 200, message: item.outcome }
     },
     /** How the triage does, without a request or a key in it. */

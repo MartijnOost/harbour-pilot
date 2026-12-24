@@ -36,6 +36,7 @@ import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
 import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
+import { makeTeams } from "./teams.mjs"
 import { makeWorkshops } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
@@ -273,6 +274,9 @@ const TRIAGE_ACTS = {
     return { message: t.created ? `On the team's board as ${t.key}.` : `Marked for the backlog. It is not on a board (${t.why.replace(/\.$/, "")}).` }
   },
 }
+
+// The same questions in Microsoft Teams, when its three settings are there (teams.mjs). Otherwise nothing changes.
+const teams = makeTeams({ file: new URL("./teams.json", import.meta.url), triage, acts: TRIAGE_ACTS, appId: process.env.TEAMS_APP_ID, tenant: process.env.TEAMS_TENANT_ID, secret: process.env.TEAMS_APP_SECRET, base: process.env.ATI_PUBLIC_URL ?? "" })
 
 /**
  * The same answer in a model's words, when that is switched on (WORDED_ANSWERS) and the wording passed
@@ -1016,6 +1020,23 @@ createServer(async (req, res) => {
       const file = new URL("./health.json", import.meta.url)
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
     }
+    // Messages from Microsoft Teams. The answer goes out first; the work follows, and shows in Teams when it is done.
+    if (path === "/ati/teams/messages") {
+      if (req.method !== "POST") return send(405, { error: "Not allowed" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 200_000) return send(413, { error: "Request too large" })
+      }
+      let activity
+      try { activity = JSON.parse(raw) } catch { return send(400, { error: "Not a message" }) }
+      if (!activity || typeof activity !== "object") return send(400, { error: "Not a message" })
+      const { status, body, after } = await teams.receive(req.headers.authorization, activity)
+      send(status, body)
+      if (after) Promise.resolve().then(after).catch((error) => console.warn(`teams: ${error.message}`))
+      return
+    }
+    if (req.method === "GET" && path === "/ati/teams") return send(200, teams.summary())
     // The page behind a link in a triage mail, and the person's choice on it. The link carries its own key.
     // A reply by mail to a triage mail, handed on by the mail service. The key in the reply address is the proof,
     // as the key in a link is. The reply is read, checked and then handled exactly like a press on a button.
