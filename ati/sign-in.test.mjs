@@ -117,27 +117,104 @@ test("the page's own script is sound, and the page holds no link token", () => {
   assert.doesNotMatch(html, /#t=[A-Za-z0-9_-]{24}/)
 })
 
-test("the page signs in from the link, keeps the key in the browser, and takes the token out of the address", async () => {
-  const html = signInPage({ nonce: "n" })
-  const script = html.match(/<script nonce="n">([\s\S]*?)<\/script>/)[1]
-  const el = () => ({ textContent: "", hidden: false, href: "", value: "", disabled: false, addEventListener() {} })
+// The page's own script, run with stand-ins for the browser. `click(id)` presses a button.
+function pageWorld({ hash = "", search = "", stored = null, answer = () => ({ status: 200, body: {} }) } = {}) {
+  const script = signInPage({ nonce: "n" }).match(/<script nonce="n">([\s\S]*?)<\/script>/)[1]
   const els = {}
-  const store = new Map()
+  const el = () => { const on = {}; return { textContent: "", hidden: false, href: "", value: "", disabled: false, className: "", dataset: {}, on, addEventListener: (ev, fn) => { on[ev] = fn }, click() { on.click?.() }, focus() { this.focused = true } } }
+  const store = new Map(stored ? [["harbour-desk-key", stored]] : [])
   const calls = []
+  let release
   const world = {
     document: { getElementById: (id) => (els[id] ??= el()) },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
-    location: { hash: "#t=" + "a".repeat(32), search: "?to=/ati/desk?service=catalogue", pathname: "/ati/signin" },
+    location: { hash, search, pathname: "/ati/signin" },
     history: { replaceState: (a, b, url) => { world.location.shown = url } },
     URLSearchParams,
-    fetch: async (path, init) => { calls.push([path, JSON.parse(init.body)]); return { status: 200, json: async () => ({ me: "k".repeat(32), person: { name: "martijn" }, until: "2027-01-23T08:00:00.000Z" }) } },
+    fetch: (path, init) => { const body = JSON.parse(init.body); calls.push([path, body]); return new Promise((r) => { release = () => { const a = answer(path, body); r({ status: a.status, json: async () => a.body }) } }) },
   }
   new Function(...Object.keys(world), script)(...Object.values(world))
-  await new Promise((r) => setTimeout(r, 10))
-  assert.deepEqual(calls, [["/ati/signin/use", { token: "a".repeat(32) }]])
-  assert.equal(store.get("harbour-desk-key"), "k".repeat(32))
-  assert.equal(world.location.shown, "/ati/signin?to=/ati/desk?service=catalogue")
-  assert.equal(els.go.href, "/ati/desk?service=catalogue")
-  assert.equal(els.head.textContent, "Signed in as martijn")
-  assert.match(els.said.textContent, /until 2027-01-23/)
+  // The buttons carry the words the page gives them.
+  els.send.textContent = "Mail me a sign-in link"; els.out.textContent = "Sign out"
+  const settle = async () => { release?.(); release = null; await new Promise((r) => setTimeout(r, 5)) }
+  const seen = () => JSON.stringify(Object.fromEntries(Object.entries(els).map(([id, e]) => [id, [e.textContent, e.hidden, e.disabled, e.className]])))
+  return { els, store, calls, world, settle, seen }
+}
+
+test("the page signs in from the link, keeps the key in the browser, and takes the token out of the address", async () => {
+  const p = pageWorld({ hash: "#t=" + "a".repeat(32), search: "?to=/ati/desk?service=catalogue", answer: () => ({ status: 200, body: { me: "k".repeat(32), person: { name: "martijn" }, until: "2027-01-23T08:00:00.000Z" } }) })
+  assert.equal(p.els.head.textContent, "Signing in…")
+  assert.match(p.els.said.textContent, /Checking the link/)
+  await p.settle()
+  assert.deepEqual(p.calls, [["/ati/signin/use", { token: "a".repeat(32) }]])
+  assert.equal(p.store.get("harbour-desk-key"), "k".repeat(32))
+  assert.equal(p.world.location.shown, "/ati/signin?to=/ati/desk?service=catalogue")
+  assert.equal(p.els.go.href, "/ati/desk?service=catalogue")
+  assert.equal(p.els.head.textContent, "Signed in as martijn")
+  assert.equal(p.els.said.className, "said ok")
+  assert.match(p.els.said.textContent, /until 2027-01-23/)
+})
+
+test("asking for a link changes the screen at once, and again when the answer is there", async () => {
+  const p = pageWorld({ answer: () => ({ status: 200, body: { message: ASKED } }) })
+  p.els.name.value = "Martijn"
+  const before = p.seen()
+  p.els.send.click()
+  // At once: the button says what is happening and a box says what the server is asked.
+  assert.notEqual(p.seen(), before)
+  assert.equal(p.els.send.disabled, true)
+  assert.equal(p.els.send.textContent, "Sending…")
+  assert.equal(p.els.said.hidden, false)
+  assert.equal(p.els.said.className, "said busy")
+  assert.match(p.els.said.textContent, /Asking the server for a sign-in link for “Martijn”/)
+  const during = p.seen()
+  await p.settle()
+  // Then: the form made way for what to do next.
+  assert.notEqual(p.seen(), during)
+  assert.equal(p.els.head.textContent, "Check the team's mailbox")
+  assert.equal(p.els.ask.hidden, true)
+  assert.equal(p.els.sent.hidden, false)
+  assert.equal(p.els.said.className, "said ok")
+  assert.equal(p.els.said.textContent, ASKED)
+  assert.equal(p.els.send.disabled, false)
+  // "Ask again" brings the form back.
+  p.els.again.click()
+  assert.equal(p.els.ask.hidden, false)
+  assert.equal(p.els.sent.hidden, true)
+})
+
+test("a click that cannot go on says why, in red: no name, a refusal, no answer", async () => {
+  const empty = pageWorld()
+  const before = empty.seen()
+  empty.els.send.click()
+  assert.notEqual(empty.seen(), before)
+  assert.equal(empty.els.said.className, "said bad")
+  assert.equal(empty.calls.length, 0)
+
+  for (const [answer, words] of [[{ status: 429, body: { error: "Too many tries. Wait a few minutes." } }, /Too many tries/], [{ status: 503, body: { error: "No mail service is connected here, so no link can be sent." } }, /No mail service/]]) {
+    const p = pageWorld({ answer: () => answer })
+    p.els.name.value = "Martijn"
+    p.els.send.click()
+    await p.settle()
+    assert.equal(p.els.said.className, "said bad")
+    assert.match(p.els.said.textContent, words)
+    assert.equal(p.els.ask.hidden, false)
+    assert.equal(p.els.send.textContent, "Mail me a sign-in link")
+  }
+})
+
+test("signing out shows that it is happening and that it is done", async () => {
+  const p = pageWorld({ stored: "k".repeat(32), answer: (path) => path === "/ati/desk/me" ? { status: 200, body: { person: { name: "martijn" } } } : { status: 200, body: { message: "Signed out." } } })
+  await p.settle()
+  assert.equal(p.els.head.textContent, "Signed in as martijn")
+  const before = p.seen()
+  p.els.out.click()
+  assert.notEqual(p.seen(), before)
+  assert.equal(p.els.out.textContent, "Signing out…")
+  assert.equal(p.els.said.className, "said busy")
+  await p.settle()
+  assert.equal(p.store.has("harbour-desk-key"), false)
+  assert.equal(p.els.head.textContent, "Sign in")
+  assert.equal(p.els.said.className, "said ok")
+  assert.match(p.els.said.textContent, /signed out/)
 })

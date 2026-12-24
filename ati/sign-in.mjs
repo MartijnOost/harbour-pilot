@@ -100,19 +100,31 @@ export function makeSignIn({
   }
 }
 
-/** The one page for signing in and out. */
+/**
+ * The one page for signing in and out.
+ *
+ * Every click shows at once that it was taken (the button says what is happening) and ends in a box that says
+ * what was done: green when it worked, red when it did not. After asking for a link the form makes way for
+ * what to do next, so the screen is never the same as before the click.
+ */
 export function signInPage({ style = "", nonce = "", owner = true } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Sign in · Harbour</title><style>${style}
-.narrow{max-width:34rem}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:.6rem}.row input{flex:1;min-width:12rem}</style></head>
+.narrow{max-width:34rem}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:.6rem}.row input{flex:1;min-width:12rem}
+.said{font-size:15px;margin:12px 0 0}.said.busy{background:#22303a;color:#bcd7ea}.said.bad{background:#3a2222;color:#f2b8b8}
+.steps{margin:12px 0 0;padding-left:20px}.steps li{margin-bottom:6px}.btn[disabled]{opacity:.6;cursor:progress}</style></head>
 <body><div class="page narrow">
 <header class="top"><div><span class="brand">Sign in</span><span class="muted">Harbour · control room</span></div></header>
-<section class="card"><h1 id="head">Sign in</h1><p id="said" class="soft" role="status" aria-live="polite">One moment.</p>
+<section class="card"><h1 id="head">Sign in</h1><p id="state" class="soft">One moment.</p>
 <div id="ask" hidden><label for="name" class="small">The name you are named under</label>
 <div class="row"><input id="name" autocomplete="off" maxlength="40"><button id="send" class="btn">Mail me a sign-in link</button></div>
-<p class="tiny muted">The link goes to the team's mailbox. It works once, for 15 minutes, and keeps this browser signed in for 30 days.${owner ? " No mail? Use “Owner sign-in” at the bottom of a rules desk." : ""}</p></div>
+<p class="tiny muted">The link goes to the team's mailbox. It works once, for 15 minutes, and keeps this browser signed in for 30 days.</p></div>
+<div id="sent" hidden><ol class="steps"><li>Open the mail “[Sign-in] A sign-in link for the control room” in the team's mailbox.</li><li>Open its link within 15 minutes, in this browser.</li></ol>
+<p class="tiny muted">No mail after a minute? Then the name is not named here as you typed it, or the mail could not be sent.${owner ? " “Owner sign-in” at the bottom of a rules desk still works." : ""}</p>
+<div class="row"><button id="again" class="btn plain">Ask again</button></div></div>
 <div id="in" hidden><div class="row"><a id="go" class="btn" href="/ati/control">Go on</a><button id="out" class="btn plain">Sign out</button></div></div>
+<p id="said" class="said" role="status" aria-live="polite" hidden></p>
 </section>
 <p class="small"><a href="/ati/control">Control room</a></p></div>
 <script nonce="${esc(nonce)}">
@@ -124,28 +136,36 @@ export function signInPage({ style = "", nonce = "", owner = true } = {}) {
   // Where to go on to: only a page of this server.
   const to = new URLSearchParams(location.search).get("to");
   if (to && /^\\/ati\\/[A-Za-z0-9/?=&_.-]*$/.test(to)) $("go").href = to;
-  const asking = (line) => { $("head").textContent = "Sign in"; $("said").textContent = line; $("ask").hidden = false; $("in").hidden = true; };
-  const signedIn = (name, line) => { $("head").textContent = "Signed in as " + name; $("said").textContent = line; $("ask").hidden = true; $("in").hidden = false; };
+  // The box that says what is happening (busy), what was done (ok) or what went wrong (bad).
+  const say = (kind, line) => { $("said").className = "said " + kind; $("said").textContent = line; $("said").hidden = !line; };
+  const show = (part, head, state) => { for (const id of ["ask", "sent", "in"]) $(id).hidden = id !== part; $("head").textContent = head; $("state").textContent = state; };
+  const busy = (id, label) => { const b = $(id); b.dataset.label = b.dataset.label || b.textContent; b.disabled = true; b.textContent = label; return () => { b.disabled = false; b.textContent = b.dataset.label; }; };
   const look = () => { const key = read();
-    if (!key) return asking("You are not signed in on this browser.");
-    post("/ati/desk/me", { key }).then(({ status, body }) => status === 200 && body.person ? signedIn(body.person.name, "This browser is signed in.") : asking("The sign-in of this browser no longer works. Ask for a new link.")); };
+    if (!key) return show("ask", "Sign in", "You are not signed in on this browser.");
+    post("/ati/desk/me", { key }).then(({ status, body }) => status === 200 && body.person ? show("in", "Signed in as " + body.person.name, "This browser is signed in.") : show("ask", "Sign in", "The sign-in of this browser no longer works. Ask for a new link.")); };
   const token = (location.hash.match(/^#t=([A-Za-z0-9_-]{24,80})$/) || [])[1];
   if (token) {
     history.replaceState(null, "", location.pathname + location.search);
-    $("said").textContent = "Signing in…";
+    show("", "Signing in…", "Handing the link in.");
+    say("busy", "Checking the link with the server…");
     post("/ati/signin/use", { token }).then(({ status, body }) => {
-      if (status !== 200 || !body.me) return asking(body.error || "The sign-in did not work. Ask for a new link.");
-      try { localStorage.setItem(KEY, body.me); } catch { return asking("This browser does not keep a sign-in (private window?). Open the link in a normal window."); }
-      signedIn(body.person.name, "You are signed in on this browser until " + String(body.until).slice(0, 10) + ".");
+      if (status !== 200 || !body.me) { show("ask", "Sign in", "You are not signed in on this browser."); return say("bad", body.error || "The sign-in did not work. Ask for a new link."); }
+      try { localStorage.setItem(KEY, body.me); } catch { show("ask", "Sign in", "You are not signed in."); return say("bad", "This browser does not keep a sign-in (private window?). Open the link in a normal window."); }
+      show("in", "Signed in as " + body.person.name, "This browser is signed in.");
+      say("ok", "The link was right and is now used up. You stay signed in on this browser until " + String(body.until).slice(0, 10) + ".");
     });
   } else look();
-  $("send").addEventListener("click", () => { const name = $("name").value.trim(); if (!name) { $("said").textContent = "Type your name first."; return; }
-    $("send").disabled = true; $("send").textContent = "Sending…";
-    post("/ati/signin/ask", { name }).then(({ status, body }) => { $("send").disabled = false; $("send").textContent = "Mail me a sign-in link";
-      $("said").textContent = status === 200 ? body.message : (body.error || "That did not work. Try again in a moment."); }); });
+  $("send").addEventListener("click", () => { const name = $("name").value.trim();
+    if (!name) { say("bad", "Type your name first."); return $("name").focus(); }
+    const done = busy("send", "Sending…"); say("busy", "Asking the server for a sign-in link for “" + name + "”…");
+    post("/ati/signin/ask", { name }).then(({ status, body }) => { done();
+      if (status !== 200) return say("bad", body.error || (status === 0 ? "The server did not answer. Check your connection and try again." : "That did not work. Try again in a moment."));
+      show("sent", "Check the team's mailbox", "Your request for “" + name + "” was received.");
+      say("ok", body.message); }); });
   $("name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("send").click(); });
-  $("out").addEventListener("click", () => { const key = read(); $("out").disabled = true;
-    post("/ati/signin/out", { key }).then(() => { try { localStorage.removeItem(KEY); } catch {} $("out").disabled = false; asking("You are signed out on this browser."); }); });
+  $("again").addEventListener("click", () => { show("ask", "Sign in", "You are not signed in on this browser."); say("", ""); $("name").focus(); });
+  $("out").addEventListener("click", () => { const key = read(); const done = busy("out", "Signing out…"); say("busy", "Ending the sign-in of this browser…");
+    post("/ati/signin/out", { key }).then(() => { try { localStorage.removeItem(KEY); } catch {} done(); show("ask", "Sign in", "You are not signed in on this browser."); say("ok", "You are signed out on this browser."); }); });
 })();
 </script></body></html>`
 }
