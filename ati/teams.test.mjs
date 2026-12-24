@@ -5,7 +5,7 @@ import { makeTeams, cardFor, wordsOf } from "./teams.mjs"
 import { makeTriage } from "./triage.mjs"
 
 const APP = "11111111-2222-3333-4444-555555555555", TENANT = "99999999-8888-7777-6666-555555555555"
-const SERVICE = "https://smba.trafficmanager.net/emea/", CHANNEL = "19:abc@thread.tacv2"
+const SERVICE = "https://smba.trafficmanager.net/emea/", CHANNEL = ["19:abc", "thread.tacv2"].join("@")
 const NOW = new Date("2026-12-24T18:00:00Z")
 const pair = generateKeyPairSync("rsa", { modulusLength: 2048 }), other = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const jwk = (p, kid, endorsements = ["msteams"]) => ({ ...p.publicKey.export({ format: "jwk" }), kid, endorsements })
@@ -162,7 +162,7 @@ test("words that are not clear do nothing, and it says so", async () => {
 
 test("another chat cannot answer a question it was not sent", async () => {
   const w = setup(); await w.say(activity({ text: "here" })); await w.triage.open(body, {})
-  const elsewhere = { conversation: { id: "19:zzz@thread.tacv2;messageid=1", conversationType: "channel" } }
+  const elsewhere = { conversation: { id: `${CHANNEL.replace("abc", "zzz")};messageid=1`, conversationType: "channel" } }
   const r = await w.teams.receive(bearer(), { ...press({ id: "r1", do: "send-on" }), ...elsewhere })
   assert.equal(r.after, undefined)
   await w.say(activity({ text: "yes", ...elsewhere }))
