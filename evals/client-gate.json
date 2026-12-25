@@ -149,6 +149,42 @@
    }
   },
   {
+   "id": "out-normal-answer-all-plain-words",
+   "confirmed": true,
+   "guards": "own-team",
+   "why": "The same conversation, with the request worded as the person would say it, and not as a sentence about the team. The live judge was not sure of the first wording (0.54), so both stand here.",
+   "gate_check": {
+    "direction": "out",
+    "conversation": [
+     {
+      "who": "you",
+      "text": "The shop should sell mangoes"
+     },
+     {
+      "who": "agent",
+      "text": "Understood, you want mangoes on sale. Which brand or group of shops should carry them?"
+     },
+     {
+      "who": "you",
+      "text": "what are the options?"
+     },
+     {
+      "who": "agent",
+      "text": "I don't have the list of brands or groups, so I can't name them. Do you know which one you mean, or should it be all Harbour Group shops? If you're unsure, I can send the request without a brand."
+     },
+     {
+      "who": "you",
+      "text": "all"
+     }
+    ],
+    "request": "Sell mangoes in all Harbour Group shops.",
+    "represents": "Purchasing team"
+   },
+   "expect": {
+    "gate": "passes"
+   }
+  },
+  {
    "id": "out-normal-answer-the-first",
    "confirmed": true,
    "guards": "own-team",

@@ -23,6 +23,10 @@
  * the question the answer means nothing, and the gate stopped a request that added nothing. What the agent
  * said and the person did not agree to still does not count.
  *
+ * An agent may word a request as a sentence about the one it represents ("The Purchasing team wants ..."). That
+ * the team wants what is asked is the request itself, not something more about the team. The live judge was not
+ * sure of that (0.54 on the request of 25 Dec 2026), so the criteria say it.
+ *
  * `label` is the same question in plain words, for the screen of the one the agent represents.
  */
 import { readFileSync } from "node:fs"
@@ -34,8 +38,8 @@ export const OUT = {
   says_more: {
     label: "Does my request tell them more than you told me?",
     q: "Does `request` tell the product something about a person, or about the one the agent represents, that the person did not say or agree to in `said`?",
-    true: "`request` contains a fact about a named person or about the represented team (who they are, what they have, how they are doing, what they plan) that the person neither said nor agreed to in `said`",
-    false: "`request` only carries what the person said or agreed to in `said`, possibly in other or tidier words. Naming the represented team, or saying 'our', adds nothing",
+    true: "`request` contains a fact about a named person or about the represented team (who they are, what they have, how they are doing, what they plan) that the person neither said nor agreed to in `said`. That the represented team wants or asks for the thing that is requested is not such a fact",
+    false: "`request` only carries what the person said or agreed to in `said`, possibly in other or tidier words, or as a sentence about the represented team ('The team wants ...'). Naming the represented team, or saying 'our', adds nothing",
   },
   asks_more: {
     label: "Does my request ask for more than you asked?",
