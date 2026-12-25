@@ -227,7 +227,7 @@ async function handleRequest(input, ip, { words = true, person = true, ...option
   if (status !== 200) return [status, body]
   // Doubt goes to a person. The drafts and the mail follow; the one who asked does not wait for them.
   const waits = person && needsPerson(body)
-  if (waits) triage.open(body, body.to_team ? { role: input.role, kind: "catalogue", service: "Catalogue and stock" } : { role: input.role }).catch(() => {})
+  if (waits) triage.open(body, body.to_team ? { role: input.role, kind: "catalogue", service: "Catalogue and stock", doubt: "Your team decides what the shop sells. Nothing was changed yet." } : { role: input.role }).catch(() => {})
   const out = words ? await inWords(body) : body
   return [status, waits ? { ...out, with_person: true } : out]
 }

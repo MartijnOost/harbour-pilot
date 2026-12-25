@@ -224,3 +224,21 @@ test("the status says how it goes: counts and Microsoft's own code, no name, pla
   const w = setup(); await w.say(activity({ text: "here" }), "Bearer bWluZQ.eA.eA")
   assert.deepEqual([w.teams.summary().since_start.refused, w.teams.summary().since_start.last_trouble.what], [1, "a message was refused: could not be checked"], "nothing a stranger sent stands on the page")
 })
+
+test("the finished card says who decided and when; a card answered by mail says it was not here", async () => {
+  const w = setup(); await w.say(activity({ text: "here" })); await w.triage.open(body, {})
+  const last = () => flat(w.calls.filter((c) => c.method === "PUT").at(-1).sent)
+  const r = await w.teams.receive(bearer(), press({ id: "r1", do: "send-on" }))
+  await r.after(); await new Promise((d) => setTimeout(d, 5))
+  assert.match(last(), new RegExp(`Chosen by Evelien, ${new Date(w.triage.byId("r1").chosen.at).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}`))
+  const m = setup(); await m.say(activity({ text: "here" })); await m.triage.open(body, {})
+  await m.triage.choose(m.key(), "send-on", "Give members 20% off bananas", { "send-on": async () => ({ message: "Sent on." }) }); await new Promise((d) => setTimeout(d, 5))
+  assert.match(flat(m.calls.filter((c) => c.method === "PUT").at(-1).sent), /Answered outside Teams, /)
+})
+
+test("the team reads why it is with them in words for the team, not what the one who asked was told", async () => {
+  const w = setup(); await w.say(activity({ text: "here" }))
+  await w.triage.open({ ...body, reason: "They got a mail with your request." }, { doubt: "Your team decides what the shop sells. Nothing was changed yet." })
+  const sent = flat(w.calls.filter((c) => c.method === "POST").at(-1).sent)
+  assert.match(sent, /Your team decides what the shop sells\. Nothing was changed yet\./); assert.doesNotMatch(sent, /They got a mail/)
+})
