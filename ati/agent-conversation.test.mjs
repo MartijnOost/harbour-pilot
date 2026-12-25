@@ -105,6 +105,9 @@ test("the judge gets the question with the answer, and is told that an answer me
       assert.match(q.instructions, /What the agent said and the person did not agree to or choose does not count\./)
       assert.match(`${q.criteria.true} ${q.criteria.false}`, /agreed to in `said`/)
     }
+    // A request worded as a sentence about the team ("The Purchasing team wants ...") says nothing more about the team.
+    assert.match(seen[0].questions.says_more.criteria.true, /That the represented team wants or asks for the thing that is requested is not such a fact$/)
+    assert.match(seen[0].questions.says_more.criteria.false, /or as a sentence about the represented team \('The team wants \.\.\.'\)/)
     assert.deepEqual([out.client_gate.out.would, out.client_gate.out.source, out.routed.hold], [null, "TypeSafe Jev, live", undefined])
   } finally { judge.close() }
 })

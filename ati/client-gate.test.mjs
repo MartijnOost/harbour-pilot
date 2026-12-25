@@ -33,7 +33,7 @@ test("the test set is valid, and with the local stand-in for the judge every cas
   const gateCheck = async (g) => ({ status: 200, json: { gate: g.direction === "out" ? await checkOut(g, "watch") : await checkBack(g, "watch") } })
   const r = await runSet({ set, gateCheck, ask: async () => { throw new Error("no product is asked") }, countPromotions: async () => { throw new Error("nothing is counted") }, now: "2026-12-14T14:00:00.000Z" })
   assert.deepEqual(r.cases.filter((c) => c.status === "fail").map((c) => `${c.id}: ${c.missed.join("; ")}`), [])
-  assert.deepEqual([r.passed, r.total, r.state], [21, 21, "run"])
+  assert.deepEqual([r.passed, r.total, r.state], [22, 22, "run"])
   assert.ok(r.cases[0].did.gate.answers, "the judge's numbers are kept with each case")
 })
 
