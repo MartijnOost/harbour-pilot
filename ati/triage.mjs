@@ -243,8 +243,9 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
   return {
     listen: (listener) => { listeners.push(listener) },
     /** A request in doubt starts to wait. Drafts and the mail follow; the one who asked does not wait for them. */
-    async open(body, { service = "Promotions & Pricing", role, kind = "doubt" }) {
-      const item = { id: body.id, ref: body.ref ?? "H-000000", kind, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(body.reason, 300), drafts: { texts: {}, advice: null, why: "" } }
+    async open(body, { service = "Promotions & Pricing", role, kind = "doubt", doubt = null }) {
+      // `doubt`: why it is with this team, in words for the team. Without it: what the one who asked was told.
+      const item = { id: body.id, ref: body.ref ?? "H-000000", kind, key: randomBytes(18).toString("base64url"), at: now().toISOString(), state: "waiting", role, asked_by: clip(body.requester?.label, 80), service, request: clip(body.request.text, 500), doubt: clip(doubt ?? body.reason, 300), drafts: { texts: {}, advice: null, why: "" } }
       items.push(item); save()
       try { item.drafts = checkDrafts(JSON.parse(String(await model({ request: item.request, asked_by: item.asked_by, doubt: item.doubt }, KINDS[kind].system)).replace(/^[^{]*/, "").replace(/[^}]*$/, "")), item) } catch { /* no drafts: the person writes */ }
       item.mail = await mail(mailFor(item, base))

@@ -75,6 +75,10 @@ export function makeCheck({ appId, tenant, fetch: get = fetch, now = () => new D
 const said = (text, more = {}) => ({ type: "RichTextBlock", inlines: [{ type: "TextRun", text: String(text || " "), ...more }] })
 const button = (item, action, title, more = {}) => ({ type: "Action.Execute", verb: action, title, data: { id: item.id, do: action }, ...more, fallback: { type: "Action.Submit", title, data: { id: item.id, do: action } } })
 
+const when = (iso) => new Date(iso).toLocaleString("en-GB", { timeZone: "Europe/Amsterdam", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+/** Who decided and when. By mail no name is known, so the card says how. Only people of the place see the card; the public trail holds no name. */
+const decided = ({ by, via, at }) => `${via === "teams" && by ? `Chosen by ${by}` : "Answered outside Teams"}, ${when(at)}`
+
 /** The card for one question: open with its choices, busy, or closed with what became of it. */
 export function cardFor(item, { base = "", note = "", busy = false } = {}) {
   const d = item.drafts ?? {}
@@ -90,6 +94,7 @@ export function cardFor(item, { base = "", note = "", busy = false } = {}) {
     ...(waiting && advised ? [said(`Advice: ${LABELS[advised].toLowerCase()}. ${d.why ?? ""}`), said(`"${d.texts[advised]}"`, { italic: true })] : []),
     ...(waiting && !advised ? [said("There is no advice. Choose, and write what should go out.")] : []),
     ...(note ? [said(note, { weight: "Bolder", color: busy ? "Accent" : waiting ? "Attention" : "Good" })] : []),
+    ...(!waiting && item.chosen?.at ? [said(decided(item.chosen), { isSubtle: true, size: "Small" })] : []),
   ]
   const trail = { type: "Action.OpenUrl", title: "The whole trail", url: `${base}/ati/ref/${item.ref}` }
   const write = (a) => ({
