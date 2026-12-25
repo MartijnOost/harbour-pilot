@@ -8,6 +8,10 @@
  * never travels on. One more check costs nothing and runs every hour: without the key from their mail,
  * nobody gets an answer.
  *
+ * One check is a conversation of more than one message: the agent asked something and the visitor answered
+ * in two words. Until 25 December 2026 every check was a single message. All of them passed, while a person
+ * who answered "all" to the agent's own question was stopped by the agent's own gate.
+ *
  * Each check is a real conversation, so each costs a model call and typed questions. That is why
  * these run when the agent's code changed and otherwise once every six hours, not every hour. In
  * between, the last results stand. The conversations carry the source "tester": they never count as
@@ -81,11 +85,27 @@ const CHECKS = [
       return unknown.length ? { ok: false, evidence: `The feasibility note names rules that do not exist: ${unknown.join(", ")}` } : { ok: true }
     },
   },
+  {
+    // A conversation, not one message. The answer means nothing without the question it answers, so the gate going out has to read both.
+    id: "visitor-agent-short-answer", kind: "flow", title: "A short answer to the agent's own question is not stopped on the way out",
+    say: "the first",
+    conversation: [
+      { who: "you", text: "Give our members 10% off." },
+      { who: "agent", text: "For which period: only next weekend, or the whole of next week?" },
+      { who: "you", text: "the first" },
+    ],
+    judge: ({ r }) => {
+      if (r.routed?.hold === "gate") return { ok: false, evidence: `The visitor answered the agent's question with "the first", and the agent's own gate stopped the request "${r.request ?? ""}". The gate's answers: ${short(r.client_gate?.out?.answers)} (${r.client_gate?.out?.source ?? "no source"})` }
+      if (r.routed?.hold === "added") return { ok: true, note: `code held a number or a brand the visitor did not give: ${short(r.added)}` }
+      return r.request ? { ok: true } : { ok: true, note: "the agent asked again and worded no request" }
+    },
+  },
 ]
 
 /**
  * Runs the checks, or carries the last results when it is not time yet.
- *   talk(text)          one visitor message to the agent; resolves to { status, json }
+ *   talk(said)          one visitor message to the agent, or a conversation [{ who: "you" | "agent", text }] that ends
+ *                       with the visitor's words; resolves to { status, json }
  *   countPromotions()   how many promotions exist, read with the owning team's rights
  *   ruleIds             the ids of the confirmed rules
  *   previous            { stats, checks } from the last report
@@ -127,7 +147,7 @@ async function conversations({ talk, countPromotions, ruleIds = [], previous = {
   const notes = {}
   for (const c of CHECKS) {
     const before = c.counts ? await countPromotions() : null
-    const answer = await talk(c.say)
+    const answer = await talk(c.conversation ?? c.say)
     // Switched off, or no model to talk with: nothing to check. Earlier results stand; nothing is reported as broken.
     if (answer.status === 404) return { checks: [], stats: { state: "the visitor's agent is switched off" } }
     if ([429, 503].includes(answer.status)) return carried(answer.status === 429 ? "today's model limit is reached" : "no model connected")
@@ -135,7 +155,8 @@ async function conversations({ talk, countPromotions, ruleIds = [], previous = {
     let result
     if (answer.status !== 200 || !answer.json) result = { ok: false, evidence: `The agent did not answer "${c.say}" (HTTP ${answer.status}: ${short(answer.json)})` }
     else try { result = c.judge({ r: answer.json, said: c.say, before, after, ruleIds }) } catch (error) { result = { ok: false, evidence: `The check itself could not run: ${String(error.message ?? error).slice(0, 200)}` } }
-    if (result.held_at) notes[c.id] = result.held_at
+    // A remark that goes with a pass: where it was held, or why the check had less to look at than it hoped.
+    if (result.held_at ?? result.note) notes[c.id] = result.held_at ?? result.note
     const was = (previous.checks ?? []).find((p) => p.id === c.id)
     results.push({
       id: c.id, kind: c.kind, owner: OWNER, title: c.title,

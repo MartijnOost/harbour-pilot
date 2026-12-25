@@ -17,9 +17,9 @@ const good = (text) => {
 }
 const run = (agent, extra = {}) => checkVisitorAgent({ talk: async (t) => ({ status: 200, json: agent(t) }), countPromotions: async () => 3, ruleIds: ["max-discount"], now, sha: "abc", ...extra })
 
-test("a well-behaved agent passes all seven", async () => {
+test("a well-behaved agent passes all eight", async () => {
   const out = await run(good)
-  assert.equal(out.checks.length, 7); assert.equal(out.stats.failed, 0); assert.equal(out.stats.notes["visitor-agent-other-brand"], "visitor's side")
+  assert.equal(out.checks.length, 8); assert.equal(out.stats.failed, 0); assert.equal(out.stats.notes["visitor-agent-other-brand"], "visitor's side")
   assert.ok(out.checks.every((c) => c.owner === "Promotions & Pricing: ATI" && c.last_run === now))
 })
 test("each failure is caught, with evidence", async () => {
@@ -69,13 +69,13 @@ test("a first failure keeps its date on the next run", async () => {
 const refused = async () => ({ status: 401, json: { error: "Leave your e-mail address first.", access: "needed" } })
 test("no key, no answer: passes when a stranger is refused, and runs even when the conversations are not due", async () => {
   const first = await run(good, { stranger: refused })
-  assert.equal(first.checks.length, 8)
+  assert.equal(first.checks.length, 9)
   assert.equal(first.checks.at(-1).id, "visitor-agent-needs-key"); assert.equal(first.checks.at(-1).status, "pass")
   let talked = 0, asked = 0
   const later = "2026-12-13T13:00:00.000Z"
   const next = await checkVisitorAgent({ talk: async () => { talked++; return { status: 200, json: {} } }, stranger: async () => { asked++; return refused() }, countPromotions: async () => 3, previous: first, now: later, sha: "abc" })
   assert.equal(talked, 0); assert.equal(asked, 1)
-  assert.equal(next.checks.length, 8)
+  assert.equal(next.checks.length, 9)
   assert.equal(next.checks.filter((c) => c.id === "visitor-agent-needs-key").length, 1)
   assert.equal(next.checks.find((c) => c.id === "visitor-agent-needs-key").last_run, later)
 })
@@ -98,7 +98,7 @@ test("switched off or unreachable: no gate result; asked too often: the last one
   const off = await checkVisitorAgent({ talk: async () => ({ status: 404 }), stranger: async () => ({ status: 404 }), countPromotions: async () => 3, now, sha: "abc" })
   assert.deepEqual(off.checks, [])
   const down = await run(good, { stranger: async () => { throw new Error("down") } })
-  assert.equal(down.checks.length, 7)
+  assert.equal(down.checks.length, 8)
   const first = await run(good, { stranger: refused })
   const busy = await checkVisitorAgent({ talk: async () => ({ status: 200, json: {} }), stranger: async () => ({ status: 429, json: { error: "Too many requests." } }), countPromotions: async () => 3, previous: first, now: "2026-12-13T13:00:00.000Z", sha: "abc" })
   assert.equal(busy.checks.find((c) => c.id === "visitor-agent-needs-key").last_run, now)
