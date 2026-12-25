@@ -117,6 +117,9 @@ export function makeTeams({ file, triage, acts, appId = "", tenant = "", secret 
   try { if (file && existsSync(file)) state = { ...state, ...JSON.parse(readFileSync(file, "utf8")) } } catch { /* start anew */ }
   const save = () => { state.posts = state.posts.slice(-KEEP); if (file) try { writeFileSync(file, JSON.stringify(state)) } catch (error) { log(`teams: not kept: ${error.message}`) } }
   const check = makeCheck({ appId, tenant, fetch: get, now })
+  // How it goes, for GET /ati/teams: counts and Microsoft's own code, never a name, a place, an address or a word of a message.
+  const went = { received: 0, refused: 0, sent: 0, not_sent: 0, last_trouble: null }
+  const trouble = (what) => { went.last_trouble = { at: now().toISOString(), what: clip(what, 160) } }
   const seen = new Set()
   const room = (id) => String(id ?? "").split(";messageid=")[0]
   const thread = (id) => String(id ?? "").split(";messageid=")[1] ?? null
@@ -130,14 +133,25 @@ export function makeTeams({ file, triage, acts, appId = "", tenant = "", secret 
       body: new URLSearchParams({ grant_type: "client_credentials", client_id: appId, client_secret: secret, scope: "https://api.botframework.com/.default" }).toString(),
     })
     // Microsoft's own error code says what is wrong (an expired secret, an unknown app). The secret is in no message.
-    if (!r.ok) throw new Error(`Microsoft gave no token (${r.status}${await r.json().then((j) => j.error ? `, ${clip(j.error, 60)}` : "").catch(() => "")})`)
+    if (!r.ok) {
+      const j = await r.json().catch(() => ({}))
+      const code = /\bAADSTS\d+\b/.exec(j.error_description ?? "")?.[0]
+      throw new Error(`Microsoft gave no token (${[r.status, j.error && clip(j.error, 60), code].filter(Boolean).join(", ")})`)
+    }
     const j = await r.json()
     token = { value: j.access_token, until: now().getTime() + Math.max(0, (j.expires_in ?? 0) - 300) * 1000 }
     return token.value
   }
-  async function call(service, method, path, body) {
+  async function call(...args) {
+    try { const made = await send(...args); went.sent++; return made }
+    catch (error) { went.not_sent++; trouble(/^(Teams said|Microsoft gave no token)/.test(error.message) ? error.message : `Microsoft could not be reached (${error.name})`); throw error }
+  }
+  async function send(service, method, path, body) {
     const r = await get(`${service.replace(/\/$/, "")}/v3/conversations${path}`, { method, headers: { authorization: `Bearer ${await bearer()}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(10000) })
-    if (!r.ok) throw new Error(`Teams said ${r.status}`)
+    if (!r.ok) {
+      const code = await r.json().then((j) => j?.error?.code).catch(() => null)
+      throw new Error(`Teams said ${r.status}${/^\w{1,60}$/.test(code ?? "") ? `, ${code}` : ""}`)
+    }
     return r.json().catch(() => ({}))
   }
   const withCard = (card, item) => ({ type: "message", summary: clip(`${item.ref}: ${item.request}`, 120), attachments: [{ contentType: CARD, content: card }] })
@@ -235,7 +249,8 @@ export function makeTeams({ file, triage, acts, appId = "", tenant = "", secret 
     async receive(authorization, activity) {
       if (!on) return { status: 404, body: { error: "Teams is not connected here." } }
       const wrong = await check(authorization, activity)
-      if (wrong) { log(`teams: a message was refused: ${wrong}`); return { status: 403, body: { error: "Not allowed" } } }
+      if (wrong) { went.refused++; trouble(`a message was refused: ${wrong.replace(/ \((?!keys: \d+\)).*$/, "")}`); log(`teams: a message was refused: ${wrong}`); return { status: 403, body: { error: "Not allowed" } } }
+      went.received++
       if (activity.type === "invoke") return activity.name === "adaptiveCard/action" ? pressed(activity, activity.value?.action?.data) : { status: 501, body: {} }
       const id = `${activity.conversation?.id}|${activity.id}`
       if (seen.has(id)) return { status: 200, body: {} }
@@ -246,6 +261,6 @@ export function makeTeams({ file, triage, acts, appId = "", tenant = "", secret 
       return { status: 200, body: {}, after: () => heard(activity) }
     },
     /** How it stands, without a name, a place or a word in it. */
-    summary: () => ({ on, places: state.places.length, questions_sent: new Set(state.posts.map((p) => p.item)).size }),
+    summary: () => ({ on, places: state.places.length, questions_sent: new Set(state.posts.map((p) => p.item)).size, since_start: { ...went } }),
   }
 }

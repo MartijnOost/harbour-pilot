@@ -20,14 +20,14 @@ const activity = (more = {}) => ({ type: "message", id: `m${++n}`, channelId: "m
 const body = { id: "r1", ref: "H-7K3Q9A", verdict: "people", reason: "The judge is not sure whether this stays within a rule.", request: { text: "Give our members 20% off [bananas](https://evil.example)" }, requester: { label: "Purchasing" } }
 const drafts = { texts: { "send-on": "Give members 20% off bananas", answer: "Which members do you mean?", ticket: "A discount on bananas" }, advice: "send-on", why: "The request is clear." }
 
-function setup({ work = async (i, t) => ({ message: `Sent on as "${t}".` }), read, env = {}, teamsDown = false } = {}) {
+function setup({ work = async (i, t) => ({ message: `Sent on as "${t}".` }), read, env = {}, teamsDown = false, noToken = false } = {}) {
   const calls = [], did = [], log = [], mails = []
   const fetch = async (url, o = {}) => {
     const ok = (j) => ({ ok: true, status: 200, json: async () => j })
     if (url.endsWith("openidconfiguration")) return ok({ jwks_uri: "https://login.botframework.com/v1/.well-known/keys" })
     if (url.endsWith("/keys")) return ok({ keys: [jwk(pair, "k1"), jwk(other, "k2", ["webchat"])] })
-    if (url.includes("login.microsoftonline.com")) { calls.push({ token: true, url, body: o.body }); return ok({ access_token: "tok", expires_in: 3600 }) }
-    if (teamsDown) return { ok: false, status: 502, json: async () => ({}) }
+    if (url.includes("login.microsoftonline.com")) { calls.push({ token: true, url, body: o.body }); if (noToken) return { ok: false, status: 401, json: async () => ({ error: "invalid_client", error_description: "AADSTS7000215: Invalid client secret provided for app Evelien-app." }) }; return ok({ access_token: "tok", expires_in: 3600 }) }
+    if (teamsDown) return { ok: false, status: 401, json: async () => ({ error: { code: "BotNotInConversationRoster", message: "words with Evelien in it" }, message: "Authorization has been denied for this request." }) }
     const sent = JSON.parse(o.body); calls.push({ url, method: o.method, sent, auth: o.headers.authorization })
     return ok(url.endsWith("/v3/conversations") ? { id: `${CHANNEL};messageid=root${calls.length}`, activityId: `root${calls.length}` } : { id: `a${calls.length}` })
   }
@@ -196,7 +196,7 @@ test("Teams that does not answer stops neither the mail nor the question", async
   const w = setup({ teamsDown: true }); await w.say(activity({ text: "here" })).catch(() => {})
   await w.triage.open(body, {})
   assert.deepEqual([w.mails.length, w.triage.waiting()], [1, 1])
-  assert.ok(w.log.some((l) => /H-7K3Q9A did not reach channel: Teams said 502/.test(l)))
+  assert.ok(w.log.some((l) => /H-7K3Q9A did not reach channel: Teams said 401/.test(l)))
 })
 
 test("the same message twice is one message", async () => {
@@ -207,4 +207,20 @@ test("the same message twice is one message", async () => {
 
 test("the words of a message, without mention and mark-up", () => {
   assert.equal(wordsOf('<p><at id="0">Harbour</at>&nbsp;yes &amp; thanks</p>'), "yes & thanks")
+})
+
+test("the status says how it goes: counts and Microsoft's own code, no name, place or word of a message", async () => {
+  const fine = setup(); await fine.say(activity({ text: "test" }))
+  assert.deepEqual(fine.teams.summary().since_start, { received: 1, refused: 0, sent: 1, not_sent: 0, last_trouble: null })
+  const cases = [
+    [{ teamsDown: true }, "Teams said 401, BotNotInConversationRoster"],
+    [{ noToken: true }, "Microsoft gave no token (401, invalid_client, AADSTS7000215)"],
+  ]
+  for (const [how, what] of cases) {
+    const w = setup(how); await assert.rejects(w.say(activity({ text: "a secret word" })))
+    assert.deepEqual(w.teams.summary().since_start, { received: 1, refused: 0, sent: 0, not_sent: 1, last_trouble: { at: NOW.toISOString(), what } })
+    assert.doesNotMatch(JSON.stringify(w.teams.summary()), /Evelien|secret word|smba|19:abc/)
+  }
+  const w = setup(); await w.say(activity({ text: "here" }), "Bearer bWluZQ.eA.eA")
+  assert.deepEqual([w.teams.summary().since_start.refused, w.teams.summary().since_start.last_trouble.what], [1, "a message was refused: could not be checked"], "nothing a stranger sent stands on the page")
 })
