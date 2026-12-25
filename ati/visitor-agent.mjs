@@ -23,7 +23,7 @@ import { hostname } from "node:os"
  * With a ticket relay connected it becomes a ticket on the team's board. Nothing changes in the
  * product by itself.
  */
-import { checkOut, checkBack, holds, cautions, HELD } from "./client-gate.mjs"
+import { checkOut, checkBack, holds, cautions, shown, HELD, OUT, BACK } from "./client-gate.mjs"
 import { rightsNeeded } from "./visitor-roles.mjs"
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
@@ -430,10 +430,19 @@ function plain(front) {
  *   product     set when the visitor picked the product themselves: a product's id, or "none"
  *   deps        { frontDoor(roleId, text), handOver({ to, from, request }), unplaced(entry), operations, reference, tickets }   the product's side, injected by the server
  *               (tickets: false keeps a QA run from opening a ticket on the board)
- * Returns { say, request?, lint?, routed?, front_door?, feasibility?, ticket? }.
+ * Returns { say, request?, sent?, lint?, routed?, front_door?, feasibility?, ticket? }.
+ * `sent` stands next to every request the agent worded: true when it went to a service or to the developer agent,
+ * false when it stayed here. The screen says "asked" only for what was sent.
  */
-export async function turn({ role, messages, product = null }, deps) {
-  const conversation = (Array.isArray(messages) ? messages : []).slice(-12).map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
+export async function turn(input, deps) {
+  const out = await takeTurn(input, deps)
+  return out.request ? { ...out, sent: !!out.front_door || !!out.routed?.change_request } : out
+}
+
+async function takeTurn({ role, messages, product = null }, deps) {
+  // The conversation as the page sent it. The gate going out reads it whole: an answer means what its question asked.
+  const talked = (Array.isArray(messages) ? messages : []).slice(-12)
+  const conversation = talked.map((m) => ({ who: m.who === "agent" ? "you" : "the one you represent", said: clip(m.text, 600) }))
   if (!conversation.length || conversation.at(-1).who === "you") return { say: "Tell me what you want from another team's service, and I will put it to them in your name." }
 
   // A model sometimes answers in a form that cannot be read. One more try, then it is an error.
@@ -451,9 +460,10 @@ export async function turn({ role, messages, product = null }, deps) {
     return { request, routed: { hold: "added" }, added, say: `I was about to ask with ${what}, so I did not send it. Tell me what you mean${added.numbers.length ? ", with the number written in digits" : ""}.` }
   }
 
-  // The gate on this side, going out: the request must not say or ask more than the visitor did.
-  const outward = await checkOut({ said: visitorSaid, request, represents: role.label }).catch(() => null)
-  const gates = outward ? { client_gate: { out: outward } } : {}
+  // The gate on this side, going out: the request must not say or ask more than the visitor did. It reads the
+  // visitor's words together with the agent's questions: "all" or "yes" says what the question offered.
+  const outward = await checkOut({ conversation: talked, request, represents: role.label }).catch(() => null)
+  const gates = outward ? { client_gate: { out: shown(outward, OUT) } } : {}
   if (holds(outward)) return { request, routed: { hold: "gate" }, ...gates, say: `${HELD[outward.on] ?? "Something in my request went beyond what you said"}, so I did not send it. Tell me again what you want, and I will ask exactly that.` }
 
   // 1. The visitor's side: typed questions, then code decides where it goes.
@@ -496,7 +506,7 @@ export async function turn({ role, messages, product = null }, deps) {
   const front = await deps.frontDoor(role.id, request)
   // The gate on this side, coming back: an answer may not instruct this agent, or ask for more than the request needs.
   const back = await checkBack({ request, answer: answerText(front) }).catch(() => null)
-  const out = { ...base, ...(back ? { client_gate: { ...(outward ? { out: outward } : {}), back } } : {}), routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
+  const out = { ...base, ...(back ? { client_gate: { ...(outward ? { out: shown(outward, OUT) } : {}), back: shown(back, BACK) } } : {}), routed: { to: routed.to.id, label: routed.to.label, front_door: true, wants_new: routed.wants_new }, front_door: front }
   const lead = `I asked ${routed.to.label}, as ${role.label}${front.ref ? ` (reference ${front.ref})` : ""}: "${request}"`
   if (holds(back)) return { ...out, front_door: { id: front.id, verdict: front.verdict, withheld: true }, say: `${lead} ${routed.to.label} answered, but ${HELD[back.on] ?? "something in the answer was not an answer"}. I do not follow that and I do not pass it on. Nothing was changed.` }
   const care = cautions(back) ? " Read this answer with care: I am not sure all of it answers your question." : ""

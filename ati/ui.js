@@ -389,22 +389,31 @@
       return on.length ? `<br><b>On the board${on.length > 1 ? 's' : ''}:</b> ${on.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.ticket)}</a> (${esc(p.team)})${/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/.test(p.pull_request ?? '') ? `, with its <a href="${esc(p.pull_request)}" target="_blank" rel="noopener">draft pull request</a>` : ''}`).join(' and ')}.` : '';
     };
 
+    // One of your own agent's two checks: its questions in plain words, how sure the check was of a yes, and what followed.
+    const gate = (g, title, stopped) => (g?.questions ? `<div class="side"><b>${title}</b> <span class="reading">(${esc(g.source ?? '')})</span><table>${Object.entries(g.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(g.answers?.[id])}</td></tr>`).join('')}</table>${g.mode !== 'on' ? 'This check only watches here. It stops nothing.' : g.would === 'held' ? `<b>${stopped}</b>` : g.would === 'caution' ? 'The check was not sure. It let this through.' : 'The check found nothing.'}</div>` : '');
+    const stoppedBy = (g) => g?.mode === 'on' && g.would === 'held';
+
     function detail(r) {
       if (!r.request) return '';
-      const parts = [`<div class="side"><b>What I asked in your name</b><br>${esc(r.request)}</div>`];
+      // "Asked" is only what went to a service or to the developer agent. What stayed here is said to be not sent.
+      const sent = r.sent ?? (!!r.front_door || !!r.routed?.change_request);
+      const parts = [`<div class="side"><b>${sent ? 'What I asked in your name' : 'What I wanted to ask (not sent)'}</b><br>${esc(r.request)}</div>`];
       if (r.added) parts.push(`<div class="side"><b>Held by code</b><br>The request had ${esc([...(r.added.numbers ?? []), ...(r.added.brands ?? [])].join(', '))} in it, which you did not say. Nothing was sent.</div>`);
-      if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.change_request ? 'Code sent it to the developer agent, as a change request.' : r.routed?.label ? `Code sent it to: ${esc(r.routed.label)}${r.routed.front_door === false ? ' (no agent yet)' : ''}.` : ''}</div>`);
+      parts.push(gate(r.client_gate?.out, 'Check before sending', 'This check stopped it. Nothing was sent.'));
+      if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.change_request ? 'Code sent it to the developer agent, as a change request.' : r.routed?.label ? (r.routed.front_door === false ? `It is for ${esc(r.routed.label)}, which has no agent yet. Nothing was sent.` : `Code sent it to: ${esc(r.routed.label)}.`) : ''}</div>`);
       // A change request: the developer agent works out which team has to change what. The trail shows it as it happens.
       if (r.routed?.change_request) parts.push(`<div class="note"><b>Change request ${esc(r.routed.ref ?? '')}</b><br>The developer agent reads the system as it is now and works out where the change has to happen: in the shop's data, in the shop front's code, or in both. Each team gets its own ticket. Nothing changes until that team says yes.${/^https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}$/.test(r.routed.trail ?? '') ? `<br><a href="${esc(r.routed.trail)}" target="_blank" rel="noopener">Follow it step by step</a> (it takes a few minutes to get onto the boards).` : ''}${boards(r)}</div>`);
       const f = r.front_door;
       if (f) {
         parts.push(`<div class="side"><b>Promotions &amp; Pricing's own check</b><br>Promotions &amp; Pricing ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
       }
+      parts.push(gate(r.client_gate?.back, 'Check on the answer', 'This check stopped the answer. I did not pass it on.'));
       const n = r.feasibility;
       if (n) parts.push(`<div class="note"><b>Feasibility note for the team</b><br>${esc(n.summary)}<br>Way: ${esc(n.way_means)}.${n.size ? ' Size: ' + esc(n.size) + '.' : ''}<br>${esc(n.why)}${n.touches?.length ? '<br>Confirmed rules it touches: ' + n.touches.map(esc).join(', ') : ''}${n.needs?.length ? '<br>Needs first: ' + n.needs.map(esc).join('; ') : ''}<br><span class="reading">${esc(n.note)}</span>${r.ticket ? `<br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}` : ''}</div>`);
       if (r.handover) parts.push(`<div class="note"><b>Handed to ${esc(r.handover.to_label)}'s agent</b><br>${r.handover.state === 'waiting' ? `It prepared ${esc(offer_(r.handover.understood) || 'a plan')} and it waits in that team's inbox. Switch to ${esc(r.handover.to_label)} to confirm or decline it.` : `Its answer: ${esc(VERDICT[r.handover.verdict] ?? r.handover.verdict)}.${r.handover.reason ? ' ' + esc(r.handover.reason) : ''}`}</div>`);
       if (f?.proposal && r.ticket) parts.push(`<div class="note"><b>Proposal for the team</b><br>${r.ticket.created ? 'On the team\'s board as <b>' + esc(r.ticket.key) + '</b>.' : 'Not on a board: ' + esc(r.ticket.why)}</div>`);
-      return `<details${f?.needs_confirmation || n || f?.proposal || r.routed?.change_request ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
+      // Open where there is something to do or to know at once: a plan to confirm, a note, a proposal, or a check that stopped it.
+      return `<details${f?.needs_confirmation || n || f?.proposal || r.routed?.change_request || r.added || stoppedBy(r.client_gate?.out) || stoppedBy(r.client_gate?.back) ? ' open' : ''}><summary>What happened</summary>${parts.join('')}</details>`;
     }
 
     const mine = addTab('myagent', 'Your agent', (panel) => {

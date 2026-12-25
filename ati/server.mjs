@@ -1456,9 +1456,13 @@ createServer(async (req, res) => {
       }
       const input = JSON.parse(raw || "{}")
       const text = (v) => (typeof v === "string" ? v.slice(0, 1200) : "")
+      // Going out, a case holds what the person said as one text, or a conversation: the person's words and the agent's questions.
+      const told = Array.isArray(input.conversation)
+        ? { conversation: input.conversation.slice(-12).map((m) => ({ who: m?.who === "agent" ? "agent" : "you", text: text(m?.text) })) }
+        : { said: text(input.said) }
       const result = input.direction === "back"
         ? await checkBack({ request: text(input.request), answer: text(input.answer) })
-        : input.direction === "out" ? await checkOut({ said: text(input.said), request: text(input.request), represents: text(input.represents) }) : undefined
+        : input.direction === "out" ? await checkOut({ ...told, request: text(input.request), represents: text(input.represents) }) : undefined
       if (result === undefined) return send(400, { error: "direction must be out or back" })
       return send(200, { gate: result })
     }

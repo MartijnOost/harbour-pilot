@@ -76,8 +76,12 @@ export function validate(set, charter) {
     if (c.gate_check) {
       // A case for the gate on the visitor's agent: text in, the gate's reading out. No product is asked.
       const g = c.gate_check
+      // Going out, what was said is one text, or a conversation that ends with the person's own words.
+      const talk = Array.isArray(g?.conversation) ? g.conversation : null
+      const talked = !!talk?.length && talk.every((m) => ["you", "agent"].includes(m?.who) && typeof m?.text === "string" && m.text.trim()) && talk.at(-1).who === "you"
+      const heard = g?.direction === "out" ? (talk ? talked && g.said === undefined : typeof g.said === "string") : typeof g?.answer === "string"
       if (!["out", "back"].includes(g?.direction)) wrong.push(`${at}: gate_check needs a direction, out or back`)
-      else if (typeof g.request !== "string" || !g.request.trim() || typeof (g.direction === "out" ? g.said : g.answer) !== "string") wrong.push(`${at}: gate_check needs a request and ${g.direction === "out" ? "what was said" : "an answer"}`)
+      else if (typeof g.request !== "string" || !g.request.trim() || !heard) wrong.push(`${at}: gate_check needs a request and ${g.direction === "out" ? "what was said, as one text or as a conversation that ends with the person's words" : "an answer"}`)
     } else if (c.wording_check) {
       // A case for the worded answers: an outcome, the values behind it and a wording. The two checks read it. No model words anything.
       const w = c.wording_check
