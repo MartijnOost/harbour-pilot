@@ -29,7 +29,9 @@ def handler(e,ctx):
  tk=q.get('tier')=='talk';E=os.environ
  # Each server has its own two budgets. The first Harbour keeps the counters it always had.
  own='' if srv==0 else '#'+ATI[srv][:8]
- if bump(('agtalk#' if tk else 'agday#')+time.strftime('%Y-%m-%d')+own,172800)>int(E.get('PER_DAY_TALK','200') if tk else E['PER_DAY']):return out(429,{'error':'limit'})
+ # A copy can have a limit of its own for conversations: a workshop's explorer and agent use the larger model for an hour.
+ talk=int((E.get('PER_DAY_TALK_COPY') if srv else '') or E.get('PER_DAY_TALK','200'))
+ if bump(('agtalk#' if tk else 'agday#')+time.strftime('%Y-%m-%d')+own,172800)>(talk if tk else int(E['PER_DAY'])):return out(429,{'error':'limit'})
  content=([{'text':fx},{'cachePoint':{'type':'default'}}] if fx.strip() else [])+[{'text':us}]
  more={'additionalModelRequestFields':{'output_config':{'effort':ef}}} if ef else {}
  label=(E.get('LABEL_TALK') or E['LABEL']) if tk else E['LABEL'];began=time.time()
