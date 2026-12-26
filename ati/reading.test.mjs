@@ -40,7 +40,7 @@ test("the page for anyone says nothing of who asked, who decided, references or 
   const requests = publicRequests([
     entry(), entry({ id: "2", verdict: "refused", request: { text: "refused one" } }), entry({ id: "3", requester: { id: "fresh-marketing", typed_role: true, label: "Jan the baker" }, request: { text: "typed role" } }),
     entry({ id: "4", requester: { id: "own", label: "x" }, request: { text: "unknown role" } }), entry({ id: "5", gate: { would: "people" }, request: { text: "held by the gate" } }),
-    entry({ id: "6", source: "tester", request: { text: "the QA agent" } }), entry({ id: "7", request: { agent: { intent: "x" } } }), { id: "1", state: "confirmed and executed" },
+    entry({ id: "6", source: "tester", request: { text: "the QA agent" } }), entry({ id: "9", source: "agent", request: { text: "a simulated client" } }), entry({ id: "7", request: { agent: { intent: "x" } } }), { id: "1", state: "confirmed and executed" },
     entry({ id: "8", verdict: "people", at: "2026-12-21T09:00:00Z", request: { text: "Mail jan@example.org or +32 470 12 34 56 <b>now</b>" } }),
   ], { roles: ROLES })
   assert.deepEqual(requests, [
@@ -62,7 +62,17 @@ test("the page for anyone says nothing of who asked, who decided, references or 
 
 test("what points at a person is left out of a request, and dates, prices and shares stay", () => {
   assert.equal(plain("see https://x.example/a?b=1 and www.y.example"), "see [left out] and [left out]")
-  for (const t of ["15% off from 2026-12-26 to 2026-12-28", "10% off from 26-12-2026", "between 1.50 and 2.99", "from 26 Dec 2026 through 28 Dec 2026"]) assert.equal(plain(t), t)
+  for (const t of ["15% off from 2026-12-26 to 2026-12-28", "10% off from 26-12-2026", "between 1.50 and 2.99", "from 26 Dec 2026 through 28 Dec 2026", "from 2026-12-26 09:00 to 2026-12-28 18:00", "from 2026-12-26T09:00:00Z", "2026-12-26 2026-12-28", "26-12-2026 09:00 until 28-12-2026 18:00"]) assert.equal(plain(t), t)
+})
+
+test("numbers of a person are left out also next to a date", () => {
+  assert.equal(plain("call 0470 12 34 56 before 2026-12-28 18:00"), "call [left out] before 2026-12-28 18:00")
+  assert.equal(plain("2026-12-28 +32 (0)470/12.34.56 card 4111 1111 1111 1111"), "2026-12-28 [left out] card [left out]")
+})
+
+test("a request that calls itself a test is not shown as a request", () => {
+  const texts = ["15% off, brand-wide. Synthetic test request.", "This is a test", "Give 10% off", "Give 10% off the latest cheese"]
+  assert.deepEqual(publicRequests(texts.map((text, i) => entry({ id: String(i), request: { text } })), { roles: ROLES }).map((r) => r.asked), ["Give 10% off the latest cheese", "Give 10% off"])
 })
 
 test("the log for anyone keeps what the site counts with and nothing that was asked", () => {

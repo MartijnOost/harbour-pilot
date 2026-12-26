@@ -52,20 +52,26 @@ export function wayIn({ url, host = "", control = "" }) {
 
 const WENT = { accept: "Went ahead", people: "Went to a person", questions: "A question went back", escalate: "Became work for the team" }
 
-/** What a visitor typed, without what points at a person: mail addresses, links and long numbers. */
+const DATE = String.raw`\d{4}-\d{2}-\d{2}(?:[T ]\d{1,2}(?::\d{2}){1,2})?|\d{1,2}[-/.]\d{1,2}[-/.]\d{4}`
+/** What a visitor typed, without what points at a person: mail addresses, links and long numbers. Dates and times stay. */
 export const plain = (text) => String(text ?? "").replace(/\s+/g, " ").trim()
   .replace(/\S+@\S+/g, "[left out]")
   .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[left out]")
-  .replace(/\+?\d[\d ().\/-]{6,}\d/g, (n) => (/^\d{4}-\d{2}-\d{2}$/.test(n) || /^\d{1,2}[-/.]\d{1,2}[-/.]\d{4}$/.test(n) ? n : "[left out]"))
+  .replace(new RegExp(`(${DATE})|\\+?\\d(?:(?!${DATE})[\\d ().\\/-]){6,}\\d`, "g"), (n, date) => (date ? n : "[left out]"))
+
+/** Somebody trying the system out says so in the request itself. That is not a request to show as one. */
+const TRIAL = /\b(synthetic|test request|testing only|this is (just |only )?a test)\b/i
 
 /**
  * Recent requests for anyone. Only those in plain words from Harbour's own made-up teams and the partner's agent, that
- * passed the security gate: what a visitor typed under a role of their own, or what was refused, is not put on a page.
+ * passed the security gate: what a visitor typed under a role of their own, or what was refused, is not put on a page. Nor is what Harbour's own agents ask (the simulated clients, the QA agent) or
+ * what calls itself a test: that is not demand.
  */
 export function publicRequests(entries, { roles = [], max = 10 } = {}) {
   const seen = new Set()
   return [...entries].reverse().filter((e) => {
-    if (!e?.request?.text || !WENT[e.verdict] || !["visitor", "agent", "mcp"].includes(e.source)) return false
+    if (!e?.request?.text || !WENT[e.verdict] || !["visitor", "mcp"].includes(e.source)) return false
+    if (TRIAL.test(e.request.text)) return false
     if (!roles.includes(e.requester?.id) || e.requester.typed_role || e.gate?.would || seen.has(e.id)) return false
     seen.add(e.id)
     return true
