@@ -18,6 +18,7 @@
 import { randomBytes } from "node:crypto"
 import { judgeCalls, weighCalls } from "./translate.mjs"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { callModel } from "./model.mjs"
 
 const clip = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n)
 const KEEP = 500
@@ -119,16 +120,7 @@ const helpFor = (item, a) => item.kind === "change" && a !== "do-it" ? (a === "a
 
 async function askModel(user, system = SYSTEM) {
   if (process.env.TRIAGE_FIXTURE) return readFileSync(process.env.TRIAGE_FIXTURE, "utf8")
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 6000), max_tokens: 600 }),
-    signal: AbortSignal.timeout(30000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-  return json.text
+  return (await callModel({ agent: "triage", large: true, system, user: JSON.stringify(user), room: 6000, max_tokens: 1500, timeout: 30000 })).text
 }
 
 /** Sends the mail through the mail service, when one is connected. Never throws. */

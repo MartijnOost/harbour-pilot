@@ -9,6 +9,7 @@
  * keep them apart from visitors and from the QA agent.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { callModel } from "./model.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -53,15 +54,8 @@ async function choose(agent, system, situation) {
   const fixture = process.env[`CLIENT_FIXTURE_${agent.id.toUpperCase()}`]
   if (fixture) return JSON.parse(readFileSync(fixture, "utf8"))
   if (!AGENT_URL) throw new Error("no model to choose with")
-  const response = await fetch(AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-    body: JSON.stringify({ system, user: JSON.stringify(situation).slice(0, 12000), max_tokens: 3000 }),
-    signal: AbortSignal.timeout(70000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-  return JSON.parse(json.text.slice(json.text.indexOf("{"), json.text.lastIndexOf("}") + 1))
+  const { text } = await callModel({ agent: "clients", system, user: JSON.stringify(situation), room: 12000, timeout: 70000 })
+  return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
 }
 
 // ---- Shoppers ----------------------------------------------------------------

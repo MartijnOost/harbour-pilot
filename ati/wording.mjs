@@ -25,6 +25,7 @@
  * said. "on" sends the worded answer when it passed, and the fixed sentence when it did not.
  */
 import { readFileSync, appendFileSync, existsSync } from "node:fs"
+import { callModel } from "./model.mjs"
 
 const LOW = 0.3
 const TZ = "Europe/Amsterdam"
@@ -272,16 +273,7 @@ export async function checkAnswer(facts, say, { judge = judgeWording } = {}) {
 
 async function askModel(user) {
   if (process.env.WORDING_FIXTURE) return readFileSync(process.env.WORDING_FIXTURE, "utf8")
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system: SYSTEM, user: JSON.stringify(user).slice(0, 12000), max_tokens: 400 }),
-    signal: AbortSignal.timeout(20000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(json.error === "limit" ? "today's model limit is reached" : json.error ?? `HTTP ${response.status}`)
-  return json.text
+  return (await callModel({ agent: "wording", large: true, system: SYSTEM, user: JSON.stringify(user), room: 12000, max_tokens: 1200, timeout: 20000 })).text
 }
 
 function readSay(text) {

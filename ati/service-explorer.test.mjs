@@ -103,11 +103,11 @@ test("a long file comes in parts, and opening it again gives the next part", asy
 const fresh = () => ({ events: [], findings: [], stats: { model: null, rounds: 0, model_calls: 0, tokens_in: 0, tokens_out: 0, model_seconds: 0, unreadable: 0, calls: 0, sent_back: 0, seconds: 0 } })
 const service = { name: "Lending desk", about: "It lends books." }
 function setting(answers, { p = 0.9 } = {}) {
-  const sent = [], prompts = []
-  return { sent, prompts, options: {
+  const sent = [], prompts = [], parts = []
+  return { sent, prompts, parts, options: {
     run: fresh(), service, contract, api: "http://shop.test", logins: { desk: { label: "The desk", about: "an employee", headers: async () => ({ authorization: "Bearer secret-token" }) } },
     clock: (() => { let t = Date.parse("2026-12-26T09:00:00Z"); return () => (t += 1000) })(),
-    ask: async ({ user }) => { prompts.push(user); const a = answers.shift() ?? { done: true }; return { text: typeof a === "string" ? a : JSON.stringify(a), model: "stand-in", tokens_in: 10, tokens_out: 5 } },
+    ask: async ({ user, fixed }) => { prompts.push([fixed, user].filter(Boolean).join("\n\n")); parts.push(fixed); const a = answers.shift() ?? { done: true }; return { text: typeof a === "string" ? a : JSON.stringify(a), model: "stand-in", tokens_in: 10, tokens_out: 5 } },
     judge: async () => { if (p === "down") throw new Error("down"); return p },
     fetchFn: async (url, init) => { sent.push([init.method, url.pathname + url.search]); return { ok: true, status: 200, json: async () => ({ book: { id: ID, created_at: "2026-12-26T09:00:30Z", left: 85 } }) } },
   } }
@@ -123,6 +123,8 @@ test("a run: it looks, tries, finds, and everything can be watched", async () =>
   assert.deepEqual(run.findings.map((f) => [f.title, f.shown, f.basis]), [["Lending twice", 0.9, "tried"]])
   assert.deepEqual([...new Set(run.events.map((e) => e.kind))].sort(), ["call", "end", "finding", "held", "open", "say"])
   assert.equal(run.stats.model, "stand-in"); assert.equal(run.stats.tokens_in, 40)
+  // What stays the same is sent apart, and is the same to the letter in every round: only then does the relay keep it.
+  assert.equal(new Set(s.parts.slice(1)).size, 1); assert.match(s.parts[1], /The contract of this service/)
   // A login never reaches the model, the page or the file.
   assert.doesNotMatch(JSON.stringify([run, s.prompts]), /secret-token/)
   assert.ok(s.prompts.every((p) => p.length <= 19500))

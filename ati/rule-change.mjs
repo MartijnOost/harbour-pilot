@@ -13,6 +13,7 @@
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { createHash } from "node:crypto"
 import { confirmedRules } from "./rules-in-force.mjs"
+import { callModel } from "./model.mjs"
 
 const OUT = new URL("./rule-proposals.json", import.meta.url)
 
@@ -69,21 +70,8 @@ export async function wordRuleChange(request, rules = confirmedRules()) {
   let text
   if (process.env.RULE_CHANGE_FIXTURE) text = readFileSync(process.env.RULE_CHANGE_FIXTURE, "utf8")
   else {
-    if (!process.env.AGENT_URL) throw Object.assign(new Error("no model"), { unavailable: true })
-    const response = await fetch(process.env.AGENT_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-      body: JSON.stringify({
-        tier: "talk",
-        system: SYSTEM,
-        user: JSON.stringify({ rules_now: rules.map((r) => ({ id: r.id, statement: r.statement, value: r.enforce.value })), team_member_asks: asked }),
-        max_tokens: 1000,
-      }),
-      signal: AbortSignal.timeout(60000),
-    })
-    const json = await response.json().catch(() => ({}))
-    if (!response.ok) throw Object.assign(new Error(json.error ?? `HTTP ${response.status}`), { limit: json.error === "limit" })
-    text = json.text
+    const user = JSON.stringify({ rules_now: rules.map((r) => ({ id: r.id, statement: r.statement, value: r.enforce.value })), team_member_asks: asked })
+    text = (await callModel({ agent: "rule-change", large: true, system: SYSTEM, user, max_tokens: 1000, timeout: 60000 })).text
   }
   let reply
   try { reply = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) } catch { throw Object.assign(new Error("unreadable"), { unreadable: true }) }

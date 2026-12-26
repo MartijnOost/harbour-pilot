@@ -23,7 +23,7 @@ function setup({ says, check = nothing, shop = () => [200, { book: { id: "b1", t
   const calls = [], prompts = [], asked = []
   const agent = makeServiceAgent({
     contract, api: "http://shop.test", logins: { reader: { label: "A reader", about: "anyone", headers: async () => ({ "x-as": "reader" }) } },
-    ask: async (m) => { prompts.push(m.user); const next = says.shift(); return { text: typeof next === "string" ? next : JSON.stringify(next) } },
+    ask: async (m) => { prompts.push([m.fixed, m.user].filter(Boolean).join("\n\n")); const next = says.shift(); return { text: typeof next === "string" ? next : JSON.stringify(next) } },
     check: async (q) => { asked.push(q); return check(q) },
     fetchFn: async (url, init) => { calls.push([init.method, String(url).replace("http://shop.test", ""), init.body ? JSON.parse(init.body) : null, init.headers["x-as"]]); const [status, json] = shop(init.method, String(url)); return { ok: status < 400, status, json: async () => json } },
   })

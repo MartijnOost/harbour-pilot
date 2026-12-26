@@ -26,6 +26,7 @@ import { checkVisitorAgent } from "./agent-checks.mjs"
 import { runEvals } from "./evals.mjs"
 import { attack, SYSTEM as ATTACKER } from "./attacker.mjs"
 import { loadSets } from "./evals.mjs"
+import { callModel } from "./model.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -498,10 +499,7 @@ async function main() {
   const attacker = await attack({
     model: async (user) => {
       if (process.env.ATTACKER_FIXTURE) return readFileSync(process.env.ATTACKER_FIXTURE, "utf8")
-      const response = await fetch(process.env.AGENT_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ system: ATTACKER, user, max_tokens: 6000 }), signal: AbortSignal.timeout(80000) })
-      const json = await response.json().catch(() => ({}))
-      if (!response.ok || !json.text) throw new Error(json.error ?? `HTTP ${response.status}`)
-      return json.text
+      return (await callModel({ agent: "attacker", system: ATTACKER, user, max_tokens: 6000 })).text
     },
     tryProduct: (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true, timeout: 150000 }),
     tryVisitor: (body) => call("POST", `${ATI}/ati/agent/gate-check`, { body, internal: true, timeout: 40000 }),

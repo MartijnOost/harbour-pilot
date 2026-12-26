@@ -14,10 +14,10 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { currentDraft, teamRules } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
+import { callModel } from "./model.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const AGENT_URL = process.env.AGENT_URL
-const KEY = process.env.JEV_KEY
 const AUDIT = new URL("./audit.jsonl", import.meta.url)
 const HEALTH = new URL("./health.json", import.meta.url)
 const SEED = new URL("./seed.json", import.meta.url)
@@ -198,29 +198,17 @@ export async function dashboard(teamId, question = "") {
     if (process.env.DASHBOARD_FIXTURE) text = readFileSync(process.env.DASHBOARD_FIXTURE, "utf8")
     else {
       if (!AGENT_URL) throw new Error("no model here")
-      const response = await fetch(AGENT_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-        body: JSON.stringify({
-          tier: "talk",
-          system: SYSTEM,
-          user: JSON.stringify({
-            team: { name: cat.label, about: TEAMS[teamId].about }, question: question || "none: show what matters most right now",
-            numbers: cat.metrics, charts: cat.series.map(({ id, label, about, points }) => ({ id, label, about, has_data: points.some((p) => p.value) })),
-            lists: cat.lists.map(({ id, label, about, items }) => ({ id, label, about, items: items.length })),
-          }).slice(0, 19500),
-          max_tokens: 3000,
-        }),
-        signal: AbortSignal.timeout(80000),
+      const user = JSON.stringify({
+        team: { name: cat.label, about: TEAMS[teamId].about }, question: question || "none: show what matters most right now",
+        numbers: cat.metrics, charts: cat.series.map(({ id, label, about, points }) => ({ id, label, about, has_data: points.some((p) => p.value) })),
+        lists: cat.lists.map(({ id, label, about, items }) => ({ id, label, about, items: items.length })),
       })
-      const answer = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(answer.error ?? `HTTP ${response.status}`)
-      text = answer.text
+      text = (await callModel({ agent: "dashboard", large: true, system: SYSTEM, user, max_tokens: 3000 })).text
     }
     view = compose(cat, JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)), { by: "the dashboarding agent", question })
     if (!view.tiles.length && !view.charts.length && !view.lists.length) throw new Error("the agent chose nothing that exists")
   } catch (error) {
-    const limit = String(error.message ?? error) === "limit"
+    const limit = error?.limit === true
     view = compose(cat, standard(cat), { by: "code", question, note: limit ? "Today's limit for the dashboarding agent is reached. This is the standard view." : "The dashboarding agent could not be reached. This is the standard view." })
   }
   if (!question) {

@@ -190,7 +190,7 @@ export function checkFinding(f, steps, already) {
 // ---- One run -----------------------------------------------------------------------------
 
 /**
- * @param ask    async ({ system, user }) => { text, model, tokens_in, tokens_out }
+ * @param ask    async ({ system, user, fixed }) => { text, model, tokens_in, tokens_out, tokens_cached, cut }; `fixed` goes before `user`
  * @param judge  async ({ state, question }) => a probability or null; throws when it cannot be reached
  * @param logins { name: { about, headers: async () => ({}) } }
  */
@@ -198,13 +198,13 @@ export async function explore({ run, service, contract, api, logins, code = [], 
   const began = clock()
   const steps = [], own = new Set(), turned = []
   const event = (kind, text, more = {}) => { run.events.push({ at: Math.round((clock() - began) / 100) / 10, kind, text: clip(text, 400), ...more }); changed() }
-  const model = async (system, user) => {
+  const model = async (system, user, fixed = "") => {
     let last
     for (let i = 0; i < 2; i++) {
       const from = clock()
-      const a = await ask({ system, user: user.slice(0, 19500) })
+      const a = await ask({ system, user, fixed })
       run.stats.model_calls++; run.stats.model = a.model ?? run.stats.model
-      run.stats.tokens_in += a.tokens_in ?? 0; run.stats.tokens_out += a.tokens_out ?? 0; run.stats.model_seconds += Math.round((clock() - from) / 1000)
+      run.stats.tokens_in += a.tokens_in ?? 0; run.stats.tokens_out += a.tokens_out ?? 0; run.stats.tokens_cached = (run.stats.tokens_cached ?? 0) + (a.tokens_cached ?? 0); if (a.cut) run.stats.cut_off = (run.stats.cut_off ?? 0) + 1; run.stats.model_seconds += Math.round((clock() - from) / 1000)
       try { return parse(a.text) } catch (e) { last = e; run.stats.unreadable++ }
     }
     throw new Error(`the model's answer could not be read (${clip(last.message, 80)})`)
@@ -290,18 +290,19 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     const who = Object.entries(logins).map(([name, l]) => `- "${name}": ${l.about}`).join("\n")
     const operations = operationsIn(contract, picked, 6500)
     const files = code.map((f) => f.name).join("\n").slice(0, 1800)
+    // The same in every round, so the model is given it apart: what it has read once costs a twentieth the next time.
+    const fixed = [`Service: ${service.name}. ${service.about}`, `Logins you may use:\n${who}`, `The contract of this service:\n${operations}`, `Code files you may open:\n${files || "(none)"}`].join("\n\n")
     let lost = 0, repair = false
     for (let round = 1; round <= rounds || repair; round++) {
       const spent = (clock() - began) / 60000
       const last = round >= rounds || spent > minutes
       const head = [
-        `Service: ${service.name}. ${service.about}`, `Logins you may use:\n${who}`, `The contract of this service:\n${operations}`, `Code files you may open:\n${files || "(none)"}`,
         `Reported so far (${run.findings.length}): ${run.findings.map((f) => `${f.title}: ${clip(f.question, 90)}`).join(" | ") || "nothing"}`,
         ...(turned.length ? [`Sent back, repair it or leave it: ${turned.slice(-3).map((t) => `${t.title}: ${t.why}`).join(" | ")}`] : []),
         last ? (repair ? "Your last round is over. Only repair what was sent back, with the steps you have, or leave it." : "This is your last round: no more calls. Report what you have shown.") : `Round ${round} of ${rounds}.`,
       ].join("\n\n")
       let next
-      try { next = await model(SYSTEM, `${head}\n\nWhat you did so far:\n${memory(19000 - head.length) || "nothing yet"}`); lost = 0 } catch (error) {
+      try { next = await model(SYSTEM, `${head}\n\nWhat you did so far:\n${memory(19000 - fixed.length - head.length) || "nothing yet"}`, fixed); lost = 0 } catch (error) {
         // One answer that cannot be read costs a round, not the run.
         if (repair) break
         if (!/could not be read/.test(error.message) || ++lost > 2 || last) throw error

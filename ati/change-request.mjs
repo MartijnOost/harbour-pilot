@@ -222,7 +222,7 @@ export async function draftKind({ need, request, open = [], model, log = null, r
     return { move, changes, test, test_file: kindTestFile(move), explanation: plain(d.explanation, 600), widens: plain(d.widens, 400), ...(needs.length ? { needs_rights: needs.slice(0, 6) } : {}) }
   }
   const ask = async (text) => {
-    const raw = await model(KIND, text.slice(0, USER_CHARS), { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })
+    const raw = await model(KIND, text, { fixture: "CHANGE_KIND_FIXTURE", max_tokens: 8000 })
     const got = read(readKind(raw))
     // What came back, when it did not hold: its length and how it ends, for whoever reads the server's log.
     if (got.missed || got.why_not) log?.(`Draft of a kind of step did not hold (${got.missed ?? got.why_not}). The answer was ${String(raw).length} characters; it ends: ${JSON.stringify(String(raw).slice(-300))}`)
@@ -335,7 +335,7 @@ export async function draftCode({ request, as, landing, part, model, repo = REPO
     if (!changes.length) return { why_not: plain(d.why_not, 600) || "It proposed no change." }
     return { changes, explanation: plain(d.explanation, 600), also_affects: plain(d.also_affects, 300), still_needed: plain(d.still_needed, 300) }
   }
-  const ask = async (text) => read(await readable(() => model(DRAFT, text.slice(0, USER_CHARS + 500), { fixture: "CHANGE_DRAFT_FIXTURE", max_tokens: 6000 })))
+  const ask = async (text) => read(await readable(() => model(DRAFT, text, { fixture: "CHANGE_DRAFT_FIXTURE", max_tokens: 6000 })))
   const first = await ask(user)
   if (!first.missed) return first
   // A draft that did not apply is most often a "find" that was not copied exactly. One more try, told so.
@@ -521,7 +521,7 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
       const shown = files.flatMap((f) => { try { const t = readFileSync(join(repo, f), "utf8"); return t.length <= FILE_CHARS ? [`FILE ${short(f)}`, t, `END OF FILE ${short(f)}`, ""] : [] } catch { return [] } })
       const head = [`REQUEST (from ${r.as})`, r.request, "", "WHAT WAS TO CHANGE", p.what || p.why || "(not said)", "", ...shown].join("\n")
       const user = [head, inLines(seen, { budget: Math.max(3000, USER_CHARS - head.length - 10), about: files.map(short) })].join("\n\n")
-      const d = await readable(() => model(VERIFY, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_VERIFY_FIXTURE", max_tokens: 800 }))
+      const d = await readable(() => model(VERIFY, user, { fixture: "CHANGE_VERIFY_FIXTURE", max_tokens: 800 }))
       if (typeof d?.done === "boolean") verdict = { done: d.done, found: plain(d.found, 400) || "It said nothing about what it saw." }
     } catch (error) { log(`Change request ${r.ref}: the check after the deploy failed (${clip(error.message ?? error, 120)}).`) }
     if (!verdict) { p.check_tries = (p.check_tries ?? 0) + 1; save(); return }
@@ -831,7 +831,7 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
       const held = Object.entries(seen.data ?? {}).filter(([, d]) => d.readable !== false).map(([thing, d]) => (d.count === 1 ? `1 ${one(thing)}` : `${d.count === 0 ? "no" : d.count} ${thing.replace(/-/g, " ")}`))
       step(r, "The developer agent read the system as it is now", `${plural(seen.shop.pages.length, "page")} of the shop front and the code behind them, and what the shop holds: ${held.join(", ") || "nothing it could read"}.`)
       const grounding = ground(r.request, seen, repo)
-      const answer = (user) => readable(() => model(LAND, user.slice(0, USER_CHARS + 500), { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
+      const answer = (user) => readable(() => model(LAND, user, { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
       const said = r.said ?? []
       // The rules desk is read first: what the teams confirmed there holds for every request.
       const inForce = rules ? Object.keys(SERVICES).flatMap((s) => rules.inForce(s).map((x) => ({ team: SERVICES[s], text: x.statement }))).slice(0, 20) : []

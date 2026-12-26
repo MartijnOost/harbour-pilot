@@ -15,9 +15,9 @@ import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
 import { fileURLToPath } from "node:url"
+import { callModel } from "./model.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
-const KEY = process.env.JEV_KEY
 export const REPO = fileURLToPath(new URL("..", import.meta.url))
 const OUT = new URL("./code-findings.json", import.meta.url)
 const VERSION = 1
@@ -83,15 +83,8 @@ export async function exploreCode({ now }) {
     let text
     if (process.env.CODE_FIXTURE) text = readFileSync(process.env.CODE_FIXTURE, "utf8")
     else {
-      const response = await fetch(AGENT_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-        body: JSON.stringify({ system: SYSTEM, user: `Recent changes to this code:\n${history(paths).join("\n") || "(no history available)"}\n\nThe code:\n\n${numbered}`.slice(0, 19500), max_tokens: 8000 }),
-        signal: AbortSignal.timeout(80000),
-      })
-      const json = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-      text = json.text
+      const user = `Recent changes to this code:\n${history(paths).join("\n") || "(no history available)"}\n\nThe code:\n\n${numbered}`
+      text = (await callModel({ agent: "code-explorer", system: SYSTEM, user, max_tokens: 8000 })).text
     }
     const d = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
     // Only statements that point at a real line of a file that was read are kept.

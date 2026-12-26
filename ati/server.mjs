@@ -65,6 +65,7 @@ import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
 import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
+import { callModel } from "./model.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -123,13 +124,7 @@ function explorerLogins() {
   }
 }
 /** The explorer's model, with what it used: the test of the models needs that. */
-const explorerModel = (size) => async ({ system, user }) => {
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const r = await fetch(process.env.AGENT_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ ...(size === "large" ? { tier: "talk" } : {}), system, user, max_tokens: 4000 }), signal: AbortSignal.timeout(90000) })
-  const json = await r.json().catch(() => ({}))
-  if (!r.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
-  return { text: json.text, model: json.model, tokens_in: json.usage?.inputTokens, tokens_out: json.usage?.outputTokens }
-}
+const explorerModel = (size, agent = "service-explorer") => ({ system, user, fixed }) => callModel({ agent, large: size === "large", system, user, fixed, max_tokens: 4000, timeout: 90000 })
 /** TypeSafe, asked several things at once: { id: { q, true, false } } gives { id: how likely, or null }. Throws when it cannot be reached. */
 async function typed({ state, questions }) {
   if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) throw new Error("TypeSafe is not connected")
@@ -151,7 +146,7 @@ async function shownBy({ state, question }) {
 const sizeOf = (v) => (v === "small" ? "small" : "large")
 const workshops = process.env.WORKSHOP === "on" ? (() => {
   const system = JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8"))
-  const logins = explorerLogins(), ask = orSmaller(explorerModel, sizeOf(process.env.WORKSHOP_AGENT_MODEL))
+  const logins = explorerLogins(), ask = orSmaller((size) => explorerModel(size, "workshop"), sizeOf(process.env.WORKSHOP_AGENT_MODEL))
   const call = async (as, method, path, body) => {
     const r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...(await logins[as].headers()) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) })
     const json = await r.json().catch(() => null)
@@ -595,20 +590,10 @@ async function handleTalk(input) {
   if (process.env.TALK_FIXTURE) text = readFileSync(process.env.TALK_FIXTURE, "utf8")
   else {
     if (!process.env.AGENT_URL) return [503, { error: "The conversation model is not connected here." }]
-    const response = await fetch(process.env.AGENT_URL, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-      body: JSON.stringify({
-        tier: "talk",
-        system: TALK,
-        user: JSON.stringify({ question: question.question, about: question.about, why_it_matters: question.why_it_matters, api_today: question.today, rules_seen: draft.rules, tensions_seen: draft.tensions, conversation }),
-        max_tokens: 4000,
-      }),
-      signal: AbortSignal.timeout(80000),
-    })
-    const json = await response.json().catch(() => ({}))
-    if (!response.ok) return [json.error === "limit" ? 429 : 502, { error: json.error === "limit" ? "Today's limit for conversations is reached. Yes and No still work." : "The conversation model did not answer." }]
-    text = json.text
+    const user = JSON.stringify({ question: question.question, about: question.about, why_it_matters: question.why_it_matters, api_today: question.today, rules_seen: draft.rules, tensions_seen: draft.tensions, conversation })
+    try { text = (await callModel({ agent: "desk-talk", large: true, system: TALK, user, max_tokens: 4000 })).text } catch (error) {
+      return [error.limit ? 429 : 502, { error: error.limit ? "Today's limit for conversations is reached. Yes and No still work." : "The conversation model did not answer." }]
+    }
   }
   try {
     const reply = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
@@ -636,16 +621,7 @@ const ASSESSED_FILE = new URL("./assessed.json", import.meta.url)
 /** The assessing agent's model: the conversation tier, with its own instructions. */
 async function assessModel(user) {
   if (process.env.ASSESS_FIXTURE) return readFileSync(process.env.ASSESS_FIXTURE, "utf8")
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system: ASSESS, user: user.slice(0, 19500), max_tokens: 5000 }),
-    signal: AbortSignal.timeout(80000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
-  return json.text
+  return (await callModel({ agent: "assessor", large: true, system: ASSESS, user, max_tokens: 5000 })).text
 }
 
 /** After a request found no agent: look whether three now ask for the same thing. Never in the visitor's way. */
@@ -661,16 +637,7 @@ const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts"
 /** The developer agent's model for change requests: the conversation tier. A fixture stands in for it in tests. */
 async function changeModel(system, user, { fixture, max_tokens = 3000 } = {}) {
   if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system, user: user.slice(0, 19500), max_tokens }),
-    signal: AbortSignal.timeout(80000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
-  return json.text
+  return (await callModel({ agent: "developer-change", large: true, system, user, max_tokens })).text
 }
 /** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
 const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: openTicket })
@@ -891,13 +858,7 @@ const rulesAgent = makeRulesAgent({
   file: new URL("./rules-agent.json", import.meta.url),
   model: process.env.RULES_AGENT_FIXTURE || process.env.AGENT_URL ? async (system, user, max_tokens) => {
     if (process.env.RULES_AGENT_FIXTURE) return readFileSync(process.env.RULES_AGENT_FIXTURE, "utf8")
-    const response = await fetch(process.env.AGENT_URL, {
-      method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-      body: JSON.stringify({ tier: "talk", system, user: user.slice(0, 19500), max_tokens }), signal: AbortSignal.timeout(80000),
-    })
-    const body = await response.json().catch(() => ({}))
-    if (!response.ok) throw Object.assign(new Error(body.error ?? `HTTP ${response.status}`), { limit: body.error === "limit" })
-    return body.text
+    return (await callModel({ agent: "rules-agent", large: true, system, user, max_tokens })).text
   } : null,
 })
 /** The history of the system as the rules agent reads it: counted by code. */
