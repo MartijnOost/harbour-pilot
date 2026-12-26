@@ -37,6 +37,7 @@ import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from 
 import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
+import { makeOurTickets } from "./our-tickets.mjs"
 import { makeWorkshops, workshopPage } from "./workshop.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
@@ -87,7 +88,7 @@ const explorations = process.env.WORKSHOP === "on"
       code: [{ dir: new URL("../backend/apps/backend/src", import.meta.url).pathname, by: "text" }, { dir: new URL("../backend/node_modules/@medusajs/medusa/dist/api", import.meta.url).pathname, by: "folder" }],
       ask: explorerModel(run.model), judge: shownBy }) })
   : null
-/** The logins there are: visitors of two of the shops, the made-up member, and the teams. No service gets a new one for this. */
+/** The logins there are: visitors of two of the shops, the made-up member, and the teams. A team whose password is not set on this server is left out. */
 function explorerLogins() {
   let keys = {}
   try { keys = JSON.parse(readFileSync(new URL("./seed.json", import.meta.url), "utf8")).publishable_keys ?? {} } catch { /* only the first shop's key, then */ }
@@ -107,6 +108,8 @@ function explorerLogins() {
     ...(keys.market ? { "visitor-market": { label: "A visitor of Harbour Market", about: "anyone who opens the shop Harbour Market, not signed in. Uses the /store part", headers: async () => ({ "x-publishable-api-key": keys.market }) } } : {}),
     ...(process.env.HARBOUR_PW_MEMBER ? { customer: { label: "A signed-in customer", about: "a made-up customer of Harbour Fresh who is a member, signed in. Uses the /store part", headers: asMember } } : {}),
     "catalogue-team": { label: "The Catalogue and stock team", about: "an employee of Catalogue and stock. Uses the /admin part", headers: team("catalogue-team") },
+    ...(process.env.HARBOUR_PW_ORDERS ? { "orders-team": { label: "The Orders, picking and delivery team", about: "an employee of Orders, picking and delivery. Uses the /admin part", headers: team("orders-team") } } : {}),
+    ...(process.env.HARBOUR_PW_ACCOUNTS ? { "accounts-team": { label: "The Customer accounts and loyalty team", about: "an employee of Customer accounts and loyalty. Uses the /admin part", headers: team("accounts-team") } } : {}),
     "marketing-fresh": { label: "Marketing of Harbour Fresh", about: "an employee of the marketing team of Harbour Fresh. Uses the /admin part", headers: team("fresh-marketing") },
     purchasing: { label: "Purchasing", about: "an employee of Purchasing. Uses the /admin part", headers: team("purchasing") },
   }
@@ -158,6 +161,9 @@ const ROLES = {
   "platform-team": { label: "Promotions & Pricing team", kind: "team", email: "promotions@harbour.test", env: "HARBOUR_PW_PLATFORM" },
   // The team that decides what the shop sells. Nobody asks as this team: it acts when its person says "we will add it".
   "catalogue-team": { label: "Catalogue and stock team", kind: "team", email: "catalogue@harbour.test", env: "HARBOUR_PW_CATALOGUE" },
+  // The teams of the other two services. Nobody asks as these teams either: the explorers look with their rights.
+  "orders-team": { label: "Orders, picking and delivery team", kind: "team", email: "orders@harbour.test", env: "HARBOUR_PW_ORDERS" },
+  "accounts-team": { label: "Customer accounts and loyalty team", kind: "team", email: "accounts@harbour.test", env: "HARBOUR_PW_ACCOUNTS" },
   "partner-agent": {
     label: "Partner's AI agent", kind: "agent", email: "agent@partner.harbour.test", env: "HARBOUR_PW_PARTNER",
     about: "Software of an outside supplier, with no person behind it. It wants to know what happens to the supplier's products, and it would like to arrange promotions by itself.",
@@ -635,6 +641,9 @@ async function changeModel(system, user, { fixture, max_tokens = 3000 } = {}) {
   if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
   return json.text
 }
+/** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
+const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: openTicket })
+setTimeout(() => ourTickets.run().catch(() => {}), 20e3).unref()
 const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
@@ -1094,6 +1103,7 @@ createServer(async (req, res) => {
       if (after) Promise.resolve().then(after).catch((error) => console.warn(`teams: ${error.message}`))
       return
     }
+    if (req.method === "GET" && path === "/ati/our-tickets") return send(200, { tickets: ourTickets.show() })
     if (req.method === "GET" && path === "/ati/teams") return send(200, teams.summary())
     // The page behind a link in a triage mail, and the person's choice on it. The link carries its own key.
     // A reply by mail to a triage mail, handed on by the mail service. The key in the reply address is the proof,
