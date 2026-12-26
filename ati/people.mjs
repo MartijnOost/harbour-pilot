@@ -74,6 +74,9 @@ export function makePeople({ file, now = () => new Date(), newKey = () => random
       return { status: 200, message: `${clean} is signed in for every service and for the cockpit.`, name: clean, key }
     },
 
+    /** A name as it was written when the person was named. */
+    proper: (name) => all.find((p) => same(p.name, String(name ?? "")))?.name ?? name,
+
     /** Whether somebody of this name is named in any service. */
     knows: (name) => all.some((p) => same(p.name, String(name ?? "").replace(/\s+/g, " ").trim())),
 

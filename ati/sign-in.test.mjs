@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { makeSignIn, signInPage, ASKED } from "./sign-in.mjs"
+import { makeSignIn, signInPage, ASKED, keepCookie, dropCookie } from "./sign-in.mjs"
 import { makePeople } from "./people.mjs"
 
 // A fixed clock that the test moves by hand, one for both parts.
@@ -136,33 +136,33 @@ function pageWorld({ hash = "", search = "", stored = null, answer = () => ({ st
   const el = () => { const on = {}; return { textContent: "", hidden: false, href: "", value: "", disabled: false, className: "", dataset: {}, on, addEventListener: (ev, fn) => { on[ev] = fn }, click() { on.click?.() }, focus() { this.focused = true } } }
   const store = new Map(stored ? [["harbour-desk-key", stored]] : [])
   const calls = []
-  let release
+  const waiting = []
   const world = {
     document: { getElementById: (id) => (els[id] ??= el()) },
     localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) },
     location: { hash, search, pathname: "/ati/signin" },
     history: { replaceState: (a, b, url) => { world.location.shown = url } },
     URLSearchParams,
-    fetch: (path, init) => { const body = JSON.parse(init.body); calls.push([path, body]); return new Promise((r) => { release = () => { const a = answer(path, body); r({ status: a.status, json: async () => a.body }) } }) },
+    fetch: (path, init) => { const body = JSON.parse(init.body); calls.push([path, body]); return new Promise((r) => waiting.push(() => { const a = answer(path, body); r({ status: a.status, json: async () => a.body }) })) },
   }
   new Function(...Object.keys(world), script)(...Object.values(world))
   // The buttons carry the words the page gives them.
   els.send.textContent = "Mail me a sign-in link"; els.out.textContent = "Sign out"
-  const settle = async () => { release?.(); release = null; await new Promise((r) => setTimeout(r, 5)) }
+  const settle = async () => { while (waiting.length) waiting.shift()(); await new Promise((r) => setTimeout(r, 5)) }
   const seen = () => JSON.stringify(Object.fromEntries(Object.entries(els).map(([id, e]) => [id, [e.textContent, e.hidden, e.disabled, e.className]])))
   return { els, store, calls, world, settle, seen }
 }
 
-test("the page signs in from the link, keeps the key in the browser, and takes the token out of the address", async () => {
-  const p = pageWorld({ hash: "#t=" + "a".repeat(32), search: "?to=/ati/desk?service=catalogue", answer: () => ({ status: 200, body: { me: "k".repeat(32), person: { name: "martijn" }, until: "2027-01-23T08:00:00.000Z" } }) })
+test("the page signs in from the link, keeps no key where a script can read it, and takes the token out of the address", async () => {
+  const p = pageWorld({ hash: "#t=" + "a".repeat(32), search: "?to=/ati/desk?service=catalogue", answer: () => ({ status: 200, body: { person: { name: "Martijn", role: "admin", admin: true }, until: "2027-01-23T08:00:00.000Z" } }) })
   assert.equal(p.els.head.textContent, "Signing in…")
   assert.match(p.els.said.textContent, /Checking the link/)
   await p.settle()
   assert.deepEqual(p.calls, [["/ati/signin/use", { token: "a".repeat(32) }]])
-  assert.equal(p.store.get("harbour-desk-key"), "k".repeat(32))
+  assert.equal(p.store.get("harbour-desk-key"), "cookie", "a word that says to ask the server, not a key")
   assert.equal(p.world.location.shown, "/ati/signin?to=/ati/desk?service=catalogue")
   assert.equal(p.els.go.href, "/ati/desk?service=catalogue")
-  assert.equal(p.els.head.textContent, "Signed in as martijn")
+  assert.equal(p.els.head.textContent, "Signed in as Martijn")
   assert.equal(p.els.said.className, "said ok")
   assert.match(p.els.said.textContent, /until 2027-01-23/)
 })
@@ -196,12 +196,14 @@ test("asking for a link changes the screen at once, and again when the answer is
 })
 
 test("a click that cannot go on says why, in red: no name, a refusal, no answer", async () => {
-  const empty = pageWorld()
+  const empty = pageWorld({ answer: () => ({ status: 404, body: {} }) })
+  await empty.settle()
+  const asked = empty.calls.length
   const before = empty.seen()
   empty.els.send.click()
   assert.notEqual(empty.seen(), before)
   assert.equal(empty.els.said.className, "said bad")
-  assert.equal(empty.calls.length, 0)
+  assert.equal(empty.calls.length, asked)
 
   for (const [answer, words] of [[{ status: 429, body: { error: "Too many tries. Wait a few minutes." } }, /Too many tries/], [{ status: 404, body: { error: "Nobody is named “martijn” here." } }, /Nobody is named/], [{ status: 502, body: { error: "No mail was sent: the mail service said 429." } }, /No mail was sent/]]) {
     const p = pageWorld({ answer: () => answer })
@@ -229,4 +231,9 @@ test("signing out shows that it is happening and that it is done", async () => {
   assert.equal(p.els.head.textContent, "Sign in")
   assert.equal(p.els.said.className, "said ok")
   assert.match(p.els.said.textContent, /signed out/)
+})
+
+test("the cookie of a sign-in cannot be read by a script or used by another site", () => {
+  for (const c of [keepCookie("k".repeat(32)), dropCookie]) for (const part of ["__Host-harbour=", "Path=/", "HttpOnly", "Secure", "SameSite=Lax"]) assert.ok(c.includes(part), `${part} in ${c}`)
+  assert.match(keepCookie("k".repeat(32)), /Max-Age=2592000/)
 })

@@ -24,7 +24,7 @@ export function controlPage(view, { style = "", nonce = "", home = "promotions-p
 .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:14px}.tiles a.card{display:block;text-decoration:none;color:inherit}.tiles a.card:hover{border-color:#4fd1a1}</style></head>
 <body><div class="page">
 <header class="top"><div><span class="brand">Control room</span><span class="muted">Harbour · where the system is run</span></div>
-<div class="me"><span id="who" class="small soft">You are looking. Changing something takes a sign-in.</span> <a class="small" href="/ati/signin">Sign in or out</a></div></header>
+<div class="me"><span id="who" class="small soft">You are looking. Changing something takes a sign-in.</span> <a id="people" class="small" href="/ati/people" hidden>People and roles</a> <a class="small" href="/ati/signin">Sign in or out</a></div></header>
 <section class="card agent"><p class="label">Now</p>
 <h1>${waiting === 0 ? "Nothing waits for a decision" : waiting === 1 ? "1 rule waits for a yes" : `${waiting} rules wait for a yes`}</h1>
 <p class="soft">${esc(view.cockpit.says)}${view.qa ? ` The QA agent's last run: ${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold.` : ""}</p></section>
@@ -38,6 +38,6 @@ ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a h
 </section></div>
 <script nonce="${esc(nonce)}">
 (() => { let key = null; try { key = localStorage.getItem("harbour-desk-key"); } catch {}
-  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) document.getElementById("who").textContent = "You are here as " + j.person.name + (j.person.expert ? ", expert." : "."); }); })();
+  if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) }).then((r) => r.ok ? r.json() : null).then((j) => { if (j && j.person) { document.getElementById("who").textContent = "You are here as " + j.person.name + (j.person.expert ? ", expert." : "."); document.getElementById("people").hidden = !j.person.admin; } }); })();
 </script></body></html>`
 }
