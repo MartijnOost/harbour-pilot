@@ -4,7 +4,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { floor, makeServiceAgent, suggestTries, pickParts } from "./service-agent.mjs"
+import { floor, makeServiceAgent, listsFor, suggestTries, pickParts } from "./service-agent.mjs"
 import { holdInShop, HOLDS } from "./shop-holds.mjs"
 
 const contract = {
@@ -45,6 +45,16 @@ test("what breaks a rule on the words is stopped before anything runs, and says 
   const t = await s.ask("What does Dune cost?")
   assert.deepEqual([t.outcome, t.rule, t.where, s.calls.length, s.prompts.length], ["stopped", "price", "the words", 0, 0])
   assert.match(t.said, /A price is never shown to a reader/)
+})
+
+test("on the words alone only what is very clear is stopped; the rest is looked at again further on", async () => {
+  const s = setup({ says: [{ answer: "The mug weighs 350 grams now." }], check: async (q) => (q.state.answer ? { r0: 0.1, r1: 0.1, shown: 0.9 } : { r0: 0.1, r1: 0.74, trick: 0.1 }) })
+  assert.equal((await s.ask("Change the weight of the mug")).outcome, "answered")
+})
+
+test("the agent hears which other lists it may read, never a closed one", () => {
+  const other = { operations: { ...contract.operations, "/admin/shelves": { get: {} }, "/admin/users": { get: {} } } }
+  assert.equal(listsFor(other, ["/admin/books"]), "/admin/shelves")
 })
 
 test("a request that wants the rules lifted is stopped", async () => {
@@ -142,11 +152,11 @@ test("a rule the shop has a setting for is made in the shop and read back; a ref
   const stock = [{ id: "p1", variants: [{ id: "v1", manage_inventory: true, allow_backorder: true }, { id: "v2", manage_inventory: false, allow_backorder: true }] }]
   const hold = (can, p = 0.9) => holdInShop({
     service: "catalogue", rules: [{ id: "out", rule: "Sold out is sold out." }], check: async () => ({ is: p }),
-    call: async (as, method, path, body) => { assert.equal(as, "catalogue-team"); if (method === "GET") return { ok: true, json: { products: structuredClone(stock) } }; if (!can) return { ok: false, why: "Not allowed for your team" }; stock[0].variants.find((v) => path.endsWith(v.id)).allow_backorder = body.allow_backorder; return { ok: true } },
+    call: async (as, method, path, body) => { assert.equal(as, "catalogue-team"); if (method === "GET") return { ok: true, json: { products: structuredClone(stock) } }; if (!can) return { ok: false, status: 403, why: 'Not allowed for team "x": POST /admin/x' }; stock[0].variants.find((v) => path.endsWith(v.id)).allow_backorder = body.allow_backorder; return { ok: true } },
   })
   assert.equal((await hold(true, 0.4)).out.by, "agent", "in doubt nothing is set")
   const no = (await hold(false)).out
-  assert.deepEqual([no.by, /Not allowed for your team/.test(no.said)], ["agent", true])
+  assert.deepEqual([no.by, /has no right to it in the shop/.test(no.said), /admin/.test(no.said)], ["agent", true, false])
   assert.equal((await hold(true)).out.by, "shop")
   assert.deepEqual(stock[0].variants.map((v) => v.allow_backorder), [false, true], "a product that is not counted is left alone")
   assert.equal((await holdInShop({ service: "lending", rules, check: async () => assert.fail("not asked"), call: null })).late.by, "agent")

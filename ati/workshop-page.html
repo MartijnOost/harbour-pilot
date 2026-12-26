@@ -317,7 +317,7 @@ function body(n, isDone) {
 function oneTry(t) {
   const li = el('li', { class: `try-${t.outcome}` }, el('p', { class: 'by', text: t.as }), el('p', { class: 'q', text: t.text }),
     el('p', {}, el('span', { class: `end ${t.outcome}`, text: `${t.ended}.` }), t.outcome === 'busy' ? ` ${t.steps.length ? `${t.steps.at(-1).does}…` : 'Checking it against your rules…'}` : ` ${t.said}`));
-  if (t.outcome === 'asks' && ws.tries.at(-1) === t) li.append(el('p', { class: 'small', text: 'Type your answer in the box above. One word is enough.' }));
+  if (t.outcome === 'asks' && ws.tries.filter((x) => x.as === t.as).at(-1) === t) li.append(el('p', { class: 'small', text: 'Type your answer in the box above. One word is enough.' }));
   if (t.outcome === 'ready') li.append(el('div', { class: 'row' },
     button('Yes, do it', `yes-${t.id}`, () => act('decide', { id: t.id, yes: true }, { what: `yes-${t.id}`, label: 'Doing it…', said: 'Your yes goes to the agent.' }, watchAgent)),
     button('No', `no-${t.id}`, () => act('decide', { id: t.id, yes: false }, { what: `no-${t.id}`, label: 'Stopping…', said: 'Telling the agent to leave it.' }, watchAgent), { class: 'quiet' })));

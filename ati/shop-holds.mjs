@@ -17,7 +17,7 @@ export const HOLDS = [{
       const all = []
       for (let offset = 0; offset < 1000; offset += 100) {
         const r = await call("GET", `/admin/products?limit=100&offset=${offset}&fields=id,variants.id,variants.manage_inventory,variants.allow_backorder`)
-        if (!r.ok) throw new Error(r.why || "the products could not be read")
+        if (!r.ok) throw new Error("the products could not be read.")
         all.push(...r.json.products)
         if (r.json.products.length < 100) break
       }
@@ -26,9 +26,9 @@ export const HOLDS = [{
     const all = await open()
     for (const v of all.filter((x) => x.open)) {
       const r = await call("POST", `/admin/products/${v.product}/variants/${v.variant}`, { allow_backorder: false })
-      if (!r.ok) throw new Error(r.why || "the setting was refused")
+      if (!r.ok) throw new Error(r.status === 403 ? "the team of this service has no right to it in the shop." : "it was refused.")
     }
-    if ((await open()).some((x) => x.open)) throw new Error("the setting was made, and the shop does not show it")
+    if ((await open()).some((x) => x.open)) throw new Error("the setting was made, and the shop does not show it.")
     return `The shop holds this too: none of its ${all.length} counted products can be ordered when it has run out.`
   },
 }]
@@ -41,7 +41,7 @@ export async function holdInShop({ service, rules, check, call, holds = HOLDS })
     try { p = (await check({ state: { rule: r.rule }, questions: { is: h.is } })).is } catch { /* the agent holds it, then */ }
     if (typeof p !== "number" || p < SURE) continue
     try { out[r.id] = { by: "shop", said: await h.set((method, path, body) => call(h.as, method, path, body)) } }
-    catch (error) { out[r.id] = { by: "agent", said: `The agent holds this. The shop did not take the setting: ${String(error.message).slice(0, 160)}` } }
+    catch (error) { out[r.id] = { by: "agent", said: `The agent holds this. The shop has a setting for it, but it was not made: ${String(error.message).slice(0, 160)}` } }
   }
   return out
 }

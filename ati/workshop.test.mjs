@@ -273,6 +273,7 @@ test("steps 5 and 6: a yes and a no, an agent that breaks, a reply in one word, 
   assert.equal(h.w.view(id).tries.at(-2).outcome, "left", "a change nobody said yes to is not done")
   assert.equal(last().outcome, "failed")
   go("request", { text: "which", as: "clerk", step: 6 }); await settle()
+  go("request", { text: "Is Dune out?", as: "reader", step: 6 }); await settle()
   go("request", { text: "all", as: "clerk", step: 6 }); await settle()
   const kept = JSON.parse(readFileSync(h.file, "utf8")).workshops[id].tries.at(-1)
   assert.deepEqual(kept.before, { text: "which", said: "Which one?" })
