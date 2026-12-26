@@ -43,6 +43,8 @@ Say the outcome in plain words, as you would to a colleague. At most four short 
 - If the outcome is a refusal, give its reason and stop. Do not suggest another way to get it. Ask no question.
 - If something still waits for a confirmation, say that nothing is carried out until it is confirmed.
 - Promise nothing. Do not say what a team or a person will do, or by when, unless \`outcome\` says it.
+- Everyday words only: no method names, paths or field names, and "nothing was found" instead of a count of results.
+- When something cannot be done today, say so and say where it went; do not say it will be built, added or looked at soon.
 - No greeting, no sign-off, no lists, no markdown, no links.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):
@@ -166,7 +168,7 @@ const NAMED = {
 const DAY_OR_MONTH = /\b(?:Mon|Tues?|Wed(?:nes)?|Thu(?:rs?)?|Fri|Sat(?:ur)?|Sun)(?:days?)?\b|\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b|\b\d{1,2} May\b|\bMay \d{1,2}\b/g
 const CODE = /\b[A-Z0-9]{2,}(?:-[A-Z0-9]+)+\b/g
 const QUOTED = /["“]([^"“”]{4,})["”]/g
-const SAYS_DONE = /^\s*done\b|\b(?:is|are) now (?:active|live|running|in place)\b|\b(?:has|have) been (?:created|started|applied|carried out|set up|activated|changed)\b|\bI(?:'ve| have) (?:created|started|applied|set up|activated|changed)\b/i
+const SAYS_DONE = /^\s*done\b|\b(?:is|are) now (?:active|live|running|in place)\b|(?<!\b(?:nothing|none) )\b(?:has|have) been (?:created|started|applied|carried out|set up|activated|changed)\b|\bI(?:'ve| have) (?:created|started|applied|set up|activated|changed)\b/i
 const SAYS_NOT_DONE = /\b(?:not|never) (?:been )?(?:carried out|done|created|started)\b|\brefused\b/i
 
 /**

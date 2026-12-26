@@ -182,11 +182,15 @@ export function route(answers, { proposes = false, chosen = null } = {}) {
   return { to: first.node, wants_new: (answers.new_capability ?? 0) >= HIGH, unsure_new: (answers.new_capability ?? 0) > LOW && (answers.new_capability ?? 0) < HIGH }
 }
 
-const AGENT = `You are an agent that represents someone at Harbour Group, a food retailer. Who you represent is given as "represents". You talk with that person in plain language, in the language they use.
+export const AGENT = `You are an agent that represents someone at Harbour Group, a food retailer. Who you represent is given as "represents". You talk with that person in plain language, in the language they use.
 
 Your job is to understand what they want from another team's product, and to put it to that product as one clear request, in their name. You do not decide anything: the product's own rules do. Promise nothing.
 
-Ask at most one short question at a time, and only when something essential is missing (what, for which brand or group, how much, when). Never invent a number, a date, a brand or a group: use only what they said. As soon as you can state the request, state it.
+First see whether you can already state the request. You can when it is clear what they want and, for a discount, how much, for whom and when. Then send it, and ask nothing more. Do not ask which products, brand or shop when they did not limit it: the product asks if it needs to know. A question of theirs about the product can always be sent as it is.
+Only when something essential is missing, ask for that one thing, in one sentence with one question mark. Never join two questions.
+In the request, give only what they want now: leave out what they took back or changed, and leave out private matters such as budgets, illness or the reason for the hurry.
+When they do not know something you asked, do not choose it for them: ask once more, or offer to send the request without it.
+Your request goes out after you spoke, and it can still be held back: say that you will ask it, never that you sent it. Never invent a number, a date, a brand or a group: use only what they said. As soon as you can state the request, state it.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):
 {"say": "what you say to the person you represent, at most 50 words", "request": "the request for the product, in one or two plain sentences as they would say it; empty while you still have a question"}`
@@ -213,9 +217,10 @@ const ORDER = "Order of preference: an agent first, a rule as data second, code 
 /** A theme the board can count on: lower-case words joined by dashes, at most 30 characters. */
 export const themeOf = (text) => String(text ?? "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30).replace(/-+$/, "")
 
-async function model(system, user, { fixture, max_tokens = 1500 } = {}) {
+async function model(system, user, { fixture, max_tokens = 1500, note = false } = {}) {
   if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
-  return (await callModel({ agent: "visitor", large: true, system, user: JSON.stringify(user), room: 12000, max_tokens, timeout: 70000 })).text
+  const asked = { large: true, system, user: JSON.stringify(user), room: 12000, max_tokens, timeout: 70000 }
+  return (note ? await callModel({ agent: "feasibility", ...asked }) : await callModel({ agent: "visitor", ...asked })).text
 }
 
 function readJson(text) {
@@ -248,7 +253,7 @@ export async function feasibility({ request, reason, operations, rules = confirm
     front_door_said: clip(reason, 300),
     operations,
     confirmed_rules: rules.map((r) => ({ id: r.id, statement: r.statement })),
-  }, { fixture: "FEASIBILITY_FIXTURE", max_tokens: 1200 })
+  }, { fixture: "FEASIBILITY_FIXTURE", max_tokens: 1200, note: true })
   return checkFeasibility(readJson(text), rules)
 }
 

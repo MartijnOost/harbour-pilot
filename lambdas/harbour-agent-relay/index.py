@@ -26,7 +26,8 @@ def handler(e,ctx):
  sy=sy0[:8000];fx=fx0[:20000];us=us0[:20000-len(fx)]
  cut=len(sy)<len(sy0) or len(fx)+len(us)<given
  # Two budgets: "talk" is conversations with visitors and the team, everything else is the agents' own work.
- tk=q.get('tier')=='talk';E=os.environ
+ # "size": "small" keeps a conversation on its own budget and answers it with the smaller model.
+ tk=q.get('tier')=='talk';E=os.environ;big=tk and q.get('size')!='small'
  # Each server has its own two budgets. The first Harbour keeps the counters it always had.
  own='' if srv==0 else '#'+ATI[srv][:8]
  # A copy can have a limit of its own for conversations: a workshop's explorer and agent use the larger model for an hour.
@@ -34,11 +35,11 @@ def handler(e,ctx):
  if bump(('agtalk#' if tk else 'agday#')+time.strftime('%Y-%m-%d')+own,172800)>(talk if tk else int(E['PER_DAY'])):return out(429,{'error':'limit'})
  content=([{'text':fx},{'cachePoint':{'type':'default'}}] if fx.strip() else [])+[{'text':us}]
  more={'additionalModelRequestFields':{'output_config':{'effort':ef}}} if ef else {}
- label=(E.get('LABEL_TALK') or E['LABEL']) if tk else E['LABEL'];began=time.time()
+ label=(E.get('LABEL_TALK') or E['LABEL']) if big else E['LABEL'];began=time.time()
  # One line per call, for the comparison of models. Sizes and counts only: never a word of what was asked or answered.
  def note(**k):print(json.dumps({'call':who,'model':label,'effort':ef,'server':srv,'seconds':round(time.time()-began,1),'chars_given':given,'chars_sent':len(fx)+len(us),'system_cut':len(sy)<len(sy0),**k}))
  try:
-  r=BR.converse(modelId=(E.get('MODEL_TALK') or E['MODEL']) if tk else E['MODEL'],system=[{'text':sy}],messages=[{'role':'user','content':content}],inferenceConfig={'maxTokens':mt},**more)
+  r=BR.converse(modelId=(E.get('MODEL_TALK') or E['MODEL']) if big else E['MODEL'],system=[{'text':sy}],messages=[{'role':'user','content':content}],inferenceConfig={'maxTokens':mt},**more)
   t=''.join(x.get('text','') for x in r['output']['message'].get('content',[]))
  except Exception as x:note(failed=type(x).__name__);return out(502,{'error':'model','detail':str(x)[:200]})
  u=r.get('usage') or {};stop=r.get('stopReason')
