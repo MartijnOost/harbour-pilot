@@ -4,7 +4,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { explore, refuse, operationOf, madeIn, short, checkFinding, filesFor, groups, makeExplorations, explorePage } from "./service-explorer.mjs"
+import { explore, refuse, operationOf, madeIn, short, checkFinding, parse, filesFor, groups, makeExplorations, explorePage } from "./service-explorer.mjs"
 
 const contract = { operations: {
   "/admin/books": { get: { does: "List books" }, post: { does: "Add a book", body: "{title*}" } },
@@ -81,6 +81,22 @@ test("code: a team's own code and the system's own files for the parts that were
   assert.deepEqual(found.map((f) => f.name), ["own/rules.ts", "system/admin/books/route.js"])
 })
 
+test("an answer in several pieces, or with words around it, is read as one", () => {
+  assert.deepEqual(parse('Here: {"say":"a {b","open":["x"]}\n{"say":"c","open":["y"],"done":true} ok'), { say: "a {b c", open: ["x", "y"], done: true })
+  assert.throws(() => parse("nothing"))
+  assert.throws(() => parse('{"say": "cut of'))
+})
+
+test("a long file comes in parts, and opening it again gives the next part", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "explorer-"))
+  writeFileSync(join(dir, "rules.ts"), `// books ${"a".repeat(6000)}THE-END`)
+  const name = "own/rules.ts"
+  const s = setting([pick, { open: [name] }, { open: [name] }, { done: true }])
+  await explore({ ...s.options, code: [{ dir, by: "text" }] })
+  assert.doesNotMatch(s.prompts[2], /THE-END/); assert.match(s.prompts[2], /open it again/)
+  assert.match(s.prompts[3], /THE-END/)
+})
+
 const fresh = () => ({ events: [], findings: [], stats: { model: null, rounds: 0, model_calls: 0, tokens_in: 0, tokens_out: 0, model_seconds: 0, unreadable: 0, calls: 0, sent_back: 0, seconds: 0 } })
 const service = { name: "Lending desk", about: "It lends books." }
 function setting(answers, { p = 0.9 } = {}) {
@@ -120,7 +136,9 @@ test("a run: what the steps do not show is sent back; without TypeSafe the findi
 test("a run ends: after its rounds, and with what it has when the model cannot be read", async () => {
   const s = setting([pick, ...Array.from({ length: 50 }, () => ({ calls: [{ as: "desk", method: "GET", path: "/admin/books" }] }))])
   assert.equal((await explore({ ...s.options, rounds: 5 })).stats.rounds, 5)
-  const broken = await explore(setting([pick, "no json", "again none"]).options)
+  const one = await explore(setting([pick, "no json", "again none", { calls: [{ as: "desk", method: "GET", path: "/admin/books" }] }, { findings: [good], done: true }]).options)
+  assert.equal(one.state, "done"); assert.equal(one.findings.length, 1); assert.equal(one.stats.unreadable, 2)
+  const broken = await explore(setting([pick, ...Array(6).fill("no json")]).options)
   assert.equal(broken.state, "stopped"); assert.match(broken.events.at(-1).text, /could not be read/)
 })
 
