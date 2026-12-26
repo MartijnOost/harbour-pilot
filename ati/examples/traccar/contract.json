@@ -1,0 +1,890 @@
+{
+ "source": "Traccar 6.18.1 (Apache 2.0), the public contract, shortened by code",
+ "depth": 1,
+ "ids": "answer",
+ "arrays": "repeat",
+ "kinds": {
+  "groupId": "groups",
+  "managedUserId": "users",
+  "attributeId": "computed",
+  "maintenanceId": "maintenance"
+ },
+ "closed": [
+  "^/(session|password|server|users|audit|health|stream)(/|$)",
+  "^/notifications/(test|send)(/|$)",
+  "^/(devices|positions)/[^/]*/?(image|icon|kml|csv|gpx)$",
+  "^/positions/(kml|csv|gpx)$",
+  "^/points/kml$",
+  "^/reports/[^/]+/[^/]+$",
+  "/bulk$"
+ ],
+ "notes": "Times go in and come out as 2026-12-24T08:00:00Z, in UTC. Distances are in metres, speeds in knots, durations in milliseconds. Things are numbered per kind. A list in a query is given as a list.",
+ "operations": {
+  "/audit": {
+   "get": {
+    "does": "Fetch audit log Actions. Admin only. Returns Actions performed in the given time window.",
+    "query": [
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/health": {
+   "get": {
+    "does": "Check server health. Return plain text status for basic uptime monitoring"
+   }
+  },
+  "/commands": {
+   "get": {
+    "does": "Fetch a list of Saved Commands. Without params, it returns a list of Saved Commands the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Saved Command",
+    "body": "{id, deviceId, description, type, textChannel, attributes}"
+   }
+  },
+  "/commands/{id}": {
+   "get": {
+    "does": "Fetch a Saved Command"
+   },
+   "put": {
+    "does": "Update a Saved Command",
+    "body": "{id, deviceId, description, type, textChannel, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Saved Command"
+   }
+  },
+  "/commands/send": {
+   "get": {
+    "does": "Fetch a list of Saved Commands supported by Device at the moment. Return a list of saved commands linked to Device and its groups, filtered by current Device protocol support",
+    "query": [
+     "deviceId*"
+    ]
+   },
+   "post": {
+    "does": "Dispatch commands to device. Dispatch a new command or Saved Command if _body.id_ set",
+    "query": [
+     "groupId"
+    ],
+    "body": "{id, deviceId, description, type, textChannel, attributes}",
+    "acts": true
+   }
+  },
+  "/commands/types": {
+   "get": {
+    "does": "Fetch a list of available Commands for the Device or all possible Commands if Device ommited",
+    "query": [
+     "deviceId",
+     "textChannel"
+    ]
+   }
+  },
+  "/orders": {
+   "get": {
+    "does": "Fetch a list of Orders. Without params, it returns a list of Orders the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "excludeAttributes",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create an Order",
+    "body": "{id, uniqueId, description, fromAddress, toAddress, attributes}"
+   }
+  },
+  "/orders/{id}": {
+   "get": {
+    "does": "Fetch an Order"
+   },
+   "put": {
+    "does": "Update an Order",
+    "body": "{id, uniqueId, description, fromAddress, toAddress, attributes}"
+   },
+   "delete": {
+    "does": "Delete an Order"
+   }
+  },
+  "/devices": {
+   "get": {
+    "does": "Fetch a list of Devices. Without any params, returns a list of the user's devices",
+    "query": [
+     "all",
+     "userId",
+     "id",
+     "uniqueId",
+     "excludeAttributes",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Device",
+    "body": "{id, name, uniqueId, status, disabled, lastUpdate, positionId, groupId, phone, model, contact, category, attributes}"
+   }
+  },
+  "/devices/{id}": {
+   "get": {
+    "does": "Fetch a Device"
+   },
+   "put": {
+    "does": "Update a Device",
+    "body": "{id, name, uniqueId, status, disabled, lastUpdate, positionId, groupId, phone, model, contact, category, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Device"
+   }
+  },
+  "/devices/{id}/accumulators": {
+   "put": {
+    "does": "Update total distance and hours of the Device",
+    "body": "{deviceId, totalDistance, hours}"
+   }
+  },
+  "/devices/{id}/image": {
+   "post": {
+    "does": "Upload/Update Device image"
+   }
+  },
+  "/devices/{id}/icon": {
+   "post": {
+    "does": "Upload Device icon"
+   }
+  },
+  "/share/device": {
+   "get": {
+    "does": "Fetch a link for an existing device share",
+    "query": [
+     "deviceId*"
+    ]
+   },
+   "post": {
+    "does": "Share device location",
+    "body": "{deviceId*, expiration*}",
+    "form": true
+   }
+  },
+  "/share/group": {
+   "get": {
+    "does": "Fetch a link for an existing group share",
+    "query": [
+     "groupId*"
+    ]
+   },
+   "post": {
+    "does": "Share group devices",
+    "body": "{groupId*, expiration*}",
+    "form": true
+   }
+  },
+  "/share/device/{id}": {
+   "delete": {
+    "does": "Delete an existing device share"
+   }
+  },
+  "/share/group/{id}": {
+   "delete": {
+    "does": "Delete an existing group share"
+   }
+  },
+  "/groups": {
+   "get": {
+    "does": "Fetch a list of Groups. Without any params, returns a list of the Groups the user belongs to",
+    "query": [
+     "all",
+     "userId",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Group",
+    "body": "{id, name, groupId, attributes}"
+   }
+  },
+  "/groups/{id}": {
+   "get": {
+    "does": "Fetch a Group"
+   },
+   "put": {
+    "does": "Update a Group",
+    "body": "{id, name, groupId, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Group"
+   }
+  },
+  "/password/reset": {
+   "post": {
+    "does": "Send password reset email. Always responds with `200` regardless of whether the email matches a user.",
+    "body": "{email*}",
+    "form": true
+   }
+  },
+  "/password/update": {
+   "post": {
+    "does": "Set a new password using a reset token",
+    "body": "{token*, password*}",
+    "form": true
+   }
+  },
+  "/permissions": {
+   "get": {
+    "does": "Fetch permission links between Objects. Provide exactly two `*Id` query parameters matching the Permission body shape (e.g. `reportId` and `deviceId`). Use `0` on a side to mean \"any\", e.g. `?reportId=5&deviceId=0` lists all devices linked to report 5. At lea…"
+   },
+   "post": {
+    "does": "Link an Object to another Object",
+    "body": "{userId, deviceId, groupId, pointId, geofenceId, notificationId, calendarId, attributeId, driverId, managedUserId, commandId}",
+    "acts": true
+   },
+   "delete": {
+    "does": "Unlink an Object from another Object",
+    "body": "{userId, deviceId, groupId, pointId, geofenceId, notificationId, calendarId, attributeId, driverId, managedUserId, commandId}",
+    "acts": true
+   }
+  },
+  "/permissions/bulk": {
+   "post": {
+    "does": "Link multiple Objects in a single request",
+    "body": "[{userId, deviceId, groupId, pointId, geofenceId, notificationId, calendarId, attributeId, driverId, managedUserId, commandId}]"
+   },
+   "delete": {
+    "does": "Unlink multiple Objects in a single request",
+    "body": "[{userId, deviceId, groupId, pointId, geofenceId, notificationId, calendarId, attributeId, driverId, managedUserId, commandId}]"
+   }
+  },
+  "/positions": {
+   "get": {
+    "does": "Fetch a list of Positions. We strongly recommend using [Traccar WebSocket API](https://www.traccar.org/traccar-api/) instead of periodically polling positions endpoint. Without any params, it returns a list of last known positions for all the user's Devices. …",
+    "query": [
+     "deviceId",
+     "from",
+     "to",
+     "id",
+     "limit",
+     "offset"
+    ]
+   },
+   "delete": {
+    "does": "Deletes all the Positions of a device in the time span specified",
+    "query": [
+     "deviceId*",
+     "from*",
+     "to*"
+    ],
+    "acts": true
+   }
+  },
+  "/positions/{id}": {
+   "delete": {
+    "does": "Delete a Position"
+   }
+  },
+  "/positions/{id}/business": {
+   "put": {
+    "does": "Update a Position's business status. Trip reports use the business status of the starting position.",
+    "query": [
+     "business"
+    ]
+   }
+  },
+  "/positions/kml": {
+   "get": {
+    "does": "Export Positions as KML",
+    "query": [
+     "deviceId*",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/positions/csv": {
+   "get": {
+    "does": "Export Positions as CSV",
+    "query": [
+     "deviceId*",
+     "geofenceId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/positions/gpx": {
+   "get": {
+    "does": "Export Positions as GPX",
+    "query": [
+     "deviceId*",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/server": {
+   "get": {
+    "does": "Fetch Server information"
+   },
+   "put": {
+    "does": "Update Server information",
+    "body": "{id, registration, readonly, deviceReadonly, limitCommands, map, bingKey, mapUrl, poiLayer, announcement, latitude, longitude, zoom, version, forceSettings, coordinateFormat, openIdEnabled, openIdForce, attributes}"
+   }
+  },
+  "/server/geocode": {
+   "get": {
+    "does": "Reverse geocode coordinates",
+    "query": [
+     "latitude*",
+     "longitude*"
+    ]
+   }
+  },
+  "/server/timezones": {
+   "get": {
+    "does": "Fetch available timezones"
+   }
+  },
+  "/server/file": {
+   "get": {
+    "does": "List server files (administrator only)"
+   }
+  },
+  "/server/file/{path}": {
+   "post": {
+    "does": "Upload a server file"
+   },
+   "delete": {
+    "does": "Delete a server file (administrator only)"
+   }
+  },
+  "/server/gc": {
+   "get": {
+    "does": "Trigger garbage collection"
+   }
+  },
+  "/server/cache": {
+   "get": {
+    "does": "Fetch cache diagnostics"
+   }
+  },
+  "/server/reboot": {
+   "post": {
+    "does": "Reboot the server process"
+   }
+  },
+  "/session": {
+   "get": {
+    "does": "Fetch Session information",
+    "query": [
+     "token"
+    ]
+   },
+   "post": {
+    "does": "Create a new Session",
+    "body": "{email*, password*}",
+    "form": true
+   },
+   "delete": {
+    "does": "Close the Session"
+   }
+  },
+  "/session/{id}": {
+   "get": {
+    "does": "Open a Session as another User. Admin or manager only. Establishes a session impersonating the specified user."
+   }
+  },
+  "/session/token": {
+   "post": {
+    "does": "Generate Session Token",
+    "body": "{expiration}",
+    "form": true
+   }
+  },
+  "/session/token/revoke": {
+   "post": {
+    "does": "Revoke Session Token",
+    "body": "{token*}",
+    "form": true
+   }
+  },
+  "/session/openid/auth": {
+   "get": {
+    "does": "Begin OpenID Connect authentication"
+   }
+  },
+  "/session/openid/callback": {
+   "get": {
+    "does": "OpenID Callback"
+   }
+  },
+  "/users": {
+   "get": {
+    "does": "Fetch a list of Users",
+    "query": [
+     "userId",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a User",
+    "body": "{id, name, email, phone, readonly, administrator, map, latitude, longitude, zoom, password, coordinateFormat, disabled, expirationTime, deviceLimit, userLimit, deviceReadonly, limitCommands, fixedEmail, poiLayer, attributes}"
+   }
+  },
+  "/users/totp": {
+   "post": {
+    "does": "Generate TOTP secret"
+   }
+  },
+  "/users/{id}": {
+   "get": {
+    "does": "Fetch a User"
+   },
+   "put": {
+    "does": "Update a User",
+    "body": "{id, name, email, phone, readonly, administrator, map, latitude, longitude, zoom, password, coordinateFormat, disabled, expirationTime, deviceLimit, userLimit, deviceReadonly, limitCommands, fixedEmail, poiLayer, attributes}"
+   },
+   "delete": {
+    "does": "Delete a User"
+   }
+  },
+  "/notifications": {
+   "get": {
+    "does": "Fetch a list of Notifications. Without params, it returns a list of Notifications the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Notification",
+    "body": "{id, type, description, always, commandId, notificators, calendarId, attributes}"
+   }
+  },
+  "/notifications/{id}": {
+   "get": {
+    "does": "Fetch a Notification"
+   },
+   "put": {
+    "does": "Update a Notification",
+    "body": "{id, type, description, always, commandId, notificators, calendarId, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Notification"
+   }
+  },
+  "/notifications/types": {
+   "get": {
+    "does": "Fetch a list of available Notification types"
+   }
+  },
+  "/notifications/notificators": {
+   "get": {
+    "does": "Fetch a list of available Notificators",
+    "query": [
+     "announcement"
+    ]
+   }
+  },
+  "/notifications/test": {
+   "post": {
+    "does": "Send test notification to current user via Email and SMS"
+   }
+  },
+  "/notifications/test/{notificator}": {
+   "post": {
+    "does": "Send a test notification to the current User using the specified notificator"
+   }
+  },
+  "/notifications/send/{notificator}": {
+   "post": {
+    "does": "Send a custom notification to selected users using the specified notificator",
+    "query": [
+     "userId"
+    ],
+    "body": "{subject, digest, body*, priority}"
+   }
+  },
+  "/points": {
+   "get": {
+    "does": "Fetch a list of points of interest. Without params, it returns a list of points of interest the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a point of interest",
+    "body": "{id, name, description, latitude, longitude, attributes}"
+   }
+  },
+  "/points/kml": {
+   "get": {
+    "does": "Fetch points of interest as a KML layer. Returns points linked to the current user, with names, descriptions, and coordinates. Placemark IDs use the format point-{id}."
+   }
+  },
+  "/points/{id}": {
+   "get": {
+    "does": "Fetch a point of interest"
+   },
+   "put": {
+    "does": "Update a point of interest",
+    "body": "{id, name, description, latitude, longitude, attributes}"
+   },
+   "delete": {
+    "does": "Delete a point of interest"
+   }
+  },
+  "/geofences": {
+   "get": {
+    "does": "Fetch a list of Geofences. Without params, it returns a list of Geofences the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Geofence",
+    "body": "{id, name, description, area, calendarId, attributes}"
+   }
+  },
+  "/geofences/{id}": {
+   "get": {
+    "does": "Fetch a Geofence"
+   },
+   "put": {
+    "does": "Update a Geofence",
+    "body": "{id, name, description, area, calendarId, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Geofence"
+   }
+  },
+  "/events/{id}": {
+   "get": {
+    "does": "Fetch an Event. Returns a single Event record with full context for the specified identifier"
+   }
+  },
+  "/reports/combined": {
+   "get": {
+    "does": "Fetch a combined route, Events and Positions report for the Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/route": {
+   "get": {
+    "does": "Fetch a list of Positions within the time period for the Devices or Groups. Deprecated. Use _/positions_ with _deviceId_, _from_, _to_, and _limit_ instead. At least one _deviceId_ or one _groupId_ must be passed.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/route/{type}": {
+   "get": {
+    "does": "Download the route report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/events": {
+   "get": {
+    "does": "Fetch a list of Events within the time period for the Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "type",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/events/{type}": {
+   "get": {
+    "does": "Download the events report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "type",
+     "alarm",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/geofences": {
+   "get": {
+    "does": "Fetch geofence enter/exit intervals within the time period for Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "geofenceId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/summary": {
+   "get": {
+    "does": "Fetch a list of ReportSummary within the time period for the Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/summary/{type}": {
+   "get": {
+    "does": "Download the summary report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*",
+     "daily"
+    ]
+   }
+  },
+  "/reports/trips": {
+   "get": {
+    "does": "Fetch a list of ReportTrips within the time period for the Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/trips/{type}": {
+   "get": {
+    "does": "Download the trips report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/stops": {
+   "get": {
+    "does": "Fetch a list of ReportStops within the time period for the Devices or Groups. At least one _deviceId_ or one _groupId_ must be passed",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/stops/{type}": {
+   "get": {
+    "does": "Download the stops report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously.",
+    "query": [
+     "deviceId",
+     "groupId",
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/reports/devices/{type}": {
+   "get": {
+    "does": "Download the devices report as a spreadsheet or send it by email. Use `type=xlsx` to download the report, `type=mail` to deliver it by email asynchronously."
+   }
+  },
+  "/statistics": {
+   "get": {
+    "does": "Fetch Server Statistics",
+    "query": [
+     "from*",
+     "to*"
+    ]
+   }
+  },
+  "/stream/{deviceId}/{channel}/live.m3u8": {
+   "get": {
+    "does": "Fetch the HLS playlist for a Device camera channel"
+   }
+  },
+  "/stream/{deviceId}/{channel}/{index}.ts": {
+   "get": {
+    "does": "Fetch an HLS video segment for a Device camera channel"
+   }
+  },
+  "/calendars": {
+   "get": {
+    "does": "Fetch a list of Calendars. Without params, it returns a list of Calendars the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Calendar",
+    "body": "{id, name, data, attributes}"
+   }
+  },
+  "/calendars/{id}": {
+   "get": {
+    "does": "Fetch a Calendar"
+   },
+   "put": {
+    "does": "Update a Calendar",
+    "body": "{id, name, data, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Calendar"
+   }
+  },
+  "/attributes/computed": {
+   "get": {
+    "does": "Fetch a list of Attributes. Without params, it returns a list of Attributes the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create an Attribute",
+    "body": "{id, description, attribute, expression, type}"
+   }
+  },
+  "/attributes/computed/test": {
+   "post": {
+    "does": "Evaluate a Computed Attribute against the latest Device Position. Admin only. Returns the computed value without persisting the attribute.",
+    "query": [
+     "deviceId*"
+    ],
+    "body": "{id, description, attribute, expression, type}"
+   }
+  },
+  "/attributes/computed/{id}": {
+   "get": {
+    "does": "Fetch an Attribute"
+   },
+   "put": {
+    "does": "Update an Attribute",
+    "body": "{id, description, attribute, expression, type}"
+   },
+   "delete": {
+    "does": "Delete an Attribute"
+   }
+  },
+  "/drivers": {
+   "get": {
+    "does": "Fetch a list of Drivers. Without params, it returns a list of Drivers the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Driver",
+    "body": "{id, name, uniqueId, attributes}"
+   }
+  },
+  "/drivers/{id}": {
+   "get": {
+    "does": "Fetch a Driver"
+   },
+   "put": {
+    "does": "Update a Driver",
+    "body": "{id, name, uniqueId, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Driver"
+   }
+  },
+  "/maintenance": {
+   "get": {
+    "does": "Fetch a list of Maintenance tasks. Without params, it returns a list of Maintenance tasks the user has access to",
+    "query": [
+     "all",
+     "userId",
+     "deviceId",
+     "groupId",
+     "refresh",
+     "limit",
+     "offset",
+     "keyword"
+    ]
+   },
+   "post": {
+    "does": "Create a Maintenance task",
+    "body": "{id, name, type, start, period, attributes}"
+   }
+  },
+  "/maintenance/{id}": {
+   "get": {
+    "does": "Fetch a Maintenance task"
+   },
+   "put": {
+    "does": "Update a Maintenance task",
+    "body": "{id, name, type, start, period, attributes}"
+   },
+   "delete": {
+    "does": "Delete a Maintenance task"
+   }
+  }
+ }
+}

@@ -42,11 +42,14 @@ export function parse(text) {
 
 // ---- The contract ----------------------------------------------------------------
 
-const groupOf = (path) => path.split("/").slice(0, 3).join("/")
+// A contract says for itself what differs from the shop's: `depth`, how many steps of an address name a part ("/admin/books"
+// is two, "/devices" one); `closed`, its own closed parts; `ids: "answer"`, see madeBy; `arrays: "repeat"`, how a list goes in
+// a query; `notes`, what any caller must know. Without these it is read as the shop's.
+const groupOf = (path, { depth = 2 } = {}) => path.split("/").slice(0, depth + 1).join("/")
 /** The parts of a contract, by the start of their address, with how many operations each has. */
 export function groups(contract) {
   const out = {}
-  for (const [path, item] of Object.entries(contract.operations)) out[groupOf(path)] = (out[groupOf(path)] ?? 0) + Object.keys(item).length
+  for (const [path, item] of Object.entries(contract.operations)) { const g = groupOf(path, contract); out[g] = (out[g] ?? 0) + Object.keys(item).length }
   return out
 }
 /** The operation of the contract that a call is, or null. A fixed address goes before one with an id in it. */
@@ -57,7 +60,7 @@ export function operationOf(contract, method, path) {
 }
 const line = (method, path, op, n) => clip(`${method.toUpperCase()} ${path}: ${op.does}${op.query ? ` | query: ${op.query.join(", ")}` : ""}${op.body ? ` | body: ${op.body}` : ""}`, n)
 export function operationsIn(contract, picked, room) {
-  const all = Object.entries(contract.operations).filter(([p]) => picked.includes(groupOf(p))).flatMap(([p, item]) => Object.entries(item).map(([m, op]) => [m, p, op]))
+  const all = Object.entries(contract.operations).filter(([p]) => picked.includes(groupOf(p, contract))).flatMap(([p, item]) => Object.entries(item).map(([m, op]) => [m, p, op]))
   for (const n of [420, 300, 200, 130, 80]) { const text = all.map(([m, p, op]) => line(m, p, op, n)).join("\n"); if (text.length <= room) return text }
   return all.map(([m, p]) => `${m.toUpperCase()} ${p}`).join("\n").slice(0, room)
 }
@@ -66,19 +69,52 @@ export function operationsIn(contract, picked, room) {
 
 /** Parts no explorer touches: people's logins, keys, files, and what concerns the whole system. */
 const CLOSED = /^\/(auth|admin\/(users|invites|api-keys|uploads|stores|plugins|modules|workflows-executions|feature-flags|notifications|audit-logs|views|layouts))(\/|$)|\/(batch|import|imports|export|exports)(\/|$)/
+const closed = (contract, path) => (contract.closed ? contract.closed.some((c) => new RegExp(c).test(path)) : CLOSED.test(path))
 const isId = (part) => /^[a-z]+_[A-Za-z0-9]{10,}$/.test(part)
 
 /** Says why a call is not made, or null. `own` holds the ids of what this run made itself. */
-export function refuse(contract, { method, path }, own) {
+export function refuse(contract, { method, path, query, body }, own) {
   if (!/^(GET|POST|DELETE|PUT|PATCH)$/.test(method)) return "That is not a kind of call."
   if (typeof path !== "string" || !/^\/[A-Za-z0-9_/-]+$/.test(path)) return "Give the path only; put what comes after the question mark in query."
-  if (CLOSED.test(path)) return "This part is closed to the explorer."
+  if (closed(contract, path)) return "This part is closed to the explorer."
   const op = operationOf(contract, method, path)
   if (!op) return "This call is not in the contract."
   if (method === "GET") return null
   const ids = path.split("/").filter((part, i) => op.template.split("/")[i]?.startsWith("{"))
-  if (ids.some((id) => !own.has(id))) return "The explorer changes only what it made itself in this run. Make your own first, and use its id."
-  return null
+  const mine = contract.ids === "answer" ? named(contract, op, method, path, query, body).every((id) => own.has(id)) : ids.every((id) => own.has(id))
+  return mine ? null : "The explorer changes only what it made itself in this run. Make your own first, and use its id."
+}
+
+/**
+ * For a system that numbers its things (1, 2, 3) and does not say when they were made. A number says nothing without its
+ * kind, so its own things are kept as "devices 7". A thing is its own when the system gave it that number in the direct
+ * answer to its own call that makes one.
+ * What a call changes can stand in the address, in the query and in the body. Making a new thing may name what was there
+ * (an order for a customer); changing, removing, linking and sending an order to a thing (`acts` in the contract) may not.
+ */
+const kindOf = (contract, field) => contract.kinds?.[field] ?? `${field.replace(/Id$/, "")}s`
+function named(contract, op, method, path, query, body) {
+  const group = groupOf(op.template, contract).split("/").at(-1), parts = op.template.split("/")
+  const out = path.split("/").flatMap((part, i) => (parts[i]?.startsWith("{") ? [`${group} ${part}`] : []))
+  if (method === "POST" && !op.acts) return out
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk)
+    if (!v || typeof v !== "object") return
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "id") out.push(`${group} ${x}`)
+      else if (/Id$/.test(k) && x !== 0 && x !== null) for (const one of [x].flat()) out.push(`${kindOf(contract, k)} ${one}`)
+      else walk(x)
+    }
+  }
+  walk(query); walk(body)
+  // An order that names nothing concerns everything there is.
+  return out.length ? out : ["nothing"]
+}
+/** What a call that went well has made, in the form `own` keeps. */
+export function madeBy(contract, { method, path }, json, since) {
+  if (contract.ids !== "answer") return madeIn(json, since)
+  const op = operationOf(contract, method, path)
+  return new Set(method === "POST" && op && !op.acts && !op.template.includes("{") && json && !Array.isArray(json) && ["number", "string"].includes(typeof json.id) ? [`${groupOf(op.template, contract).split("/").at(-1)} ${json.id}`] : [])
 }
 
 /** The things in an answer that were made since the run began: those with an id and a later time of making. */
@@ -167,7 +203,7 @@ const SHOWN = {
 }
 
 /** Holds a finding to what was really done. Returns { finding } or { why }. */
-export function checkFinding(f, steps, already) {
+export function checkFinding(f, steps, already, contract = null) {
   const text = (k, n) => (typeof f?.[k] === "string" && f[k].trim() ? clip(f[k], n) : null)
   const finding = { title: text("title", 60), tried: text("tried", 420), happened: text("happened", 420), question: text("question", 260), today: text("today", 260) }
   const missing = Object.entries(finding).find(([, v]) => !v)
@@ -177,7 +213,9 @@ export function checkFinding(f, steps, already) {
   if (answers.length !== 2 || answers[0].rule === answers[1].rule) return { why: "Give exactly two different answers, each with its rule." }
   const cited = [...new Set((Array.isArray(f.evidence) ? f.evidence : []).map(Number))].map((n) => steps.find((s) => s.n === n)).filter((s) => s && !s.refused)
   if (!cited.length) return { why: "It points at no step that was really taken." }
-  if (/\b(GET|POST|DELETE)\b|\/(admin|store)\/|[a-z]+_[A-Z0-9]{8,}|\b[a-z]+_[a-z_]+\b/.test(Object.values(finding).join(" ") + answers.map((a) => a.rule).join(" "))) return { why: "It holds code words, paths or ids. Say it in plain business language." }
+  const words = Object.values(finding).join(" ") + answers.map((a) => a.rule).join(" ")
+  if (contract?.ids === "answer") { const all = JSON.stringify(contract), code = (words.match(/\b[a-z]+(?:[A-Z][a-z]+)+\b|(?<![\w/])\/[a-z]+\b/g) ?? []).find((w) => all.includes(w)); if (code) return { why: `"${code}" is a code word. Say it in plain business language.` } }
+  if (/\b(GET|POST|DELETE)\b|\/(admin|store)\/|[a-z]+_[A-Z0-9]{8,}|\b[a-z]+_[a-z_]+\b/.test(words)) return { why: "It holds code words, paths or ids. Say it in plain business language." }
   const given = cited.map((s) => `${s.what} ${s.raw}`).join(" ")
   const have = new Set((given.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))
   // "In step 49" names a step, not something the system said.
@@ -234,16 +272,18 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     const n = steps.length + 1
     const method = String(c?.method ?? "GET").toUpperCase(), path = String(c?.path ?? ""), as = String(c?.as ?? "")
     const what = `as ${as}: ${method} ${path}${c?.query && Object.keys(c.query).length ? ` query ${JSON.stringify(c.query)}` : ""}${c?.body ? ` body ${clip(JSON.stringify(c.body), 700)}` : ""}`
-    const why = !logins[as] ? `There is no login "${clip(as, 40)}".` : refuse(contract, { method, path }, own)
+    const why = !logins[as] ? `There is no login "${clip(as, 40)}".` : refuse(contract, { method, path, query: c?.query, body: c?.body }, own)
     if (why) { steps.push({ n, kind: "note", refused: true, what, raw: `Not sent. ${why}` }); event("held", why, { step: n, detail: `${method} ${path}` }); return }
     const op = operationOf(contract, method, path)
     run.stats.calls++
     try {
       const url = new URL(api + path)
-      for (const [k, v] of Object.entries(c.query ?? {})) for (const x of Array.isArray(v) ? v : [v]) url.searchParams.append(Array.isArray(v) ? `${k}[]` : k, typeof x === "object" ? JSON.stringify(x) : String(x))
-      const r = await fetchFn(url, { method, headers: { "content-type": "application/json", ...(await logins[as].headers()) }, body: method === "GET" || method === "DELETE" ? undefined : JSON.stringify(c.body ?? {}), signal: AbortSignal.timeout(20000) })
-      const json = await r.json().catch(() => null)
-      if (r.ok && method !== "GET") for (const id of madeIn(json, began - 5000)) own.add(id)
+      for (const [k, v] of Object.entries(c.query ?? {})) for (const x of Array.isArray(v) ? v : [v]) url.searchParams.append(Array.isArray(v) && contract.arrays !== "repeat" ? `${k}[]` : k, typeof x === "object" ? JSON.stringify(x) : String(x))
+      const r = await fetchFn(url, { method, headers: { "content-type": op.form ? "application/x-www-form-urlencoded" : "application/json", accept: "application/json", ...(await logins[as].headers()) }, body: method === "GET" || (method === "DELETE" && !op.body) ? undefined : op.form ? new URLSearchParams(c.body ?? {}).toString() : JSON.stringify(c.body ?? {}), signal: AbortSignal.timeout(20000) })
+      // Some systems answer a refusal, or a link they made, in plain words.
+      const text = r.text ? await r.text() : JSON.stringify(await r.json())
+      let json; try { json = JSON.parse(text) } catch { json = text ? { message: clip(text.split(/\n\s*at /)[0], 300) } : null }
+      if (r.ok && method !== "GET") for (const id of madeBy(contract, { method, path }, json, began - 5000)) own.add(id)
       steps.push({ n, kind: "call", what, status: r.status, raw: `answer ${r.status}: ${JSON.stringify(short(json))}` })
       event("call", `${logins[as].label ?? as}: ${op.does || `${method} ${path}`}`, { step: n, status: r.status, ok: r.ok, detail: `${method} ${path}`, ...(r.ok ? {} : { answer: clip(json?.message ?? "", 200) }) })
     } catch (error) {
@@ -253,7 +293,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
   }
 
   const report = async (f) => {
-    const { finding, cited, why } = checkFinding(f, steps, run.findings)
+    const { finding, cited, why } = checkFinding(f, steps, run.findings, contract)
     if (!finding) { run.stats.sent_back++; turned.push({ title: clip(f?.title, 60), why }); event("back", `${typeof f?.title === "string" && f.title.trim() ? `"${clip(f.title, 60)}"` : "A finding"} was sent back: ${why}`); return }
     let shown = null
     if (judge) {
@@ -291,7 +331,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     const operations = operationsIn(contract, picked, 6500)
     const files = code.map((f) => f.name).join("\n").slice(0, 1800)
     // The same in every round, so the model is given it apart: what it has read once costs a twentieth the next time.
-    const fixed = [`Service: ${service.name}. ${service.about}`, `Logins you may use:\n${who}`, `The contract of this service:\n${operations}`, `Code files you may open:\n${files || "(none)"}`].join("\n\n")
+    const fixed = [`Service: ${service.name}. ${service.about}`, ...(contract.notes ? [`What any caller must know: ${contract.notes}`] : []), `Logins you may use:\n${who}`, `The contract of this service:\n${operations}`, `Code files you may open:\n${files || "(none)"}`].join("\n\n")
     let lost = 0, repair = false
     for (let round = 1; round <= rounds || repair; round++) {
       const spent = (clock() - began) / 60000

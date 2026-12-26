@@ -79,6 +79,10 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Input that was cut and an answer that was cut off are said in the log. Do not cut input quietly before `callModel`. The relay logs one line per call: agent, sizes and counts, never what was asked or answered.
 - The relay `harbour-agent-relay` is put on its function by hand: publish a version of the old code first, compare the fingerprint after, and do it before the merge of code that needs it.
 
+## Other systems (26 Dec 2026)
+- The explorer reads a system that is not the shop from its contract file: `depth`, `closed`, `ids`, `kinds`, `arrays`, `notes` at the top, `acts` and `form` per operation (`ati/service-explorer.mjs`, `ati/other-system.test.mjs`). Without them it is read as the shop's. `ati/system-contract.mjs` makes that file from any OpenAPI contract.
+- What a call changes can stand in its address, its query or its body. The guard reads all three; a new system gets its own test over its whole contract.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
