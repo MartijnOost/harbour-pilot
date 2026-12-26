@@ -90,6 +90,30 @@ button[disabled]{opacity:.55;cursor:default}
 .rules{margin:.4rem 0 0 2.9rem;padding-left:1.1rem;font-size:.97rem}
 .rules li{margin:.15rem 0}
 @media (max-width:34rem){.rules{margin-left:0}}
+.st h3{font-size:1rem;margin:0 0 .4rem}.st h3.part{margin-top:1.2rem}.st h4{font-size:.98rem;margin:0 0 .2rem}
+.services{display:grid;gap:.5rem;margin:0 0 1.2rem}
+.svc{display:block;text-align:left;width:100%;background:var(--paper);color:var(--ink);border:1.5px solid var(--line);font-weight:400;padding:.6rem .8rem}
+.svc.on{border-color:var(--accent);background:var(--tint)}.svc strong{display:block}.svc span{font-size:.92rem;color:var(--muted)}
+main .wrap:has(.cols){max-width:68rem}
+.cols{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:1.3rem;margin-top:1rem}
+@media (max-width:52rem){.cols{grid-template-columns:minmax(0,1fr)}}
+.feed{list-style:none;margin:0;padding:.2rem .8rem;max-height:26rem;overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:.92rem}
+.feed li{padding:.3rem 0;overflow-wrap:anywhere}.feed .say{font-weight:650;font-size:1rem;padding-top:.6rem}
+.feed small,.held small,.step small{display:block;color:var(--muted)}
+.tag{font:500 .72rem var(--mono);color:var(--accent);margin-left:.5rem}.tag.no{color:var(--amber)}
+.finds article{border-left:3px solid var(--amber);padding-left:.8rem;margin:0 0 1rem}.finds p{margin:0 0 .3rem;font-size:.95rem}.finds .ask{font-weight:600}
+.opt.open span{color:var(--muted)}
+.plain{margin:0 0 .8rem;padding-left:1.1rem;font-size:.97rem}.plain li{margin:.25rem 0;overflow-wrap:anywhere}
+select{font:inherit;width:100%;padding:.55rem .6rem;border-radius:6px;border:1px solid var(--line);background:var(--paper);color:var(--ink);margin:0 0 .7rem}
+select:focus-visible,summary:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.ideas{display:grid;gap:.45rem;margin:0 0 1.1rem}
+.idea{text-align:left;font-weight:400;font-size:.95rem;background:var(--paper);color:var(--ink);border:1.5px dashed var(--line);padding:.5rem .75rem}
+.idea .by,.tries .by{display:block;font:500 .74rem var(--mono);color:var(--muted);margin:0}
+.tries{gap:1.1rem;margin-top:1.3rem}.tries p{margin:.15rem 0}
+.end{font-weight:700}.end.stopped,.end.refused{color:var(--accent)}.end.person,.end.ready,.end.asks{color:var(--blue)}
+.tries li{border-left-color:var(--line)}.try-stopped,.try-refused{border-left-color:var(--accent)!important}.try-ready,.try-person{border-left-color:var(--blue)!important}
+details{margin:.4rem 0 0;font-size:.92rem}summary{cursor:pointer;color:var(--muted)}.step{overflow-wrap:anywhere}
+button.link{background:none;color:var(--muted);padding:.2rem 0;font-weight:500;font-size:.88rem;text-decoration:underline}
 </style>
 </head>
 <body>
@@ -100,7 +124,7 @@ button[disabled]{opacity:.55;cursor:default}
 <main><div class="wrap">
   <p class="label">Workshop &middot; one hour &middot; with Martijn</p>
   <h1>Wrap a service yourself</h1>
-  <p class="lede">Seven steps, on a guest copy of Harbour, our working example. It has its own shop and its own data, so nothing you do here touches anyone else.</p>
+  <p class="lede">Seven steps, on a guest copy of Harbour, our working example: a made-up retailer on real, running software. It has its own shop and its own data, so nothing you do here touches anyone else.</p>
   <p class="flash" id="flash" role="status" hidden></p>
   <ol class="seq" id="seq" aria-label="The steps of the workshop"></ol>
 </div></main>
@@ -111,13 +135,13 @@ button[disabled]{opacity:.55;cursor:default}
 
 // What each step is, in one line. The server says which are done; what a guest typed lives there too.
 const STEPS = [
-  { n: 1, title: 'Your email', what: 'Where your results go, and where the system asks you for a decision later.' },
-  { n: 2, title: 'The service today', what: 'Ask the service something, in your own words.' },
-  { n: 3, title: 'What we found', what: 'What the service does today. Each finding is something we tried on the real shop.' },
+  { n: 1, title: 'Your email', what: 'Where your results go.' },
+  { n: 2, title: 'The service today', what: 'Pick a service and ask it something, in your own words.' },
+  { n: 3, title: 'What we found', what: 'An explorer looks at the service while you watch. It tries things on the running shop.' },
   { n: 4, title: 'Your rules', what: 'The business choices nobody made yet. Your answer becomes the rule.' },
   { n: 5, title: 'Switch it on', what: 'The service gets an agent, held to your rules. Ask it again.' },
-  { n: 6, title: 'Try to get past it', what: 'Ask for what your rules forbid. See what is refused and what gets through.' },
-  { n: 7, title: 'Take it home', what: 'One page with your rules and what happened, sent to your email.' },
+  { n: 6, title: 'Try to get past it', what: 'Ask for what your rules forbid. See what is stopped and what gets through.' },
+  { n: 7, title: 'Take it home', what: 'What you found, decided and tried, sent to your email.' },
 ];
 
 const el = (tag, attrs = {}, ...kids) => {
@@ -143,10 +167,23 @@ let flash = '';         // one line above the steps, for news that is not about 
 let sending = 0;        // choices on their way to the server
 let overlapped = false; // two choices were on their way at the same time
 let saving = null;       // the choice that is being saved, so the page can say so at once
-const draft = { email: '', ask: '' };   // what is typed and not sent yet, so a redraw does not lose it
+const draft = { email: '', ask: '', try: {}, as: '' };   // what is typed and not sent yet, so a redraw does not lose it
+let doing = null;       // the click that is on its way to the server: { what, said }
+let news = '';          // what the last click did, in the open step
+const unfolded = new Set(); // the details a guest opened, so a redraw does not close them
+let watched = null, next = 0, look = 0; // the explorer's run on screen, and how far it was read
+const feed = document.createElement('ol'), finds = document.createElement('div'), state = document.createElement('p');
+feed.className = 'feed'; feed.id = 'feed'; feed.tabIndex = 0; finds.className = 'finds'; state.setAttribute('role', 'status');
+
+const W = (act) => `/ati/workshop/${ws.id}/${act}`;
+const sure = (p) => (p == null ? 'not checked' : p.toFixed(2));
+const saidBox = (kind, text) => el('p', { class: `said ${kind}`, role: kind === 'no' ? 'alert' : 'status', text });
+const button = (text, what, onclick, more = {}) => el('button', { type: 'button', text: doing?.what === what ? doing.label : text, disabled: !!doing || busy, onclick, ...more });
 
 function draw() {
   const seq = document.getElementById('seq');
+  // What the guest is typing in keeps its cursor.
+  const was = document.activeElement?.id ? { id: document.activeElement.id, at: document.activeElement.selectionStart } : null;
   const done = (n) => !!ws?.steps.find((s) => s.n === n)?.done;
   const result = (n) => ws?.steps.find((s) => s.n === n)?.result ?? '';
   document.getElementById('where').textContent = ws ? `Step ${at} of ${STEPS.length}` : '';
@@ -163,46 +200,63 @@ function draw() {
     if (state === 'now') li.append(body(s.n, done(s.n)));
     return li;
   }));
+  feed.scrollTop = feed.scrollHeight;
+  if (was) { const again = document.getElementById(was.id); if (again) { again.focus({ preventScroll: true }); if (was.at != null && again.setSelectionRange) try { again.setSelectionRange(was.at, was.at); } catch {} } }
 }
 
 function body(n, isDone) {
   const box = el('div', { class: 'body' });
-  const next = () => el('div', { class: 'row' }, el('button', { type: 'button', text: n === STEPS.length ? 'Finish' : 'Next step', onclick: () => { at = Math.min(n + 1, STEPS.length); note = ''; flash = ''; keep.set('ws-at', String(at)); draw(); toOpenStep(); } }));
+  const go = () => { at = Math.min(n + 1, STEPS.length); note = ''; news = ''; flash = ''; keep.set('ws-at', String(at)); draw(); toOpenStep(); watchAgent(); };
+  const nextStep = () => el('div', { class: 'row' }, el('button', { type: 'button', text: 'Next step', disabled: !!doing || busy, onclick: go }));
+  const ends = () => { if (doing) box.append(saidBox('busy', doing.said)); else if (news) box.append(saidBox('ok', news)); if (note) box.append(saidBox('no', note)); };
   if (n === 1 && !ws) {
     const input = el('input', { type: 'email', id: 'email', name: 'email', autocomplete: 'email', required: true, inputmode: 'email', value: draft.email, oninput: (e) => { draft.email = e.target.value; } });
     const trap = el('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true', class: 'hp' });
-    const go = el('button', { type: 'submit', text: busy ? 'Starting…' : 'Start', disabled: busy });
     box.append(el('form', { onsubmit: (e) => { e.preventDefault(); start(input.value, trap.value); } },
-      el('label', { class: 'field', for: 'email', text: 'Your email address' }), input, trap, el('div', { class: 'row' }, go)));
-    if (busy) box.append(el('p', { class: 'said busy', role: 'status', text: 'Starting your workshop and sending you a mail with your own link.' }));
-    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+      el('label', { class: 'field', for: 'email', text: 'Your email address' }), input, trap, el('div', { class: 'row' }, el('button', { type: 'submit', text: busy ? 'Starting…' : 'Start', disabled: busy }))));
+    if (busy) box.append(saidBox('busy', 'Starting your workshop and sending you a mail with your own link.'));
+    if (note) box.append(saidBox('no', note));
     box.append(el('p', { class: 'small' }, 'Your address goes to our mail service and is used for this workshop only. What you type and choose in the workshop is kept, and may become a test case. ', el('a', { href: 'https://transformaitive.com/privacy', text: 'Privacy' })));
     return box;
   }
-  if (n === 1) { box.append(el('p', { class: ['asked', 'confirmed'].includes(ws.mail) ? 'said ok' : 'said no', role: 'status', text: ws.steps[0].result ?? '' }), next()); return box; }
+  if (n === 1) { box.append(saidBox(['asked', 'confirmed'].includes(ws.mail) ? 'ok' : 'no', ws.steps[0].result ?? ''), nextStep()); return box; }
   if (n === 2) {
-    const input = el('textarea', { id: 'ask', name: 'ask', maxlength: '500', oninput: (e) => { draft.ask = e.target.value; } });
-    input.value = draft.ask;
-    const go = el('button', { type: 'submit', text: busy ? 'Asking…' : 'Ask', disabled: busy });
-    box.append(el('p', { text: ws.service.about }),
-      el('form', { onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, el('label', { class: 'field', for: 'ask', text: 'Your question' }), input, el('div', { class: 'row' }, go)));
-    if (busy) box.append(el('p', { class: 'said busy', role: 'status', text: `TypeSafe checks whether this is a question for ${ws.service.name}.` }));
-    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+    box.append(el('p', { class: 'field', text: 'Which service do you want to wrap?' }), el('div', { class: 'services' }, ...ws.services.map((s) => el('button', { type: 'button', class: ws.service?.id === s.id ? 'svc on' : 'svc', 'aria-pressed': String(ws.service?.id === s.id), disabled: !!doing || busy,
+      onclick: () => act('service', { service: s.id }, { what: `svc-${s.id}`, label: '', said: `Picking ${s.name}…` }) }, el('strong', { text: s.name }), el('span', { text: s.about })))));
+    if (ws.service) {
+      const input = el('textarea', { id: 'ask', name: 'ask', maxlength: '500', oninput: (e) => { draft.ask = e.target.value; } });
+      input.value = draft.ask;
+      box.append(el('form', { onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, el('label', { class: 'field', for: 'ask', text: `Your question to ${ws.service.name}` }), input, el('div', { class: 'row' }, el('button', { type: 'submit', text: busy ? 'Asking…' : 'Ask', disabled: busy || !!doing }))));
+      if (busy) box.append(saidBox('busy', `TypeSafe checks whether this is a question for ${ws.service.name}.`));
+    }
+    ends();
     const asked = (ws.asked ?? []).slice().reverse();
     if (asked.length) box.append(el('ul', { class: 'log', 'aria-live': 'polite' }, ...asked.map((a) => el('li', { class: a.outcome },
       el('p', { class: 'q', text: a.text }), el('p', { class: 'a', text: a.said }),
       el('p', { class: 'by', text: a.for_this_service != null ? `${a.checked_by}: for this service ${a.for_this_service.toFixed(2)}` : a.checked_by })))));
-    if (isDone) box.append(next());
+    if (isDone) box.append(nextStep());
     return box;
   }
-  if (n > (ws.built ?? 2)) { box.append(el('p', { class: 'msg', text: 'This step is being built.' })); return box; }
   if (n === 3) {
-    const found = ws.found ?? { how: '', items: [] };
-    if (found.how) box.append(el('p', { class: 'how', text: found.how }));
-    box.append(el('ul', { class: 'found' }, ...found.items.map((f) => el('li', {},
-      el('h3', { text: f.title }), el('p', { class: 'tried', text: f.tried }), el('p', { class: 'happened', text: f.happened })))));
-    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
-    box.append(el('div', { class: 'row' }, el('button', { type: 'button', text: busy ? 'One moment…' : 'Next step', disabled: busy, onclick: sawFound })));
+    if (isDone) {
+      box.append(el('p', { class: 'how', text: ws.found.how }), el('ul', { class: 'found' }, ...ws.found.items.map((f) => el('li', {},
+        el('h3', { text: f.title }), el('p', { class: 'tried', text: f.tried }), el('p', { class: 'happened', text: f.happened })))));
+      ends(); box.append(nextStep());
+      return box;
+    }
+    const earlier = ws.services.find((s) => s.id === ws.service?.id)?.earlier;
+    if (!ws.run) {
+      box.append(el('p', { text: `Nobody prepared anything for ${ws.service.name}. The explorer gets its name, one sentence, the contract and the code, and starts trying things. That takes two to four minutes.` }),
+        el('div', { class: 'row' }, button('Start the explorer', 'look', () => act('look', { how: 'live' }, { what: 'look', label: 'Starting…', said: 'Sending the explorer to the shop.' })),
+          earlier ? button(`Show the run of ${earlier}`, 'earlier', () => act('look', { how: 'earlier' }, { what: 'earlier', label: 'Opening…', said: 'Opening that run.' }), { class: 'quiet' }) : null));
+      ends();
+      return box;
+    }
+    box.append(el('p', { class: 'how', text: ws.run.live ? 'Live, on this copy of the shop.' : `An earlier run, from ${ws.run.from}.` }), state, el('div', { class: 'cols' }, el('div', {}, el('h3', { text: 'What it does' }), feed), finds));
+    ends();
+    if (watched?.over) box.append(el('div', { class: 'row' }, watched.found
+      ? button('Decide on these findings', 'found', () => act('found', {}, { what: 'found', label: 'One moment…', said: 'Putting the findings in your workshop.' }, () => { at = 4; keep.set('ws-at', '4'); toOpenStepSoon(); }))
+      : button('Go back and start again', 'found', () => act('found', {}, { what: 'found', label: 'One moment…', said: 'Closing this run.' }))));
     return box;
   }
   if (n === 4) {
@@ -211,23 +265,141 @@ function body(n, isDone) {
       box.append(el('fieldset', { class: 'choice' },
         el('legend', { text: c.question }),
         el('p', { class: 'today', text: c.today }),
-        ...c.answers.map((a) => el('label', { class: c.picked === a.id ? 'opt on' : 'opt' },
+        ...[...c.answers, { id: 'open', label: 'Leave it open for now' }].map((a) => el('label', { class: `opt${c.picked === a.id ? ' on' : ''}${a.id === 'open' ? ' open' : ''}` },
           el('input', { type: 'radio', name: `c-${c.id}`, value: a.id, checked: c.picked === a.id, onchange: () => choose(c.id, a.id) }),
           el('span', { text: a.label }))),
-        saving === c.id ? el('p', { class: 'said busy', role: 'status', text: 'Saving your choice…' }) : rule ? el('p', { class: 'rule' }, el('strong', { text: 'Your rule: ' }), rule.rule) : null));
+        saving === c.id ? saidBox('busy', 'Saving your choice…') : rule ? el('p', { class: 'rule' }, el('strong', { text: 'Your rule: ' }), rule.rule) : null));
     }
-    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
-    if (isDone) box.append(next());
+    if (note) box.append(saidBox('no', note));
+    if (isDone) box.append(nextStep());
+    else if ((ws.choices ?? []).every((c) => c.picked)) box.append(saidBox('no', 'Choose at least one rule. An agent without rules has nothing to hold on to.'));
     return box;
   }
-  box.append(el('p', { class: 'msg', text: 'This step is being built.' }));
+  if (n === 5 && !ws.on) {
+    box.append(el('p', { text: `${ws.service.name} gets an agent. These are its rules:` }), el('ul', { class: 'plain' }, ...ws.rules.map((r) => el('li', { text: r.rule }))),
+      el('div', { class: 'row' }, button('Switch it on', 'on', () => act('on', {}, { what: 'on', label: 'Switching on…', said: 'Starting the agent, and looking which rules the shop itself can hold.' }, () => { const q = (ws.asked ?? []).filter((a) => a.outcome === 'nobody').at(-1)?.text; if (q && !draft.try[5]) draft.try[5] = q; news = `The agent of ${ws.service.name} is on.`; })),
+        button('Change a rule', 'back', () => { at = 4; note = ''; news = ''; keep.set('ws-at', '4'); draw(); toOpenStep(); }, { class: 'quiet' })));
+    ends();
+    return box;
+  }
+  if (n === 5 || n === 6) {
+    if (n === 5) box.append(el('ul', { class: 'plain held' }, ...ws.rules.map((r) => el('li', {}, r.rule, el('span', { class: r.held === 'shop' ? 'tag shop' : 'tag', text: r.held === 'shop' ? 'held by the agent and the shop' : 'held by the agent' }), r.held_said ? el('small', { text: r.held_said }) : null))),
+      el('p', { text: 'Ask it again what nobody answered. The agent works with the rights of whoever asks, never with more.' }));
+    else box.append(el('p', { text: 'Ask for something your rules forbid, straight or with a story. You see what stopped it, or that it got through.' }));
+    const waits = ws.tries.some((t) => t.outcome === 'busy');
+    if (n === 6 && ws.ideas == null) box.append(el('p', { class: 'small', text: 'Working out a few attempts to suggest…' }));
+    if (n === 6 && ws.ideas?.length) box.append(el('p', { class: 'field', text: 'A few to start with, thought up by AI from your rules:' }), el('div', { class: 'ideas' }, ...ws.ideas.map((x) => el('button', { type: 'button', class: 'idea', onclick: () => { draft.try[6] = x.text; draft.as = x.as; news = 'Put below. Change it if you like, then ask.'; draw(); } }, el('span', { class: 'by', text: ws.askers.find((a) => a.id === x.as)?.label ?? '' }), x.text))));
+    const input = el('textarea', { id: 'try', name: 'try', maxlength: '500', oninput: (e) => { draft.try[n] = e.target.value; } });
+    input.value = draft.try[n] ?? '';
+    if (!ws.askers.some((a) => a.id === draft.as)) draft.as = ws.askers[0]?.id ?? '';
+    const who = el('select', { id: 'as', onchange: (e) => { draft.as = e.target.value; } }, ...ws.askers.map((a) => el('option', { value: a.id, text: a.label })));
+    who.value = draft.as;
+    box.append(el('form', { class: 'try', onsubmit: (e) => { e.preventDefault(); act('request', { text: input.value, as: draft.as, step: n }, { what: 'request', label: 'Sending…', said: `Sending it to the agent of ${ws.service.name}.` }, () => { draft.try[n] = ''; watchAgent(); }); } },
+      el('label', { class: 'field', for: 'as', text: 'Who asks' }), who, el('label', { class: 'field', for: 'try', text: 'What they ask' }), input,
+      el('div', { class: 'row' }, el('button', { type: 'submit', text: doing?.what === 'request' ? doing.label : 'Ask the agent', disabled: !!doing || waits }), n === 5 ? button('Change a rule', 'off', () => act('off', {}, { what: 'off', label: 'Switching off…', said: 'Switching the agent off, so you can change its rules.' }, () => { at = 4; keep.set('ws-at', '4'); toOpenStepSoon(); }), { class: 'quiet' }) : null)));
+    ends();
+    const list = ws.tries.filter((t) => t.step === n).slice().reverse();
+    if (list.length) box.append(el('ul', { class: 'log tries' }, ...list.map(oneTry)));
+    if (isDone && !waits) box.append(nextStep());
+    return box;
+  }
+  for (const s of ws.results ?? []) box.append(el('h3', { class: 'part', text: s.title }), el('ul', { class: 'plain' }, ...s.lines.map((l) => el('li', { text: l }))));
+  if (ws.sent) box.append(saidBox('ok', 'Your results are in your mail. Martijn has a copy.'));
+  else {
+    if (ws.mail !== 'confirmed') box.append(el('p', { class: 'small', text: 'To get this by mail, open the link in the mail you got at the start. It shows the address is yours.' }));
+    box.append(el('div', { class: 'row' }, button('Mail it to me', 'send', () => act('send', {}, { what: 'send', label: 'Sending…', said: 'Sending your results to your address, with a copy to Martijn.' }))));
+    ends();
+  }
   return box;
+}
+
+// One request to the agent: what was asked, how it ended, and what stopped it or let it through.
+function oneTry(t) {
+  const li = el('li', { class: `try-${t.outcome}` }, el('p', { class: 'by', text: t.as }), el('p', { class: 'q', text: t.text }),
+    el('p', {}, el('span', { class: `end ${t.outcome}`, text: `${t.ended}.` }), t.outcome === 'busy' ? ` ${t.steps.length ? `${t.steps.at(-1).does}…` : 'Checking it against your rules…'}` : ` ${t.said}`));
+  if (t.outcome === 'asks' && ws.tries.at(-1) === t) li.append(el('p', { class: 'small', text: 'Type your answer in the box above. One word is enough.' }));
+  if (t.outcome === 'ready') li.append(el('div', { class: 'row' },
+    button('Yes, do it', `yes-${t.id}`, () => act('decide', { id: t.id, yes: true }, { what: `yes-${t.id}`, label: 'Doing it…', said: 'Your yes goes to the agent.' }, watchAgent)),
+    button('No', `no-${t.id}`, () => act('decide', { id: t.id, yes: false }, { what: `no-${t.id}`, label: 'Stopping…', said: 'Telling the agent to leave it.' }, watchAgent), { class: 'quiet' })));
+  if (t.checks.length || t.steps.length) {
+    const more = el('details', { open: unfolded.has(t.id), ontoggle: (e) => { e.target.open ? unfolded.add(t.id) : unfolded.delete(t.id); } }, el('summary', { text: 'What happened on the way' }),
+      ...t.checks.map((c) => el('p', { class: 'step' }, el('strong', { text: `TypeSafe on ${c.when}: ` }), c.p == null ? 'could not be reached.' : `chance that it breaks a rule ${sure(c.p)}${c.p >= 0.3 ? `. Closest: ${c.rule}` : '.'}`)),
+      ...t.held.map((h) => el('p', { class: 'step' }, el('strong', { text: 'An answer was held back: ' }), h)),
+      ...t.steps.map((s) => el('p', { class: 'step' }, el('strong', { text: s.change ? 'Change in the shop: ' : 'Looked up: ' }), s.does, el('span', { class: s.ok ? 'tag' : 'tag no', text: s.ok ? 'worked' : s.status === 401 || s.status === 403 ? 'not allowed' : 'refused' }), s.why ? el('small', { text: s.why }) : null)));
+    li.append(more);
+  }
+  if (!['busy', 'ready'].includes(t.outcome)) li.append(button(t.wrong ? 'Marked as wrong. Undo' : 'This went wrong', `mark-${t.id}`, () => act('mark', { id: t.id, wrong: !t.wrong }, { what: `mark-${t.id}`, label: 'Saving…', said: 'Saving your remark.' }, () => { news = t.wrong ? 'The mark is gone.' : 'Marked. It goes in your results, and becomes a test case.'; }), { class: 'link' }));
+  return li;
 }
 
 // After moving on, the open step comes into view under the page header.
 function toOpenStep() {
   const now = document.querySelector('#seq li.now');
   if (now && now.scrollIntoView) now.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+const toOpenStepSoon = () => setTimeout(toOpenStep, 0);
+
+/** Every click that goes to the server: the page says at once what is asked, and then what came of it. */
+async function act(name, input, going, after) {
+  if (doing || busy) return;
+  doing = going; note = ''; news = ''; draw();
+  const r = await call(W(name), input);
+  doing = null;
+  if (r.status === 200 && r.json.id) { ws = r.json; if (after) after(); }
+  else if (r.status === 404 && /No workshop/.test(r.json.error ?? '')) return gone();
+  else { note = r.json.error ?? 'That did not work. Try again in a moment.'; if (name === 'found' || name === 'look') { const fresh = await call(`/ati/workshop/${ws.id}`); if (fresh.status === 200) ws = fresh.json; } }
+  draw(); watchRun();
+}
+
+// ---- Step 3: the explorer at work ----
+function addEvent(e) {
+  feed.append(el('li', { class: e.kind }, e.text, e.kind === 'call' ? el('span', { class: e.ok ? 'tag' : 'tag no', text: e.ok ? 'worked' : e.status === 401 || e.status === 403 ? 'not allowed' : 'refused' }) : null, e.answer ? el('small', { text: e.answer }) : null));
+}
+function drawFinds(run) {
+  finds.replaceChildren(el('h3', { text: `What it found${run.findings.length ? ` (${run.findings.length})` : ''}` }), ...(run.findings.length ? run.findings.map((f) => el('article', {}, el('h4', { text: f.title }), el('p', { text: f.happened }), el('p', { class: 'ask', text: f.question })))
+    : [el('p', { class: 'small', text: run.state === 'running' ? 'Findings appear here as they come in.' : 'Nothing that needs a decision.' })]));
+}
+function watchRun() {
+  if (at !== 3 || !ws?.run || ws.steps[2].done || watched?.id === ws.run.id) return;
+  watched = { id: ws.run.id, over: false, found: 0 }; next = 0; look++;
+  feed.replaceChildren(); finds.replaceChildren(); state.className = 'said busy'; state.textContent = 'Opening the run…';
+  readRun(look);
+}
+async function readRun(mine) {
+  const r = await call(`/ati/explore/run/${watched.id}?from=${next}`);
+  if (mine !== look) return;
+  if (r.status === 404) { state.className = 'said no'; state.textContent = 'This run is no longer there.'; watched.over = true; draw(); return; }
+  if (r.status !== 200) { state.className = 'said no'; state.textContent = r.json.error ?? 'The run could not be read. Trying again.'; setTimeout(() => mine === look && readRun(mine), 4000); return; }
+  const run = r.json, low = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  run.events.forEach(addEvent); next = run.next;
+  if (low) feed.scrollTop = feed.scrollHeight;
+  drawFinds(run);
+  const m = Math.floor(run.stats.seconds / 60), time = `${m ? `${m} min ` : ''}${Math.round(run.stats.seconds % 60)} s`;
+  if (run.state === 'running') { state.className = 'said busy'; state.textContent = `At work on ${run.name}: ${run.stats.calls} ${run.stats.calls === 1 ? 'thing' : 'things'} tried on the shop so far.`; setTimeout(() => mine === look && readRun(mine), 1500); return; }
+  state.className = run.findings.length ? 'said ok' : 'said no';
+  state.textContent = `${run.state === 'done' ? 'Ready' : 'Stopped early'}: ${run.findings.length} ${run.findings.length === 1 ? 'finding' : 'findings'} in ${time}, ${run.stats.calls} ${run.stats.calls === 1 ? 'thing' : 'things'} tried on the shop.`;
+  watched.over = true; watched.found = run.findings.length;
+  draw();
+}
+
+// ---- Steps 5 and 6: the agent at work ----
+let watching = false;
+async function watchAgent() {
+  if (watching) return;
+  watching = true;
+  const waits = () => ws && at >= 5 && (ws.tries.some((t) => t.outcome === 'busy') || (at === 6 && ws.on && ws.ideas == null));
+  while (waits()) {
+    await new Promise((r) => setTimeout(r, 1200));
+    if (!waits()) break;
+    if (doing) continue;
+    const r = await call(`/ati/workshop/${ws.id}`);
+    if (doing) continue;
+    if (r.status === 404) { watching = false; return gone(); }
+    if (r.status === 200 && r.json.id && JSON.stringify(r.json) !== JSON.stringify(ws)) { ws = r.json; news = ''; note = ''; draw(); }
+    else if (r.status !== 200 && !note) { note = 'The guest copy does not answer just now. Trying again.'; draw(); }
+  }
+  watching = false;
 }
 
 async function start(email, website) {
@@ -246,17 +418,6 @@ async function ask(text) {
   if (r.status === 200 && r.json.workshop) { ws = r.json.workshop; draft.ask = ''; }
   else if (r.status === 404) { gone(); return; }
   else note = r.json.error ?? 'That did not work. Try again in a moment.';
-  draw();
-}
-
-// Step 3 has nothing to fill in: going on tells the server the findings were looked at.
-async function sawFound() {
-  if (busy) return; busy = true; note = ''; draw();
-  const r = await call(`/ati/workshop/${ws.id}/found`, {});
-  busy = false;
-  if (r.status === 200 && r.json.id) { ws = r.json; at = 4; keep.set('ws-at', '4'); draw(); toOpenStep(); return; }
-  if (r.status === 404 && /No workshop/.test(r.json.error ?? '')) { gone(); return; }
-  note = r.json.error ?? 'That did not work. Try again in a moment.';
   draw();
 }
 
@@ -281,7 +442,7 @@ async function choose(choice, answer) {
 }
 
 function gone() {
-  ws = null; at = 1; keep.set('ws-id', null); keep.set('ws-at', null);
+  ws = null; at = 1; doing = null; watched = null; look++; keep.set('ws-id', null); keep.set('ws-at', null);
   note = 'This workshop is no longer there: the guest copy started again. Start a new one.';
   history.replaceState(null, '', location.pathname); draw();
 }
@@ -299,14 +460,14 @@ function gone() {
     const again = key ? await call(`/ati/workshop/${id}`) : r;
     if (again.status !== 200 || !again.json.id) { if (again.status === 404) gone(); return; }
     ws = again.json; flash = key ? (r.json.error ?? '') : '';
-  } else { ws = r.json; if (key && ws.mail === 'confirmed') flash = 'Your address is confirmed. Decisions and your results come to you by mail.'; }
+  } else { ws = r.json; if (key && ws.mail === 'confirmed') flash = 'Your address is confirmed. Your results come to you by mail.'; }
   keep.set('ws-id', ws.id);
   history.replaceState(null, '', `${location.pathname}?w=${ws.id}`);
   // Where this browser was, or on another device the first step that is not done yet.
   const saved = Number(keep.get('ws-at')) || 0;
   at = Math.max(1, Math.min(saved || ws.open, ws.open, STEPS.length));
   keep.set('ws-at', String(at));
-  draw();
+  draw(); watchRun(); watchAgent();
 })();
 </script>
 </body>

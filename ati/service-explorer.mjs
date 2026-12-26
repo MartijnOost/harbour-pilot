@@ -56,7 +56,7 @@ export function operationOf(contract, method, path) {
   return fits.length ? { template: fits[0][0], ...fits[0][1][method.toLowerCase()] } : null
 }
 const line = (method, path, op, n) => clip(`${method.toUpperCase()} ${path}: ${op.does}${op.query ? ` | query: ${op.query.join(", ")}` : ""}${op.body ? ` | body: ${op.body}` : ""}`, n)
-function operationsIn(contract, picked, room) {
+export function operationsIn(contract, picked, room) {
   const all = Object.entries(contract.operations).filter(([p]) => picked.includes(groupOf(p))).flatMap(([p, item]) => Object.entries(item).map(([m, op]) => [m, p, op]))
   for (const n of [420, 300, 200, 130, 80]) { const text = all.map(([m, p, op]) => line(m, p, op, n)).join("\n"); if (text.length <= room) return text }
   return all.map(([m, p]) => `${m.toUpperCase()} ${p}`).join("\n").slice(0, room)
@@ -126,7 +126,7 @@ export function filesFor(roots, picked) {
 
 // ---- The words for the model -----------------------------------------------------------
 
-const PICK = `You start exploring one service of a running business system you have never seen. You get the service, in the words of the people who own it, and the parts of the system's contract, each with its number of operations.
+export const PICK = `You start exploring one service of a running business system you have never seen. You get the service, in the words of the people who own it, and the parts of the system's contract, each with its number of operations.
 
 Pick the parts this service is made of, at most 9, the most important first. Include the side that customers or visitors use, when there is one.
 
@@ -345,6 +345,8 @@ export function makeExplorations({ file, services, start, perDay = 20, keep = 40
     services: () => services.map(({ id, name, about }) => ({ id, name, about })),
     list: () => runs.map(brief).reverse(),
     get: (rid, from = 0) => { const r = runs.find((x) => x.id === rid); return r ? { ...r, events: r.events.slice(from), next: r.events.length } : null },
+    /** The last run of a service that is worth showing again: it ended well and found enough to decide on. */
+    earlier: (service, least = 3) => runs.filter((r) => r.service === service && r.state === "done" && r.findings.length >= least).at(-1) ?? null,
     /** Starts one run. The run goes on by itself, and is watched with get(). */
     begin({ service, model = "small" } = {}) {
       const s = services.find((x) => x.id === service)
