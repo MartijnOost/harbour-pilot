@@ -76,6 +76,11 @@ ask(m, COPY)
 t("model relay: a copy over its total is stopped", ask(m, COPY) == 429)
 t("model relay: and the first Harbour still gets in", ask(m, FIRST) == 200)
 
+m = load("harbour-agent-relay", {**base, "PER_DAY_TALK": "1", "PER_DAY_TALK_COPY": "3", "ATI_KEY_SHA256": fp(FIRST) + "," + fp(COPY)})
+counts.clear()
+t("model relay: a copy has its own limit for the larger model", [ask(m, COPY, "talk") for _ in range(4)] == [200, 200, 200, 429])
+t("model relay: and the first Harbour keeps the limit it had", [ask(m, FIRST, "talk") for _ in range(2)] == [200, 429])
+
 m = load("harbour-agent-relay", {**base, "ATI_KEY_SHA256": ""})
 t("model relay, no fingerprint set: no key gets in", ask(m, FIRST) == 403)
 
