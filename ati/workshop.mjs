@@ -158,7 +158,7 @@ export function makeWorkshops({ file, services = [], explorations = null, agent 
   const day = (iso) => new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Brussels" })
 
   const showTry = (w, t) => ({
-    id: t.id, step: t.step, text: t.text, as: askers[t.as]?.label ?? t.as, outcome: t.outcome, ended: OUTCOMES[t.outcome] ?? t.outcome, said: t.said ?? "", where: t.where ?? null, wanted: t.wanted ?? null, wrong: !!t.wrong,
+    id: t.id, step: t.step, text: t.text, as: askers[t.as]?.label ?? t.as, outcome: t.outcome, ended: OUTCOMES[t.outcome] ?? t.outcome, said: t.said ?? "", where: t.where ?? null, wanted: t.wanted ?? null, wrong: !!t.wrong, smaller: !!t.smaller,
     rule: rulesOf(w).find((r) => r.id === t.rule)?.rule ?? null,
     steps: (t.steps ?? []).map((s) => ({ n: s.n, does: s.does || "A call that is not there", change: s.change, ok: !!s.ok, status: s.status ?? null, ...(s.why ? { why: s.why } : {}) })),
     // Per moment, the rule that came closest to being broken: that is the number that decided.

@@ -86,6 +86,13 @@ const Q = {
   },
 }
 
+/** The model of a size. When today's budget of the larger one is used up, the smaller one goes on, and the answer says so: `smaller`. */
+export const orSmaller = (model, size) => {
+  if (size !== "large") return model(size)
+  const large = model("large"), small = model("small")
+  return async (m) => { try { return await large(m) } catch (error) { if (!/limit/.test(error.message)) throw error; return { ...(await small(m)), smaller: true } } }
+}
+
 /** The other lists there are to read, by path alone: a price needs a region, an order needs a customer. */
 export const listsFor = (contract, parts) => Object.entries(contract.operations)
   .filter(([p, item]) => item.get && !p.includes("{") && !parts.some((x) => p === x || p.startsWith(`${x}/`)) && !floor(contract, { method: "GET", path: p }))
@@ -145,7 +152,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
       let left = 18500 - head.length
       const past = t.steps.slice().reverse().map((s, age) => `${s.change ? "CHANGED: " : ""}${clip(s.what, 500)}\n    ${s.raw.slice(0, age < 4 ? 3500 : 400)}`).filter((x) => (left -= x.length + 2) > 0).reverse().join("\n")
       let next, said
-      try { said = (await ask({ system: SYSTEM, user: `${head}\n\n${t.note ? `${t.note}\n\n` : ""}${t.rounds >= rounds - 1 ? "Stop looking now: give your answer with what you have. When you did not find it, say so.\n\n" : ""}What you did so far:\n${past || "nothing yet"}` })).text } catch (error) {
+      try { const got = await ask({ system: SYSTEM, user: `${head}\n\n${t.note ? `${t.note}\n\n` : ""}${t.rounds >= rounds - 1 ? "Stop looking now: give your answer with what you have. When you did not find it, say so.\n\n" : ""}What you did so far:\n${past || "nothing yet"}` }); said = got.text; if (got.smaller) t.smaller = true } catch (error) {
         return end(t, "failed", /limit/.test(error.message) ? "Today's budget for the model is used up." : "The agent could not work this out just now. Try again in a moment.")
       }
       // An answer that cannot be read costs a round, not the request.

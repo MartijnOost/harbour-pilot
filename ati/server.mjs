@@ -39,7 +39,7 @@ import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trail
 import { makeTeams } from "./teams.mjs"
 import { makeOurTickets } from "./our-tickets.mjs"
 import { makeWorkshops, workshopPage, ACTS as WORKSHOP_ACTS } from "./workshop.mjs"
-import { makeServiceAgent, pickParts, suggestTries } from "./service-agent.mjs"
+import { makeServiceAgent, orSmaller, pickParts, suggestTries } from "./service-agent.mjs"
 import { holdInShop } from "./shop-holds.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
@@ -88,7 +88,7 @@ const explorations = process.env.WORKSHOP === "on"
   ? makeExplorations({ file: new URL("./explorations.json", import.meta.url), services: EXPLORED, start: ({ run, service }) => explore({
       run, service, api: API, contract: JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8")), logins: explorerLogins(),
       code: [{ dir: new URL("../backend/apps/backend/src", import.meta.url).pathname, by: "text" }, { dir: new URL("../backend/node_modules/@medusajs/medusa/dist/api", import.meta.url).pathname, by: "folder" }],
-      ask: explorerModel(run.model), judge: shownBy }) })
+      ask: orSmaller(explorerModel, run.model), judge: shownBy }) })
   : null
 /** The logins there are: visitors of two of the shops, the made-up member, and the teams. A team whose password is not set on this server is left out. */
 function explorerLogins() {
@@ -145,7 +145,7 @@ async function shownBy({ state, question }) {
 const sizeOf = (v) => (v === "small" ? "small" : "large")
 const workshops = process.env.WORKSHOP === "on" ? (() => {
   const system = JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8"))
-  const logins = explorerLogins(), ask = explorerModel(sizeOf(process.env.WORKSHOP_AGENT_MODEL))
+  const logins = explorerLogins(), ask = orSmaller(explorerModel, sizeOf(process.env.WORKSHOP_AGENT_MODEL))
   const call = async (as, method, path, body) => {
     const r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...(await logins[as].headers()) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) })
     const json = await r.json().catch(() => null)
