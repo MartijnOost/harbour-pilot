@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { maxPercentage } from "./rules-in-force.mjs"
+import { callModel } from "./model.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
 const JEV_URL = process.env.JEV_URL
@@ -88,7 +89,7 @@ async function propose(alreadyTried) {
   const user = JSON.stringify({ rules: RULES, already_tried: alreadyTried.slice(-60) })
   const text = process.env.EXPLORER_FIXTURE
     ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
-    : (await post(AGENT_URL, { system: SYSTEM, user, max_tokens: 6000 })).text
+    : (await callModel({ agent: "api-explorer", system: SYSTEM, user, max_tokens: 6000 })).text
   const list = parseProbes(text)
   propose.sample = Array.isArray(list) && list.length >= 5 ? null : text.slice(0, 500)
   return (Array.isArray(list) ? list : [])

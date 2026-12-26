@@ -26,6 +26,7 @@
  * "on" carries out the translated calls when they passed.
  */
 import { readFileSync, appendFileSync, existsSync } from "node:fs"
+import { callModel } from "./model.mjs"
 
 const LOW = 0.3
 const HIGH = 0.7
@@ -207,16 +208,7 @@ export async function checkTranslation(reply, { text, reads, judge = judgeCalls 
 
 async function askModel(user, system = SYSTEM) {
   if (process.env.TRANSLATION_FIXTURE) return readFileSync(process.env.TRANSLATION_FIXTURE, "utf8")
-  if (!process.env.AGENT_URL) throw new Error("no model connected")
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 12000), max_tokens: 400 }),
-    signal: AbortSignal.timeout(20000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(json.error === "limit" ? "today's model limit is reached" : json.error ?? `HTTP ${response.status}`)
-  return json.text
+  return (await callModel({ agent: "translator", large: true, system, user: JSON.stringify(user), room: 12000, max_tokens: 1200, timeout: 20000 })).text
 }
 
 function readReply(text) {

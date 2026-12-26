@@ -20,9 +20,9 @@ import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { join } from "node:path"
 import { files, REPO } from "./code-explorer.mjs"
+import { callModel } from "./model.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
-const KEY = process.env.JEV_KEY
 const OUT = new URL("./proposals.json", import.meta.url)
 const OWNER = "Promotions & Pricing"
 const MAX_OPEN = 3
@@ -135,20 +135,8 @@ export async function develop({ findings, rules, now, ticket = board }) {
     let text
     if (process.env.DEVELOPER_FIXTURE) text = readFileSync(process.env.DEVELOPER_FIXTURE, "utf8")
     else {
-      const response = await fetch(AGENT_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-        body: JSON.stringify({
-          tier: "talk", // the stronger model, with its own daily limit
-          system: SYSTEM,
-          user: JSON.stringify({ finding: { title: next.title, seen: next.evidence }, rules_the_team_confirmed: rules, code: sources.map((f) => ({ file: f.path, text: f.text })) }).slice(0, 19500),
-          max_tokens: 6000,
-        }),
-        signal: AbortSignal.timeout(80000),
-      })
-      const json = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-      text = json.text
+      const user = JSON.stringify({ finding: { title: next.title, seen: next.evidence }, rules_the_team_confirmed: rules, code: sources.map((f) => ({ file: f.path, text: f.text })) })
+      text = (await callModel({ agent: "developer-draft", large: true, system: SYSTEM, user, max_tokens: 6000 })).text
     }
     const d = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
     state.tried[next.id] = now

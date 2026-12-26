@@ -10,9 +10,9 @@
  * Nothing of the contract is stored or logged, and examples and server addresses are never sent to the model.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { callModel } from "./model.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
-const KEY = process.env.JEV_KEY
 const COUNT = new URL("./spec-checks.json", import.meta.url)
 const PER_DAY = Number(process.env.SPEC_CHECKS_PER_DAY ?? 40)
 const METHODS = ["get", "post", "put", "patch", "delete"]
@@ -159,15 +159,7 @@ export async function specCheck(spec) {
         if (user.length <= 19000) break
         user = fit(ops, types, fields); read.operations = Math.min(d.operations.length, ops); read.types = Math.min(d.types.length, types)
       }
-      const response = await fetch(AGENT_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-        body: JSON.stringify({ tier: "talk", system: SYSTEM, user: user.slice(0, 19500), max_tokens: 5000 }),
-        signal: AbortSignal.timeout(80000),
-      })
-      const answer = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(answer.error ?? `HTTP ${response.status}`)
-      text = answer.text
+      text = (await callModel({ agent: "spec-check", large: true, system: SYSTEM, user, max_tokens: 5000 })).text
     }
     const out = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1))
     // Only what points at something that is really in the contract is kept.
@@ -183,7 +175,7 @@ export async function specCheck(spec) {
     if (read.operations < d.operations.length || read.types < d.types.length) report.note = `This is a large contract. The agent read ${read.operations} of ${d.operations.length} operations and ${read.types} of ${d.types.length} types; the facts found by code cover all of it.`
     if (!report.things.length && !report.questions.length) throw new Error("the agent's answer did not rest on the contract")
   } catch (error) {
-    const limit = String(error.message ?? error) === "limit"
+    const limit = error?.limit === true
     report.by = "code"
     report.note = limit ? "Today's limit for the reading agent is reached, so this report has only what code can state." : "The reading agent could not finish, so this report has only what code can state. Try again in a moment."
   }

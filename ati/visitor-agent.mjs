@@ -28,6 +28,7 @@ import { rightsNeeded } from "./visitor-roles.mjs"
 import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { numbersIn } from "./rule-change.mjs"
+import { callModel } from "./model.mjs"
 
 const LOW = 0.3
 const HIGH = 0.7
@@ -214,16 +215,7 @@ export const themeOf = (text) => String(text ?? "").toLowerCase().replace(/[^a-z
 
 async function model(system, user, { fixture, max_tokens = 1500 } = {}) {
   if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
-  if (!process.env.AGENT_URL) throw Object.assign(new Error("no model"), { unavailable: true })
-  const response = await fetch(process.env.AGENT_URL, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" },
-    body: JSON.stringify({ tier: "talk", system, user: JSON.stringify(user).slice(0, 12000), max_tokens }),
-    signal: AbortSignal.timeout(70000),
-  })
-  const json = await response.json().catch(() => ({}))
-  if (!response.ok) throw Object.assign(new Error(json.error ?? `HTTP ${response.status}`), { limit: json.error === "limit" })
-  return json.text
+  return (await callModel({ agent: "visitor", large: true, system, user: JSON.stringify(user), room: 12000, max_tokens, timeout: 70000 })).text
 }
 
 function readJson(text) {

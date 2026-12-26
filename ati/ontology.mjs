@@ -12,9 +12,9 @@
 import { createHash } from "node:crypto"
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
+import { callModel } from "./model.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
-const KEY = process.env.JEV_KEY
 const DRAFT = new URL("./ontology-draft.json", import.meta.url)
 const CONFIRMED = new URL("../ontology/promotions-pricing.json", import.meta.url)
 const ANSWERS = new URL("./ontology-answers.json", import.meta.url)
@@ -97,15 +97,8 @@ export async function draftOntology({ spec, observations, code, now }) {
     let text
     if (process.env.ONTOLOGY_FIXTURE) text = readFileSync(process.env.ONTOLOGY_FIXTURE, "utf8")
     else {
-      const response = await fetch(AGENT_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json", ...(KEY ? { "x-ati-key": KEY } : {}) },
-        body: JSON.stringify({ system: SYSTEM, user: JSON.stringify({ product: "Promotions & Pricing API of Harbour Group, a food retailer with three store brands", contract: things, observed: observations, code: code ? { rules: code.rules, allowed: code.allowed, hints: code.hints } : "not read" }).slice(0, 19500), max_tokens: 8000 }),
-        signal: AbortSignal.timeout(80000),
-      })
-      const json = await response.json().catch(() => ({}))
-      if (!response.ok) throw new Error(json.error ?? `HTTP ${response.status}`)
-      text = json.text
+      const user = JSON.stringify({ product: "Promotions & Pricing API of Harbour Group, a food retailer with three store brands", contract: things, observed: observations, code: code ? { rules: code.rules, allowed: code.allowed, hints: code.hints } : "not read" })
+      text = (await callModel({ agent: "ontology", system: SYSTEM, user, max_tokens: 8000 })).text
     }
     const parsed = parse(text)
     const places = new Set([...(code?.rules ?? []), ...(code?.allowed ?? []), ...(code?.hints ?? [])].map((x) => `${x.file}:${x.line}`))

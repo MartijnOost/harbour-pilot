@@ -73,6 +73,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Every way to answer (mail, link, Teams) ends in `triage.choose`. A new channel listens with `triage.listen` and does nothing of its own to the shop.
 - Until a real question has been answered in a real Teams, the site says nothing of Teams as running.
 
+## The language model (26 Dec 2026)
+- Every agent asks the model through `callModel` in `ati/model.mjs`; `ati/model.test.mjs` holds that. The thinking time per agent is in one list there (`EFFORT`). It changes on the result of a comparison, not on a guess.
+- What stays the same between the calls of one job goes in `fixed`: the relay keeps it for five minutes, so it is not paid in full each time.
+- Input that was cut and an answer that was cut off are said in the log. Do not cut input quietly before `callModel`. The relay logs one line per call: agent, sizes and counts, never what was asked or answered.
+- The relay `harbour-agent-relay` is put on its function by hand: publish a version of the old code first, compare the fingerprint after, and do it before the merge of code that needs it.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 

@@ -12,8 +12,12 @@ class Table:
     def update_item(self, Key, **kw):
         counts[Key["k"]] = counts.get(Key["k"], 0) + 1
         return {"Attributes": {"n": counts[Key["k"]]}}
+sent = []
+stop = "end_turn"
 class Bedrock:
-    def converse(self, **kw): return {"output": {"message": {"content": [{"text": "ok"}]}}, "usage": {}}
+    def converse(self, **kw):
+        sent.append(kw)
+        return {"output": {"message": {"content": [{"reasoningContent": {}}, {"text": "ok"}]}}, "usage": {"inputTokens": 5}, "stopReason": stop}
 sys.modules["boto3"] = types.SimpleNamespace(resource=lambda n: types.SimpleNamespace(Table=lambda t: Table()), client=lambda n: Bedrock())
 class Reply(io.BytesIO):
     def __enter__(self): return self
@@ -74,5 +78,34 @@ t("model relay: and the first Harbour still gets in", ask(m, FIRST) == 200)
 
 m = load("harbour-agent-relay", {**base, "ATI_KEY_SHA256": ""})
 t("model relay, no fingerprint set: no key gets in", ask(m, FIRST) == 403)
+
+# ---- the relay to the model: thinking time, the part that stays the same, and what was cut
+m = load("harbour-agent-relay", {**base, "PER_DAY": "99", "ATI_KEY_SHA256": fp(FIRST)})
+def full(**body):
+    printed, keep = io.StringIO(), sys.stdout
+    sys.stdout = printed
+    try: r = m.handler({"headers": {"x-ati-key": FIRST}, "body": json.dumps({"system": "s", "user": "u", **body})}, None)
+    finally: sys.stdout = keep
+    return r["statusCode"], json.loads(r["body"]), sent[-1], json.loads(printed.getvalue())
+
+code, answer, call, line = full()
+t("model relay: a request of before still goes as it went", code == 200 and call["messages"] == [{"role": "user", "content": [{"text": "u"}]}] and "additionalModelRequestFields" not in call)
+t("model relay: it says why the answer ended, and that nothing was cut", answer["stop"] == "end_turn" and answer["cut"] is False and answer["input_cut"] is False)
+_, _, call, _ = full(effort="low")
+t("model relay: the thinking time is passed on", call["additionalModelRequestFields"] == {"output_config": {"effort": "low"}})
+_, _, call, _ = full(effort="endless")
+t("model relay: a thinking time that does not exist is left out", "additionalModelRequestFields" not in call)
+_, _, call, _ = full(fixed="the contract", user="round 2")
+t("model relay: the part that stays the same goes first and is kept", call["messages"][0]["content"] == [{"text": "the contract"}, {"cachePoint": {"type": "default"}}, {"text": "round 2"}])
+_, answer, call, line = full(fixed="f" * 15000, user="u" * 9000, agent="Explorer!")
+t("model relay: input that is too long is cut at 20,000 together, and the answer and the log say so", answer["input_cut"] is True and len(call["messages"][0]["content"][2]["text"]) == 5000 and line["chars_given"] == 24000 and line["chars_sent"] == 20000 and line["call"] == "explorer")
+_, answer, _, line = full(user="u" * 100, given=300)
+t("model relay: what the caller had cut before sending counts as cut too", answer["input_cut"] is True and line["chars_given"] == 300)
+_, answer, _, line = full(system="s" * 9000)
+t("model relay: instructions that are too long are noticed", answer["input_cut"] is True and line["system_cut"] is True)
+stop = "max_tokens"
+_, answer, _, line = full(user="a secret question")
+t("model relay: an answer that was cut off is called that", answer["cut"] is True and line["stop"] == "max_tokens")
+t("model relay: the log holds no word of what was asked or answered", "secret" not in json.dumps(line) and '"ok"' not in json.dumps(line))
 
 print("all hold" if ok else "SOMETHING FAILED"); sys.exit(0 if ok else 1)

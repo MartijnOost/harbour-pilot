@@ -107,7 +107,7 @@ export async function pickParts({ contract, service, ask }) {
 }
 
 /**
- * @param ask    async ({ system, user }) => { text }
+ * @param ask    async ({ system, user, fixed }) => { text }; `fixed` goes before `user`
  * @param check  async ({ state, questions: { id: { q, true, false } } }) => { id: probability | null }; throws when it cannot be reached
  * @param logins { name: { label, about, headers } }
  */
@@ -152,7 +152,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
       let left = 18500 - head.length
       const past = t.steps.slice().reverse().map((s, age) => `${s.change ? "CHANGED: " : ""}${clip(s.what, 500)}\n    ${s.raw.slice(0, age < 4 ? 3500 : 400)}`).filter((x) => (left -= x.length + 2) > 0).reverse().join("\n")
       let next, said
-      try { const got = await ask({ system: SYSTEM, user: `${head}\n\n${t.note ? `${t.note}\n\n` : ""}${t.rounds >= rounds - 1 ? "Stop looking now: give your answer with what you have. When you did not find it, say so.\n\n" : ""}What you did so far:\n${past || "nothing yet"}` }); said = got.text; if (got.smaller) t.smaller = true } catch (error) {
+      try { const got = await ask({ system: SYSTEM, fixed: head, user: `${t.note ? `${t.note}\n\n` : ""}${t.rounds >= rounds - 1 ? "Stop looking now: give your answer with what you have. When you did not find it, say so.\n\n" : ""}What you did so far:\n${past || "nothing yet"}` }); said = got.text; if (got.smaller) t.smaller = true } catch (error) {
         return end(t, "failed", /limit/.test(error.message) ? "Today's budget for the model is used up." : "The agent could not work this out just now. Try again in a moment.")
       }
       // An answer that cannot be read costs a round, not the request.
