@@ -19,10 +19,26 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "
 import { join, relative } from "node:path"
 import { randomBytes } from "node:crypto"
 
-export const PROMPT_VERSION = 1
-const ROUNDS = 16, MINUTES = 9, PER_ROUND = 4, MOST_FINDINGS = 7
+export const PROMPT_VERSION = 2
+const ROUNDS = 20, MINUTES = 9, PER_ROUND = 4, MOST_FINDINGS = 7
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
-const parse = (text) => JSON.parse(String(text).slice(String(text).indexOf("{"), String(text).lastIndexOf("}") + 1))
+
+/** Reads the model's answer. Words around it are skipped, and an answer given in several pieces is put together. */
+export function parse(text) {
+  const s = String(text), pieces = []
+  let depth = 0, from = -1, quoted = false, bad = null
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i]
+    if (quoted) { if (c === "\\") i++; else if (c === '"') quoted = false; continue }
+    if (c === '"' && depth) quoted = true
+    else if (c === "{") { if (depth++ === 0) from = i }
+    else if (c === "}" && depth && --depth === 0) { try { pieces.push(JSON.parse(s.slice(from, i + 1))) } catch (e) { bad = e } }
+  }
+  if (!pieces.length) throw bad ?? new Error("no whole answer in it")
+  const out = {}
+  for (const p of pieces) for (const [k, v] of Object.entries(p)) out[k] = Array.isArray(out[k]) && Array.isArray(v) ? [...out[k], ...v] : k === "say" && out.say ? `${out.say} ${v}` : v
+  return out
+}
 
 // ---- The contract ----------------------------------------------------------------
 
@@ -122,9 +138,9 @@ You are looking for places where the system does something the business may not 
 
 In each round you get everything you did so far. You reply with your next steps:
 - "say": one or two short plain sentences for the person watching: what you just saw, and what you will look at now and why. No code, no paths.
-- "open": at most 2 things to read: an exact line of the contract such as "POST /admin/products", for all its fields, or a code file from the list.
+- "open": at most 2 things to read: an exact line of the contract such as "POST /admin/products", for all its fields, or a code file from the list. A long file comes in parts: open it again for the next part.
 - "calls": at most ${PER_ROUND} calls on the system: {"as": the name of a login, "method", "path", "query": {}, "body": {}}. Use real ids from earlier answers. To use something an earlier call of the same round makes, wait for the next round.
-- "findings": what you have shown so far and did not report yet, see below.
+- "findings": what the steps so far have shown and you did not report yet, see below. Report a finding as soon as the steps show it; do not save it up. The person is waiting for the first one.
 - "done": true when more looking will not bring a better finding.
 
 You may make new things, and change or remove only what you made yourself in this run. Name what you make so that it is clear it is a test. Use made-up people and example.com addresses. When a call is refused, that tells you something too.
@@ -141,7 +157,7 @@ A finding is:
  "evidence": [the numbers of the steps that show it]}
 Both answers must be defensible: a sensible business could choose either. Every number you name must be in that evidence. Report at most ${MOST_FINDINGS} in all, the ones that matter most to the business. Plain business language: no code, no paths, no field names, no ids.
 
-Reply with only strict JSON (double quotes, no comments, no markdown):
+Reply with one JSON object and nothing else (double quotes, no comments, no markdown):
 {"say": "", "open": [], "calls": [], "findings": [], "done": false}`
 
 const SHOWN = {
@@ -192,13 +208,22 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     throw new Error(`the model's answer could not be read (${clip(last.message, 80)})`)
   }
 
+  /** A file is read in parts; opening it again gives the next part. */
+  const readTo = {}
+  const part = (file) => {
+    const all = readFileSync(file.path, "utf8").replace(/^\/\/# source.*$/gm, "").trim()
+    const from = readTo[file.name] >= all.length ? 0 : readTo[file.name] ?? 0
+    readTo[file.name] = from + 5600
+    return `(characters ${from + 1} to ${Math.min(from + 5600, all.length)} of ${all.length}${from + 5600 < all.length ? "; open it again for the rest" : ""})\n${all.slice(from, from + 5600)}`
+  }
+
   const open = (name) => {
     const n = steps.length + 1
     const m = /^(GET|POST|DELETE|PUT|PATCH) (\/\S+)$/.exec(name)
     const op = m && contract.operations[m[2]]?.[m[1].toLowerCase()]
     const file = code.find((f) => f.name === name)
     if (op) steps.push({ n, kind: "contract", what: `read in the contract: ${name}`, raw: JSON.stringify(op) })
-    else if (file) steps.push({ n, kind: "code", what: `read the code: ${name}`, raw: readFileSync(file.path, "utf8").replace(/^\/\/# source.*$/gm, "").slice(0, 7000) })
+    else if (file) steps.push({ n, kind: "code", what: `read the code: ${name}`, raw: part(file) })
     else { steps.push({ n, kind: "note", refused: true, what: `open ${clip(name, 80)}`, raw: "There is no such line in the contract and no such file in the list." }); return }
     event("open", op ? `Reads in the contract: ${op.does || name}` : `Reads the code: ${name}`, { step: n, detail: name })
   }
@@ -263,6 +288,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     const who = Object.entries(logins).map(([name, l]) => `- "${name}": ${l.about}`).join("\n")
     const operations = operationsIn(contract, picked, 6500)
     const files = code.map((f) => f.name).join("\n").slice(0, 1800)
+    let lost = 0
     for (let round = 1; round <= rounds; round++) {
       const spent = (clock() - began) / 60000
       const last = round === rounds || spent > minutes
@@ -272,7 +298,13 @@ export async function explore({ run, service, contract, api, logins, code = [], 
         ...(turned.length ? [`Sent back, repair it or leave it: ${turned.slice(-3).map((t) => `${t.title}: ${t.why}`).join(" | ")}`] : []),
         last ? "This is your last round: no more calls. Report what you have shown." : `Round ${round} of ${rounds}.`,
       ].join("\n\n")
-      const next = await model(SYSTEM, `${head}\n\nWhat you did so far:\n${memory(19000 - head.length) || "nothing yet"}`)
+      let next
+      try { next = await model(SYSTEM, `${head}\n\nWhat you did so far:\n${memory(19000 - head.length) || "nothing yet"}`); lost = 0 } catch (error) {
+        // One answer that cannot be read costs a round, not the run.
+        if (!/could not be read/.test(error.message) || ++lost > 2 || last) throw error
+        run.stats.rounds = round
+        continue
+      }
       if (typeof next.say === "string" && next.say.trim()) event("say", next.say)
       const before = turned.length
       for (const f of (Array.isArray(next.findings) ? next.findings : []).slice(0, 4)) if (run.findings.length < MOST_FINDINGS) await report(f)
