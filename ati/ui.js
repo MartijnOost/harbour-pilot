@@ -123,7 +123,7 @@
       ${total ? `<p class="measure">Since the API last started, <b>${c.on_confirmed_rules} of ${total}</b> rule checks ran on confirmed rules${c.share_on_confirmed_rules != null ? ` (${esc(String(c.share_on_confirmed_rules))}%)` : ''}. The rest still run on rules in the code.</p>` : ''}
       ${(rules.problems ?? []).length ? `<p class="measure">The API could not read every rule: ${esc(rules.problems.join(' '))}</p>` : ''}
       ${(rules.proposals ?? []).map((p) => `<p class="measure">Waiting for the team: <b>${esc(p.to.statement)}</b> <a href="https://github.com/MartijnOost/harbour-pilot/pulls?q=${encodeURIComponent('is:pr head:rule-change/' + p.rule_id)}" target="_blank" rel="noopener">the pull request</a></p>`).join('')}
-      <p class="measure">Rules are decided, and changed, by two people of the team on the <a href="${esc(ATI_URL)}/ati/desk">rules desk &rarr;</a></p>${out}</div>`;
+      <p class="measure">Rules are decided, and changed, by two people of the team on the rules desk. <a href="${esc(ATI_URL)}/ati/public">All rules in force &rarr;</a></p>${out}</div>`;
   }
 
   async function askRule() {
@@ -150,7 +150,7 @@
     if (draft && (!confirmed || draft.based_on !== confirmed.based_on)) {
       const open = draft.questions.filter((q) => !q.answered).length;
       html += `<p style="margin-top:${confirmed ? 28 : 0}px"><span class="state">${confirmed ? 'new draft: contract or behaviour changed' : 'draft'}</span> <span class="reading">drafted ${esc(when(draft.drafted_at))} from the contract, ${esc(draft.sources?.observed ?? 'probes')}${draft.sources?.code ? ' and ' + esc(draft.sources.code) : ''}</span></p><p style="font-size:14px;max-width:80ch">${esc(draft.summary)}</p>${view(draft, true)}
-      <p class="reading">Where the explorers cannot tell what the team meant, the question goes to the team as a decision on the <a href="${esc(ATI_URL)}/ati/desk">rules desk &rarr;</a></p>`;
+      <p class="reading">Where the explorers cannot tell what the team meant, the question goes to the team as a decision on the rules desk.</p>`;
     }
     section.innerHTML = html;
   }
@@ -402,7 +402,7 @@
       parts.push(gate(r.client_gate?.out, 'Check before sending', 'This check stopped it. Nothing was sent.'));
       if (r.lint) parts.push(`<div class="side"><b>Check on your side</b> <span class="reading">(${esc(r.lint.source)})</span><table>${Object.entries(r.lint.questions).map(([id, q]) => `<tr><td>${esc(q)}</td><td>${pct(r.lint.answers[id])}</td></tr>`).join('')}</table>${r.routed?.hold ? 'Code held it: nothing was sent.' : r.routed?.change_request ? 'Code sent it to the developer agent, as a change request.' : r.routed?.label ? (r.routed.front_door === false ? `It is for ${esc(r.routed.label)}, which has no agent yet. Nothing was sent.` : `Code sent it to: ${esc(r.routed.label)}.`) : ''}</div>`);
       // A change request: the developer agent works out which team has to change what. The trail shows it as it happens.
-      if (r.routed?.change_request) parts.push(`<div class="note"><b>Change request ${esc(r.routed.ref ?? '')}</b><br>The developer agent reads the system as it is now and works out where the change has to happen: in the shop's data, in the shop front's code, or in both. Each team gets its own ticket. Nothing changes until that team says yes.${/^https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}$/.test(r.routed.trail ?? '') ? `<br><a href="${esc(r.routed.trail)}" target="_blank" rel="noopener">Follow it step by step</a> (it takes a few minutes to get onto the boards).` : ''}${boards(r)}</div>`);
+      if (r.routed?.change_request) parts.push(`<div class="note"><b>Change request ${esc(r.routed.ref ?? '')}</b><br>The developer agent reads the system as it is now and works out where the change has to happen: in the shop's data, in the shop front's code, or in both. Each team gets its own ticket. Nothing changes until that team says yes.${/^https:\/\/[\w.-]+\/ati\/ref\/H-[0-9A-F]{6}(\?k=[\w-]+)?$/.test(r.routed.trail ?? '') ? `<br><a href="${esc(r.routed.trail)}" target="_blank" rel="noopener">Follow it step by step</a> (it takes a few minutes to get onto the boards).` : ''}${boards(r)}</div>`);
       const f = r.front_door;
       if (f) {
         parts.push(`<div class="side"><b>Promotions &amp; Pricing's own check</b><br>Promotions &amp; Pricing ${esc(VERDICT[f.verdict] ?? f.verdict)}.${f.reason ? ' ' + esc(f.reason) : ''}${f.plan?.length ? `<br>${f.proposal ? 'It would take' : 'Plan'}: ${f.plan.map((c) => `<code>${esc(c.method)} ${esc(c.path)}</code>`).join(', ')}` : ''}${f.summary ? '<br>' + esc(f.summary) : ''}${f.needs_confirmation ? `<div class="row" style="margin-top:6px"><button class="btn pri" data-confirm="${esc(f.id)}">Confirm, and carry it out</button></div>` : ''}</div>`);
@@ -531,7 +531,7 @@
             let tries = 0;
             const look = async () => {
               try {
-                const t = await (await fetch(ATI_URL + '/ati/ref/' + r.routed.ref)).json();
+                const t = await (await fetch(ATI_URL + '/ati/ref/' + r.routed.ref + (/\?k=[\w-]+$/.exec(r.routed.trail ?? '') ?? [''])[0])).json();
                 const on = (t.parts ?? []).filter((p) => p.ticket);
                 if (JSON.stringify(on) !== JSON.stringify(r.boards ?? [])) { r.boards = on; draw(); }
                 // Done when the tickets are there, and the draft pull request of the one that gets one.

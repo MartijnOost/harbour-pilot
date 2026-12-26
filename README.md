@@ -12,6 +12,7 @@
   - `rules-agent.mjs` — the rules agent, first part: for one decision it works out what each of the two draft rules would change in the system and answers questions about it. AI writes the sentences; code keeps out any number the desk does not hold. It names no favourite and decides nothing
   - `people.mjs` — named people per service: whoever holds the team key adds a person by name on the desk, and that person gets an own link to it. Only the name and the fingerprint of the key are kept, on the server (`ati/people.json`); no address, no password
   - `microsoft.mjs`, `accounts.mjs`, `people-page.mjs`: signing in with a Microsoft work account, the roles (super admin, admin, team member, reader), and the page where an admin gives them (`/ati/people`)
+  - `reading.mjs`: who may read what: the control room, the desk, the cockpit and the trails take a sign-in; `/ati/public` shows anyone the rules in force and recent requests without names
 
 Run: Postgres + Redis, `npm run dev` in backend and storefront, `node server.mjs` in ati
 (team passwords in `ati/.env` as HARBOUR_PW_PLATFORM / FRESH / MARKET / PARTNER, not included).

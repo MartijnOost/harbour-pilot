@@ -179,7 +179,7 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
 <div class="row"><select id="as"><option value="">Yourself: super admin</option><option value="admin">Admin</option>${Object.entries(services).map(([id, label]) => `<option value="member:${esc(id)}">Team member, ${esc(label)}</option>`).join("")}<option value="reader">Reader</option></select><button id="look" class="btn plain">Look</button></div></div></div>
 <p id="said" class="said" role="status" aria-live="polite" hidden></p>
 </section>
-<p class="small"><a href="/ati/control">Control room</a></p></div>
+<p class="small"><a href="/ati/control">Control room</a> · <a href="/ati/public">The rules in force and recent requests, without signing in</a></p></div>
 <script nonce="${esc(nonce)}">
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -204,13 +204,20 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
     $("looking").hidden = !(p.super || p.as);
     if (p.as) $("as").value = p.as.role + (p.as.services && p.as.services[0] ? ":" + p.as.services[0] : "");
   };
+  // On to the page that was asked for, for someone who just came in and may read it.
+  const goOn = (p) => { if (next && p.role) { say("ok", "You are signed in. Opening the page you came for…"); location.href = next; return true; } return false; };
   const look = (after) => { const key = read();
     post("/ati/desk/me", { key }).then(({ status, body }) => {
-      if (status === 200 && body.person) { if (!key) mark(); inside(body.person); return after && after(); }
+      if (status === 200 && body.person) { const link = key && key !== BY_COOKIE; if (key !== BY_COOKIE) mark(); inside(body.person);
+        // A person's own link of before is a cookie from now on, so the page they came for opens.
+        if (link && goOn(body.person)) return; return after && after(body.person); }
       show("ask", "Sign in", key && status === 404 ? "The sign-in of this browser no longer works. Sign in again." : status === 0 ? "The server did not answer, so it is not known whether you are signed in." : "You are not signed in on this browser."); }); };
   const token = (location.hash.match(/^#t=([A-Za-z0-9_-]{24,80})$/) || [])[1];
   const no = (location.hash.match(/^#no=([a-z]{1,20})$/) || [])[1];
   const back = location.hash === "#in";
+  // A person's own link of before, brought along from the page it opened.
+  const own = (location.hash.match(/^#me=([A-Za-z0-9_-]{24,80})$/) || [])[1];
+  if (own) { try { localStorage.setItem(KEY, own); } catch {} }
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   if (token) {
     show("", "Signing in…", "Handing the link in.");
@@ -221,7 +228,7 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
       inside(body.person);
       say("ok", "The link was right and is now used up. You stay signed in on this browser until " + String(body.until).slice(0, 10) + ".");
     });
-  } else if (back) { mark(); show("", "Signing in…", "Microsoft sent you back."); look(() => say("ok", "Microsoft confirmed who you are. You stay signed in on this browser for 30 days.")); }
+  } else if (back) { mark(); show("", "Signing in…", "Microsoft sent you back."); look((p) => goOn(p) || say("ok", "Microsoft confirmed who you are. You stay signed in on this browser for 30 days.")); }
   else { look(); if (no) say("bad", NO[no] || "The sign-in did not work. Try again."); }
   if ($("ms")) $("ms").addEventListener("click", () => { $("ms").textContent = "Going to Microsoft…"; say("busy", "Opening Microsoft's sign-in page. You come back here by yourself."); });
   if ($("send")) $("send").addEventListener("click", () => { const name = $("name").value.trim();

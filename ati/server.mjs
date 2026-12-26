@@ -60,6 +60,7 @@ import { makeChoices } from "./desk-choices.mjs"
 import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
+import { mayRead, makeTrailKeys, needsSignIn, wayIn, publicRequests, publicRules, publicLog, publicPage } from "./reading.mjs"
 import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
@@ -77,6 +78,8 @@ const CONTROL_URL = (process.env.CONTROL_PUBLIC_URL ?? (process.env.ATI_PUBLIC_U
 // The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
 const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
 useBands(cockpit.bands)
+// The key in an asker's own link to their trail. Without the server's secret (a try-out) a link lasts until the restart.
+const trails = makeTrailKeys({ secret: process.env.JEV_KEY || randomBytes(32), base: process.env.ATI_PUBLIC_URL ?? "" })
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
 // Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
 const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
@@ -284,6 +287,9 @@ function summarise(decision, result, role) {
 
 // ---- Audit, rate limit, pending writes --------------------------------------
 
+/** The last entries of the log, oldest first. */
+const auditTail = (n) => (existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-n).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : [])
+
 function audit(entry) {
   appendFileSync(AUDIT, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n")
 }
@@ -316,7 +322,8 @@ async function handleRequest(input, ip, { words = true, person = true, ...option
   // Doubt goes to a person. The drafts and the mail follow; the one who asked does not wait for them.
   const waits = person && needsPerson(body)
   if (waits) triage.open(body, body.to_team ? { role: input.role, kind: "catalogue", service: "Catalogue and stock", doubt: "Your team decides what the shop sells. Nothing was changed yet." } : { role: input.role }).catch(() => {})
-  const out = words ? await inWords(body) : body
+  // The one who asked gets the link to their own trail; it is in this answer and nowhere else.
+  const out = { ...(words ? await inWords(body) : body), ...(body.ref && body.source !== "sandbox" ? { trail: trails.link(body.ref) } : {}) }
   return [status, waits ? { ...out, with_person: true } : out]
 }
 
@@ -699,7 +706,7 @@ setTimeout(() => {
 const DESK_SERVICES = { [DESK_HOME]: "Promotions and Pricing", ...RULE_SERVICES }
 setTimeout(() => rules.watch().catch(() => {}), 3 * 60e3).unref()
 setInterval(() => rules.watch().catch(() => {}), 5 * 60e3).unref()
-/** The rules desk for one service: what waits for a yes, what is in force, what was replaced. Anyone may read it. */
+/** The rules desk for one service: what waits for a yes, what is in force, what was replaced. */
 function rulesDesk(service, req, res, send) {
   const inShop = shopDetails().slice().sort().join(",")
   // A rule about what the team may change is held against the shop's own code: the desk says when they differ.
@@ -797,7 +804,7 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
       // role, not for an outside agent, and never for the QA agent's own conversations.
       changeRequest: source === "tester" || played || ROLES[input.role].kind !== "team" ? null : (r) => {
         const taken = changes.take({ ...r, role: input.role })
-        return taken.queued ? { queued: true, ref: taken.ref, trail: `${process.env.ATI_PUBLIC_URL ?? ""}/ati/ref/${taken.ref}` } : { queued: false }
+        return taken.queued ? { queued: true, ref: taken.ref, trail: trails.link(taken.ref) } : { queued: false }
       },
       operations: Object.entries(contract.operations ?? {}).map(([path, methods]) => `${(Array.isArray(methods) ? methods : Object.keys(methods ?? {})).join("/").toUpperCase()} ${path}`),
       reference: randomUUID().slice(0, 8),
@@ -871,6 +878,9 @@ const accounts = makeAccounts({
   superAdmin: readFileSync(new URL("../ontology/super-admin.sha256", import.meta.url), "utf8").trim(),
 })
 const who = makeWho({ people, signIn, accounts, all: [...Object.keys(DESK_SERVICES), "cockpit"] })
+// Reading the side where Harbour is run takes a sign-in with a role (reading.mjs). A guest copy starts empty and has no
+// account sign-in until its address is registered at Microsoft (ontology/sign-in.json); until then it reads as before.
+const READING_OPEN = !!workshops && !microsoft.on
 /** The browser's key: from the cookie, or a person's own link of before, which the page sends along. */
 const keyOf = (req, input) => (typeof input?.key === "string" && input.key !== BY_COOKIE ? input.key : cookieOf(req.headers.cookie, COOKIE))
 // Where the team answers a question today: the Ontology tab of the Harbour page.
@@ -1180,12 +1190,31 @@ createServer(async (req, res) => {
       return html(result.status, triagePage(triage.find(key), { message: result.message, nonce }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
+    // For anyone: the rules in force and recent requests, without names, references or trails.
+    if (req.method === "GET" && path === "/ati/public") {
+      const { rules: desk } = await deskData()
+      const view = { services: publicRules({ services: DESK_SERVICES, home: DESK_HOME, desk, register: rules.all() }), requests: publicRequests(auditTail(1000), { roles: Object.keys(ROLES) }) }
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      })
+      return res.end(publicPage(view, { style: DESK_STYLE }))
+    }
+    // The one gate for reading: the control room, the desk, the cockpit and the trails. An asker's link opens its own trail.
+    // Asking the rules agent sends a person's own link of before in its body, so that one is checked where it is read.
+    if (req.method === "GET" && needsSignIn(path) && !READING_OPEN && !mayRead(who(keyOf(req, null)))
+      && !(path.startsWith("/ati/ref/") && trails.opens(path.slice("/ati/ref/".length).toUpperCase(), new URL(req.url, "http://x").searchParams.get("k")))) {
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(401, { error: "Reading this takes a sign-in.", sign_in: `${CONTROL_URL}/ati/signin`, for_anyone: "/ati/public" })
+      res.writeHead(302, { location: wayIn({ url: req.url, host: req.headers.host, control: CONTROL_URL }), "cache-control": "no-store", "referrer-policy": "no-referrer" })
+      return res.end()
+    }
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
     // a program that asks for data gets data. It reads only.
-    // The control room: the front page of the side where the system is run. Anyone may look.
+    // The control room: the front page of the side where the system is run.
     if (req.method === "GET" && (path === "/ati/control" || (path === "/" && String(req.headers.host ?? "").startsWith("control.")))) {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
-      const tail = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-200).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((e) => e && !["tester", "sandbox"].includes(e.source)) : []
+      const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
       const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
@@ -1219,7 +1248,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(signInPage({ nonce, style: DESK_STYLE, owner: !!TEAM_KEY_SHA256, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
+      return res.end(signInPage({ nonce, style: DESK_STYLE, owner: READING_OPEN && !!TEAM_KEY_SHA256, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
     }
     // Signing in with Microsoft: going there, and coming back with Microsoft's signed statement.
     if (path === "/ati/signin/microsoft/start" || path === "/ati/signin/microsoft") {
@@ -1300,7 +1329,7 @@ createServer(async (req, res) => {
       res.setHeader("set-cookie", keepCookie(r.key))
       return send(200, { message: r.message, person: who(r.key) ?? { name: r.name }, until: r.until })
     }
-    // The cockpit. Anyone may look; only an expert (a named person of "cockpit") moves the sliders.
+    // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
       const view = { settings: cockpit.get(), history: cockpit.history() }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
@@ -1368,7 +1397,7 @@ createServer(async (req, res) => {
       })
       return res.end(decisionPage(item, { done, nonce, people: view.people, read: historyLine(historyNow()) }))
     }
-    // The rules agent: what each of the two draft rules would change. Anyone may read it.
+    // The rules agent: what each of the two draft rules would change.
     if (req.method === "GET" && path.startsWith("/ati/desk/consequences/")) {
       if (limited(ip, "rc", 40, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
       const id = decodeURIComponent(path.slice("/ati/desk/consequences/".length)).slice(0, 40)
@@ -1378,7 +1407,7 @@ createServer(async (req, res) => {
       const [status, body] = await rulesAgent.consequences(item, view)
       return send(status, body)
     }
-    // A question to the rules agent about one decision. Anyone may ask; nothing of it is kept.
+    // A question to the rules agent about one decision. Whoever may read may ask; nothing of it is kept.
     if (req.method === "POST" && path === "/ati/desk/ask") {
       if (limited(ip, "ra", 12, 10 * 60e3)) return send(429, { error: "Too many questions. Try again in a few minutes." })
       let raw = ""
@@ -1388,6 +1417,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      if (!READING_OPEN && !mayRead(who(keyOf(req, input)))) return send(401, { error: "Asking the rules agent takes a sign-in." })
       const view = await withHistory()
       const item = view.waiting.find((w) => w.id === String(input?.id ?? "").slice(0, 40) && w.if_yes)
       if (!item) return send(404, { error: "No decision waits under this address." })
@@ -1468,6 +1498,8 @@ createServer(async (req, res) => {
       if (me) {
         const asked = typeof input?.service === "string" ? input.service : null
         const person = (asked && who(keyOf(req, input), asked)) || who(keyOf(req, input))
+        // A person's own link of before is kept as the cookie from here on: the pages are read by the cookie.
+        if (person && typeof input?.key === "string" && input.key !== BY_COOKIE) res.setHeader("set-cookie", keepCookie(input.key))
         return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit") } }) : send(404, { error: "This link is not known here." })
       }
       if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
@@ -1538,7 +1570,7 @@ createServer(async (req, res) => {
       const ref = path.slice("/ati/ref/".length).toUpperCase()
       // A person who opens the link gets a page; a program that asks for data gets data.
       const asPage = String(req.headers.accept ?? "").includes("text/html")
-      const page = (status, t) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }); res.end(trailPage(t)) }
+      const page = (status, t) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" }); res.end(trailPage(t)) }
       if (!/^H-[0-9A-F]{6}$/.test(ref)) return asPage ? page(404, null) : send(404, { error: "No such reference." })
       // A change request has its own trail: where it landed, the tickets, and what a person decided.
       const change = changes.trail(ref)
@@ -1596,8 +1628,9 @@ createServer(async (req, res) => {
       return send(200, { wording: await checkAnswer(facts, input.say.slice(0, 900)) })
     }
     if (req.method === "GET" && path === "/ati/log") {
-      const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).slice(-50) : []
-      return send(200, { log: lines.map((l) => JSON.parse(l)).reverse() })
+      // Whoever signed in sees the whole entries; anyone else how each ended, and not what was asked.
+      const log = auditTail(50).reverse()
+      return send(200, { log: mayRead(who(keyOf(req, null))) ? log : publicLog(log, Object.keys(ROLES)) })
     }
     if (req.method === "POST" && (path === "/ati/ontology/answer" || path === "/ati/ontology/talk")) {
       const talk = path.endsWith("/talk")
