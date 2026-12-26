@@ -91,6 +91,11 @@ grep -q "^HARBOUR_PW_PURCHASING=" /etc/harbour/backend.env || grep "^HARBOUR_PW_
 # The Catalogue and stock team's account: same way.
 grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env || echo "HARBOUR_PW_CATALOGUE=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
 grep -q "^HARBOUR_PW_CATALOGUE=" /etc/harbour/backend.env || grep "^HARBOUR_PW_CATALOGUE=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+# The teams of Orders and of Customer accounts: same way. The seed of the shop makes the accounts.
+grep -q "^HARBOUR_PW_ORDERS=" /etc/harbour/secrets.env || echo "HARBOUR_PW_ORDERS=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
+grep -q "^HARBOUR_PW_ORDERS=" /etc/harbour/backend.env || grep "^HARBOUR_PW_ORDERS=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
+grep -q "^HARBOUR_PW_ACCOUNTS=" /etc/harbour/secrets.env || echo "HARBOUR_PW_ACCOUNTS=$(openssl rand -hex 16)" >> /etc/harbour/secrets.env
+grep -q "^HARBOUR_PW_ACCOUNTS=" /etc/harbour/backend.env || grep "^HARBOUR_PW_ACCOUNTS=" /etc/harbour/secrets.env >> /etc/harbour/backend.env
 
 # A guest copy starts again from nothing when deploy/guest-reset.txt changes: an empty shop, seeded as on the first day,
 # and nothing left of what the wrap wrote. The first Harbour never does this.
@@ -162,6 +167,8 @@ HARBOUR_PW_MARKET=$HARBOUR_PW_MARKET
 HARBOUR_PW_PARTNER=$HARBOUR_PW_PARTNER
 HARBOUR_PW_PURCHASING=$HARBOUR_PW_PURCHASING
 HARBOUR_PW_CATALOGUE=$HARBOUR_PW_CATALOGUE
+HARBOUR_PW_ORDERS=$HARBOUR_PW_ORDERS
+HARBOUR_PW_ACCOUNTS=$HARBOUR_PW_ACCOUNTS
 HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
 TEAM_KEY_SHA256=$(cat "$ROOT/ontology/team-key.sha256" 2>/dev/null | tr -d '[:space:]')
 ENV

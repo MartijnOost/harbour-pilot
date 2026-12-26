@@ -94,7 +94,7 @@ jobs:
             echo "JWT_SECRET=$(pw)"; echo "COOKIE_SECRET=$(pw)"
             echo "STORE_CORS=https://shop.harbour.test"; echo "ADMIN_CORS=http://localhost:9000"; echo "AUTH_CORS=http://localhost:9000"
             echo "DISABLE_MEDUSA_ADMIN=true"; echo "MEDUSA_DISABLE_TELEMETRY=true"
-            for team in CATALOGUE PLATFORM FRESH MARKET PARTNER PURCHASING; do echo "HARBOUR_PW_${team}=$(pw)"; done
+            for team in CATALOGUE ORDERS ACCOUNTS PLATFORM FRESH MARKET PARTNER PURCHASING; do echo "HARBOUR_PW_${team}=$(pw)"; done
           } > "$RUNNER_TEMP/shop.env"
           set -a; . "$RUNNER_TEMP/shop.env"; set +a
           npx medusa db:migrate > "$RUNNER_TEMP/migrate.log" 2>&1 || { tail -n 30 "$RUNNER_TEMP/migrate.log"; exit 1; }
