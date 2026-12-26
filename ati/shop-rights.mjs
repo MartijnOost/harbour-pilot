@@ -27,6 +27,9 @@ export function productDetails(root = HERE) {
   return list ? [...list.matchAll(/"([a-z_]+)"/g)].map((m) => m[1]) : null
 }
 
+/** May a team take a product off sale? Since the shop's code says so (SHOP change of 26 Dec 2026): a change of the status, by itself. */
+export const mayTakeOffSale = (root = HERE) => /export function productChangeError/.test(read(root) ?? "")
+
 export const allowed = (rights, method, path) => rights.some(([m, pattern]) => (m === "*" || m === String(method).toUpperCase()) && pattern.test(path))
 
 /** A path of a contract with a made-up id where it takes one. In the shop a product's id starts with prod_. */

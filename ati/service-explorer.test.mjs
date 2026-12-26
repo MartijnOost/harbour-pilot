@@ -63,6 +63,9 @@ test("a finding points at what was done, uses its numbers, and has two answers i
   assert.equal(checkFinding(good, steps, []).finding.basis, "tried")
   const why = (over, already = []) => checkFinding({ ...good, ...over }, steps, already).why
   assert.match(why({ happened: "It says 86 are left." }), /number 86/)
+  // The number of a step is not a number the system gave; a number next to it still is.
+  assert.equal(why({ happened: "Both got it, as steps 45, 49 and 56 show. In step 79 it says 85 are left." }), undefined)
+  assert.match(why({ happened: "In step 49 it says 86 are left." }), /number 86/)
   assert.match(why({ evidence: [2] }), /no step/)
   assert.match(why({ evidence: [] }), /no step/)
   assert.match(why({ answers: good.answers.slice(0, 1) }), /two different answers/)
@@ -131,6 +134,18 @@ test("a run: what the steps do not show is sent back; without TypeSafe the findi
   assert.equal(no.findings.length, 0); assert.equal(no.stats.sent_back, 1)
   const down = await explore(setting(answers(), { p: "down" }).options)
   assert.equal(down.findings[0].shown, null)
+})
+
+test("a run: what is sent back in the last round can be repaired once, without new calls", async () => {
+  const call = { calls: [{ as: "desk", method: "GET", path: "/admin/books" }] }, wrong = { findings: [{ ...good, happened: "It says 86 are left." }] }
+  const s = setting([pick, call, wrong, { findings: [good], ...call }])
+  const run = await explore({ ...s.options, rounds: 2 })
+  assert.deepEqual(run.findings.map((f) => f.title), ["Lending twice"]); assert.equal(s.sent.length, 1)
+  assert.ok(run.events.some((e) => e.kind === "back" && /"Lending twice" was sent back: The number 86/.test(e.text)))
+  // Once, not again and again; and a repair that fails does not spoil the run.
+  const twice = setting([pick, call, wrong, wrong, wrong, wrong])
+  await explore({ ...twice.options, rounds: 2 }); assert.equal(twice.prompts.length, 4)
+  assert.equal((await explore({ ...setting([pick, call, wrong, "no json", "no json"]).options, rounds: 2 })).state, "done")
 })
 
 test("a run ends: after its rounds, and with what it has when the model cannot be read", async () => {

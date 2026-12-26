@@ -19,7 +19,7 @@ import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "
 import { join, relative } from "node:path"
 import { randomBytes } from "node:crypto"
 
-export const PROMPT_VERSION = 2
+export const PROMPT_VERSION = 3
 const ROUNDS = 20, MINUTES = 9, PER_ROUND = 4, MOST_FINDINGS = 7
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 
@@ -155,7 +155,7 @@ A finding is:
  "today": "one sentence: what happens today",
  "answers": [{"label": "a few words", "rule": "the rule in one general sentence"}, {"label": "", "rule": ""}],
  "evidence": [the numbers of the steps that show it]}
-Both answers must be defensible: a sensible business could choose either. Every number you name must be in that evidence. Report at most ${MOST_FINDINGS} in all, the ones that matter most to the business. Plain business language: no code, no paths, no field names, no ids.
+Both answers must be defensible: a sensible business could choose either. Every number you name must be in that evidence. The numbers of the steps go in "evidence" only, never in the sentences. Report at most ${MOST_FINDINGS} in all, the ones that matter most to the business. Plain business language: no code, no paths, no field names, no ids.
 
 Reply with one JSON object and nothing else (double quotes, no comments, no markdown):
 {"say": "", "open": [], "calls": [], "findings": [], "done": false}`
@@ -180,7 +180,9 @@ export function checkFinding(f, steps, already) {
   if (/\b(GET|POST|DELETE)\b|\/(admin|store)\/|[a-z]+_[A-Z0-9]{8,}|\b[a-z]+_[a-z_]+\b/.test(Object.values(finding).join(" ") + answers.map((a) => a.rule).join(" "))) return { why: "It holds code words, paths or ids. Say it in plain business language." }
   const given = cited.map((s) => `${s.what} ${s.raw}`).join(" ")
   const have = new Set((given.match(/\d+(?:\.\d+)?/g) ?? []).map(Number))
-  const loose = (`${finding.tried} ${finding.happened} ${finding.today}`.match(/\d[\d,.]*/g) ?? []).map((x) => Number(x.replace(/[.,]$/, "").replace(/,(?=\d{3}\b)/g, ""))).filter((x) => !Number.isNaN(x) && x > 2 && !have.has(x))
+  // "In step 49" names a step, not something the system said.
+  const said = `${finding.tried} ${finding.happened} ${finding.today}`.replace(/\bsteps?\s+\d+(?:(?:\s*(?:,|and|to|-|–)\s*)+\d+)*/gi, " ")
+  const loose = (said.match(/\d[\d,.]*/g) ?? []).map((x) => Number(x.replace(/[.,]$/, "").replace(/,(?=\d{3}\b)/g, ""))).filter((x) => !Number.isNaN(x) && x > 2 && !have.has(x))
   if (loose.length) return { why: `The number ${loose[0]} is not in the steps it points at.` }
   return { finding: { ...finding, answers, evidence: cited.map((s) => s.n), basis: cited.some((s) => s.kind === "call") ? "tried" : "read" }, cited }
 }
@@ -252,7 +254,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
 
   const report = async (f) => {
     const { finding, cited, why } = checkFinding(f, steps, run.findings)
-    if (!finding) { run.stats.sent_back++; turned.push({ title: clip(f?.title, 60), why }); event("back", `A finding was sent back: ${why}`); return }
+    if (!finding) { run.stats.sent_back++; turned.push({ title: clip(f?.title, 60), why }); event("back", `${typeof f?.title === "string" && f.title.trim() ? `"${clip(f.title, 60)}"` : "A finding"} was sent back: ${why}`); return }
     let shown = null
     if (judge) {
       try { shown = await judge({ state: { finding: { tried: finding.tried, happened: finding.happened }, evidence: cited.map((s) => ({ step: s.what, result: s.raw.slice(0, Math.floor(7000 / cited.length)) })) }, question: SHOWN }) } catch { shown = null }
@@ -288,19 +290,20 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     const who = Object.entries(logins).map(([name, l]) => `- "${name}": ${l.about}`).join("\n")
     const operations = operationsIn(contract, picked, 6500)
     const files = code.map((f) => f.name).join("\n").slice(0, 1800)
-    let lost = 0
-    for (let round = 1; round <= rounds; round++) {
+    let lost = 0, repair = false
+    for (let round = 1; round <= rounds || repair; round++) {
       const spent = (clock() - began) / 60000
-      const last = round === rounds || spent > minutes
+      const last = round >= rounds || spent > minutes
       const head = [
         `Service: ${service.name}. ${service.about}`, `Logins you may use:\n${who}`, `The contract of this service:\n${operations}`, `Code files you may open:\n${files || "(none)"}`,
         `Reported so far (${run.findings.length}): ${run.findings.map((f) => `${f.title}: ${clip(f.question, 90)}`).join(" | ") || "nothing"}`,
         ...(turned.length ? [`Sent back, repair it or leave it: ${turned.slice(-3).map((t) => `${t.title}: ${t.why}`).join(" | ")}`] : []),
-        last ? "This is your last round: no more calls. Report what you have shown." : `Round ${round} of ${rounds}.`,
+        last ? (repair ? "Your last round is over. Only repair what was sent back, with the steps you have, or leave it." : "This is your last round: no more calls. Report what you have shown.") : `Round ${round} of ${rounds}.`,
       ].join("\n\n")
       let next
       try { next = await model(SYSTEM, `${head}\n\nWhat you did so far:\n${memory(19000 - head.length) || "nothing yet"}`); lost = 0 } catch (error) {
         // One answer that cannot be read costs a round, not the run.
+        if (repair) break
         if (!/could not be read/.test(error.message) || ++lost > 2 || last) throw error
         run.stats.rounds = round
         continue
@@ -309,6 +312,8 @@ export async function explore({ run, service, contract, api, logins, code = [], 
       const before = turned.length
       for (const f of (Array.isArray(next.findings) ? next.findings : []).slice(0, 4)) if (run.findings.length < MOST_FINDINGS) await report(f)
       run.stats.rounds = round
+      // What was sent back in the last round gets one chance to be repaired: it was found, and only said wrongly.
+      if (last && !repair && turned.length > before && run.findings.length < MOST_FINDINGS) { repair = true; continue }
       if (last || run.findings.length >= MOST_FINDINGS || (next.done === true && turned.length === before)) break
       for (const name of (Array.isArray(next.open) ? next.open : []).slice(0, 2)) open(String(name))
       for (const c of (Array.isArray(next.calls) ? next.calls : []).slice(0, PER_ROUND)) await call(c)

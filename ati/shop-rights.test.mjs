@@ -2,7 +2,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { shopRights, productDetails, allowed, missingRights } from "./shop-rights.mjs"
+import { shopRights, productDetails, mayTakeOffSale, allowed, missingRights } from "./shop-rights.mjs"
 import { standInShop, RIGHTS, DETAILS } from "./standin-shop.mjs"
 import { carryOut, checkPlan } from "./catalogue-change.mjs"
 
@@ -42,7 +42,8 @@ test("setting a material is carried out with the team's own rights, and anything
     assert.deepEqual(shop.db.products.map((p) => p.material ?? null).slice(0, 3), ["paper", "paper", null])
     const post = (path, body, as = token) => fetch(shop.url + path, { method: "POST", headers: { authorization: `Bearer ${as}`, "content-type": "application/json" }, body: JSON.stringify(body) }).then((r) => r.status)
     const id = shop.db.products[0].id
-    assert.equal(await post(`/admin/products/${id}`, { status: "draft" }), 403, "not on sale or off")
+    assert.equal(await post(`/admin/products/${id}`, { status: "draft" }), mayTakeOffSale() ? 200 : 403, "off sale only when the shop's own code allows it")
+    assert.equal(await post(`/admin/products/${id}`, { status: "draft", material: "paper" }), 403, "never together with a detail")
     assert.equal(await post(`/admin/products/${id}`, { material: "paper", title: "x" }), 403, "not together with something else")
     assert.equal(await post(`/admin/products/${id}`, {}), 403, "not an empty change")
     assert.equal(await post("/admin/products/batch", { delete: [id] }), 403, "not many at once")
