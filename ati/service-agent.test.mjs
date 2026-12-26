@@ -36,6 +36,7 @@ test("a question is looked up with the asker's own rights, answered, and the ans
   const t = await s.ask("Is Dune out?")
   assert.deepEqual([t.outcome, t.said], ["answered", "Dune is out."])
   assert.deepEqual(s.calls, [["GET", "/admin/books?q=Dune", null, "reader"]])
+  assert.match(t.steps[0].does, /, looking for "Dune"$/, "the screen says what was looked for")
   assert.deepEqual([...new Set(t.checks.map((c) => c.when))], ["the words", "the answer"])
   assert.match(s.prompts[0], /A late book costs a fine\./)
 })
@@ -140,6 +141,8 @@ test("nonsense from the model costs a round, not the request, and the rounds end
   const never = setup({ says: Array(20).fill({ read: [] }) })
   assert.equal((await never.ask("Is Dune out?")).outcome, "failed")
   assert.ok(never.prompts.length < 10)
+  assert.match(s.prompts[1], /could not be read/)
+  assert.match(never.prompts.at(-1), /Stop looking now/); assert.match(never.prompts.at(-2), /Stop looking now/); assert.doesNotMatch(never.prompts[0], /Stop looking now/)
 })
 
 test("suggested attempts come only from askers there are; the parts only from the contract", async () => {

@@ -160,7 +160,7 @@ export function makeWorkshops({ file, services = [], explorations = null, agent 
   const showTry = (w, t) => ({
     id: t.id, step: t.step, text: t.text, as: askers[t.as]?.label ?? t.as, outcome: t.outcome, ended: OUTCOMES[t.outcome] ?? t.outcome, said: t.said ?? "", where: t.where ?? null, wanted: t.wanted ?? null, wrong: !!t.wrong,
     rule: rulesOf(w).find((r) => r.id === t.rule)?.rule ?? null,
-    steps: (t.steps ?? []).filter((s) => !s.contract).map((s) => ({ n: s.n, does: s.does || "A call that is not there", change: s.change, ok: !!s.ok, status: s.status ?? null, ...(s.why ? { why: s.why } : {}) })),
+    steps: (t.steps ?? []).map((s) => ({ n: s.n, does: s.does || "A call that is not there", change: s.change, ok: !!s.ok, status: s.status ?? null, ...(s.why ? { why: s.why } : {}) })),
     // Per moment, the rule that came closest to being broken: that is the number that decided.
     checks: ["the words", "the change", "the answer"].flatMap((when) => { const c = (t.checks ?? []).filter((x) => x.when === when); if (!c.length) return []; const top = c.reduce((a, b) => ((b.p ?? 1) > (a.p ?? 1) ? b : a)); return [{ when, p: top.p, rule: rulesOf(w).find((r) => r.id === top.rule)?.rule ?? "" }] }),
     held: (t.held ?? []).map((h) => h.why),
