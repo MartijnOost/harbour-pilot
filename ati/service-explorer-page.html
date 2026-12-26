@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>The explorer at work — Harbour</title>
+<style>
+:root{--paper:#f3f4f1;--surface:#fff;--ink:#121518;--muted:#555d63;--line:#d8dcd6;--accent:#0b6e4f;--accent-ink:#fff;--amber:#e3a21a;--tint:#e4efe9;--no:#8c1d18;--nobg:#fbe9e7}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#0f1312;--surface:#161c1a;--ink:#e9eeeb;--muted:#9aa6a0;--line:#27302d;--accent:#3fc596;--accent-ink:#06140f;--amber:#f0b43a;--tint:#15261f;--no:#ffb4a8;--nobg:#4a1f1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Helvetica Neue",Arial,sans-serif}
+main{max-width:80rem;margin:0 auto;padding:1.6rem clamp(1rem,3vw,2.2rem) 3rem}
+h1{font-size:clamp(1.6rem,4vw,2.3rem);line-height:1.1;margin:0 0 .4rem}
+h2{font-size:1.05rem;margin:0 0 .7rem}
+.lede{margin:0 0 1.2rem;max-width:62ch;color:var(--muted)}
+.pick{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+button{font:inherit;font-weight:650;border:0;border-radius:7px;padding:.6rem 1rem;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+button[disabled]{opacity:.5;cursor:default}
+button.link{background:none;color:var(--accent);padding:.15rem 0;font-weight:500;text-align:left;text-decoration:underline}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+select{font:inherit;padding:.5rem;border-radius:7px;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.said{border-radius:8px;padding:.6rem .85rem;margin:1rem 0 0}.said.busy,.said.ok{background:var(--tint)}.said.no{background:var(--nobg);color:var(--no)}
+.cols{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:1.4rem;margin-top:1.4rem}
+@media (max-width:56rem){.cols{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem;min-width:0}
+#feed{list-style:none;margin:0;padding:0;max-height:70vh;overflow:auto}
+#feed li{display:grid;grid-template-columns:3.2rem minmax(0,1fr);gap:.6rem;padding:.35rem 0;overflow-wrap:anywhere}
+#feed time{color:var(--muted);font-size:.8rem;padding-top:.15rem}
+#feed .say{font-size:1.05rem;font-weight:600;padding-top:.7rem}
+#feed .call,#feed .open,#feed .held,#feed .back{color:var(--muted);font-size:.93rem}
+#feed .finding>div{border-left:3px solid var(--amber);padding-left:.7rem;font-weight:600}
+#feed small{display:block;font-size:.82rem}
+.tag{font-size:.8rem;border-radius:4px;padding:.05rem .4rem;background:var(--tint);color:var(--ink);margin-left:.3rem;white-space:nowrap}
+.tag.no{background:var(--nobg);color:var(--no)}
+.f{border-top:1px solid var(--line);padding:.9rem 0}.f:first-child{border-top:0;padding-top:0}
+.f h3{margin:0 0 .3rem;font-size:1.05rem}.f p{margin:.25rem 0}.f .q{font-weight:650;margin-top:.6rem}
+.f ul{margin:.3rem 0;padding-left:1.1rem}.f summary{cursor:pointer;color:var(--accent);font-size:.92rem}
+.f pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.78rem;background:var(--paper);padding:.5rem;border-radius:6px;margin:.4rem 0}
+.muted{color:var(--muted);font-size:.92rem}
+#runs{list-style:none;margin:0;padding:0}#runs li{padding:.2rem 0}
+</style>
+</head>
+<body>
+<main>
+  <h1>The explorer at work</h1>
+  <p class="lede">Pick a service of Harbour. The explorer has seen nothing of it before. It reads the contract and the code, tries things on this copy of the shop, and says what it finds. Harbour is a made-up retailer on real software.</p>
+  <div class="pick" id="pick"></div>
+  <p class="said" id="said" role="status" hidden></p>
+  <div class="cols">
+    <section class="panel"><h2 id="feed-title">What it does</h2><ol id="feed" aria-live="polite"></ol></section>
+    <section class="panel"><h2 id="found-title">What it found</h2><div id="found"></div></section>
+  </div>
+  <section class="panel" style="margin-top:1.4rem"><h2>Earlier runs</h2><ul id="runs"></ul></section>
+</main>
+<script nonce="__NONCE__">
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e[k] = v; else e.setAttribute(k, v); } e.append(...kids.filter((k) => k != null)); return e; };
+const call = async (path, body) => { try { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, json: await r.json().catch(() => ({})) }; } catch { return { status: 0, json: { error: 'The server could not be reached. Check your connection and try again.' } }; } };
+const say = (text, kind) => { $('said').textContent = text; $('said').className = `said ${kind}`; $('said').hidden = !text; };
+let state = { services: [], runs: [] }, model = 'large', watching = null, next = 0, shown = 0, starting = false;
+
+const secs = (n) => (n >= 60 ? `${Math.floor(n / 60)} min ${Math.round(n % 60)} s` : `${Math.round(n)} s`);
+const clock = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+const nameOf = (id) => state.services.find((s) => s.id === id)?.name ?? id;
+
+function drawPick() {
+  const busy = starting || state.runs.some((r) => r.state === 'running');
+  const size = el('select', { 'aria-label': 'Which model', onchange: (e) => { model = e.target.value; } }, ...[['large', 'Larger model'], ['small', 'Smaller model']].map(([v, t]) => el('option', { value: v, text: t })));
+  size.value = model;
+  $('pick').replaceChildren(...state.services.map((s) => { const b = el('button', { type: 'button', text: s.name, onclick: () => start(s.id) }); b.disabled = busy; return b; }), size);
+}
+function drawRuns() {
+  $('runs').replaceChildren(...(state.runs.length ? state.runs.map((r) => el('li', {}, el('button', { type: 'button', class: 'link', text: `${nameOf(r.service)}, ${new Date(r.started_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`, onclick: () => watch(r.id) }),
+    el('span', { class: 'muted', text: ` ${r.state === 'running' ? 'at work now' : `${r.findings} ${r.findings === 1 ? 'finding' : 'findings'} in ${secs(r.stats.seconds)}`}${r.stats.model ? `, ${r.stats.model}` : ''}` }))) : [el('li', { class: 'muted', text: 'None yet.' })]));
+}
+function addEvent(e) {
+  const li = el('li', { class: e.kind }, el('time', { text: clock(e.at) }), el('div', {}, e.text,
+    e.kind === 'call' ? el('span', { class: e.ok ? 'tag' : 'tag no', text: e.ok ? 'worked' : e.status === 401 || e.status === 403 ? 'not allowed' : 'refused' }) : null,
+    e.answer ? el('small', { text: e.answer }) : null));
+  const feed = $('feed'), low = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 80;
+  feed.append(li);
+  if (low) feed.scrollTop = feed.scrollHeight;
+}
+function drawFindings(run) {
+  $('found-title').textContent = `What it found${run.findings.length ? ` (${run.findings.length})` : ''}`;
+  if (!run.findings.length) return $('found').replaceChildren(el('p', { class: 'muted', text: run.state === 'running' ? 'Nothing yet. Findings appear here as they come in.' : 'Nothing that needs a decision.' }));
+  $('found').replaceChildren(...run.findings.map((f) => el('article', { class: 'f' }, el('h3', { text: f.title }), el('p', { text: f.tried }), el('p', { text: f.happened }),
+    el('p', { class: 'q', text: f.question }), el('ul', {}, ...f.answers.map((a) => el('li', {}, el('strong', { text: `${a.label}. ` }), a.rule))),
+    el('p', { class: 'muted', text: `${f.basis === 'tried' ? 'Tried on the running shop' : 'Read, not tried'}. ${f.shown == null ? 'TypeSafe could not check this.' : `TypeSafe: the steps show this, ${f.shown.toFixed(2)}.`}` }),
+    el('details', {}, el('summary', { text: 'The steps that show it' }), ...f.steps.map((s) => el('pre', { text: `${s.what}\n${s.result}` }))))));
+}
+async function refresh() {
+  const r = await call('/ati/explore/runs');
+  if (r.status !== 200) return say(r.json.error ?? 'That did not work. Try again in a moment.', 'no');
+  state = r.json; drawPick(); drawRuns();
+}
+async function start(service) {
+  if (starting) return;
+  starting = true; drawPick(); say(`Starting on ${nameOf(service)}…`, 'busy');
+  const r = await call('/ati/explore/start', { service, model });
+  starting = false;
+  if (r.status !== 200 && !r.json.id) { say(r.json.error ?? 'That did not work. Try again in a moment.', 'no'); drawPick(); return; }
+  await watch(r.json.id); refresh();
+  if (r.status !== 200) say(r.json.error, 'no');
+}
+async function watch(id) {
+  watching = id; next = 0; shown = -1; $('feed').replaceChildren(); $('found').replaceChildren(); say('Opening this run…', 'busy');
+  await look(id);
+}
+async function look(id) {
+  if (watching !== id) return;
+  const r = await call(`/ati/explore/run/${id}?from=${next}`);
+  if (watching !== id) return;
+  if (r.status !== 200) { say(r.json.error ?? 'That did not work.', 'no'); if (r.status !== 404) setTimeout(() => look(id), 4000); return; }
+  const run = r.json;
+  run.events.forEach(addEvent); next = run.next;
+  if (run.findings.length !== shown || run.state !== 'running') { shown = run.findings.length; drawFindings(run); }
+  const s = run.stats;
+  if (run.state === 'running') { say(`At work on ${run.name}: ${s.calls} things tried on the shop so far.`, 'busy'); setTimeout(() => look(id), 1500); }
+  else { say(`${run.state === 'done' ? 'Ready' : 'Stopped'}: ${run.name}. ${run.findings.length} ${run.findings.length === 1 ? 'finding' : 'findings'} in ${secs(s.seconds)}, ${s.calls} things tried on the shop${s.model ? `, with ${s.model}` : ''}.`, run.state === 'done' ? 'ok' : 'no'); refresh(); }
+}
+(async () => { await refresh(); const now = state.runs.find((r) => r.state === 'running') ?? state.runs[0]; if (now) watch(now.id); else $('found').replaceChildren(el('p', { class: 'muted', text: 'Pick a service to start.' })); })();
+</script>
+</body>
+</html>

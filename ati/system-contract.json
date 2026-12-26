@@ -1,0 +1,4401 @@
+{
+"source":"Medusa 2.23.2 (MIT), the public Admin and Store contracts, shortened by code",
+"operations":{
+"/admin/api-keys":{
+"get":{
+"does":"List API Keys",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"title",
+"token",
+"type",
+"created_at",
+"updated_at",
+"deleted_at",
+"revoked_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Api Key",
+"body":"{title*, type*:publishable|secret}"
+}
+},
+"/admin/api-keys/{id}":{
+"get":{
+"does":"Get API Key",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update an API Key",
+"query":[
+"fields"
+],
+"body":"{title*}"
+},
+"delete":{
+"does":"Delete an Api Key"
+}
+},
+"/admin/api-keys/{id}/revoke":{
+"post":{
+"does":"Revoke API Key",
+"query":[
+"fields"
+],
+"body":"{revoke_in:number}"
+}
+},
+"/admin/api-keys/{id}/sales-channels":{
+"post":{
+"does":"Manage Sales Channels of a Publishable API Key",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/audit-logs":{
+"get":{
+"does":"List Audit Logs",
+"query":[
+"id",
+"actor_type",
+"actor_id",
+"action",
+"resource_type",
+"resource_id",
+"outcome",
+"q",
+"limit",
+"offset",
+"order",
+"started_at",
+"fields"
+]
+}
+},
+"/admin/audit-logs/{id}":{
+"get":{
+"does":"Get an Audit Log",
+"query":[
+"fields"
+]
+}
+},
+"/admin/campaigns":{
+"get":{
+"does":"List Campaigns",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"with_deleted",
+"q",
+"campaign_identifier",
+"budget"
+]
+},
+"post":{
+"does":"Create Campaign",
+"query":[
+"fields"
+],
+"body":"{name*, campaign_identifier*, description*, budget*:{type*:spend|usage, limit*:number, currency_code*}, starts_at*, ends_at*, promotions:[{id*}], additional_data:object}"
+}
+},
+"/admin/campaigns/{id}":{
+"get":{
+"does":"Get a Campaign",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Campaign",
+"query":[
+"fields"
+],
+"body":"{name, campaign_identifier, description*, budget:{limit*:number}, starts_at*, ends_at*, promotions:[{id*}], additional_data:object}"
+},
+"delete":{
+"does":"Delete a Campaign"
+}
+},
+"/admin/campaigns/{id}/promotions":{
+"post":{
+"does":"Manage the Promotions of a Campaign",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/claims":{
+"get":{
+"does":"List Claims",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"deleted_at",
+"id",
+"order_id",
+"status",
+"created_at",
+"updated_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{type*:refund|replace, order_id*, description, internal_note, reason_id, metadata:object}"
+}
+},
+"/admin/claims/{id}":{
+"get":{
+"does":"Get a Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/cancel":{
+"post":{
+"does":"Cancel a Claim",
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/claims/{id}/claim-items":{
+"post":{
+"does":"Add Claim Items to a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{items:[{id*, quantity*:number, reason:missing_item|wrong_item|production_failure|other, description, internal_note, metadata:object}]}"
+}
+},
+"/admin/claims/{id}/claim-items/{action_id}":{
+"post":{
+"does":"Update a Claim Item",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{quantity:number, reason_id, internal_note}"
+},
+"delete":{
+"does":"Remove a Claim Item from a Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/inbound/items":{
+"post":{
+"does":"Add Inbound Items to a Claim",
+"body":"{items:[{id*, quantity*:number, description, internal_note, reason_id, metadata:object}]}"
+}
+},
+"/admin/claims/{id}/inbound/items/{action_id}":{
+"post":{
+"does":"Update Inbound Items of a Claim",
+"body":"{quantity:number, internal_note, reason_id, metadata:object}"
+},
+"delete":{
+"does":"Remove an Inbound Item from Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/inbound/shipping-method":{
+"post":{
+"does":"Add an Inbound Shipping Method to a Claim",
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/claims/{id}/inbound/shipping-method/{action_id}":{
+"post":{
+"does":"Update Inbound Shipping Method of a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Inbound Shipping Method from Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/outbound/items":{
+"post":{
+"does":"Add Outbound Items to a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{items:[{quantity*:number, internal_note, metadata:object, variant_id*, unit_price:number}]}"
+}
+},
+"/admin/claims/{id}/outbound/items/{action_id}":{
+"post":{
+"does":"Update Outbound Item of a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{quantity:number, reason_id, internal_note}"
+},
+"delete":{
+"does":"Remove an Outbound Item from Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/outbound/shipping-method":{
+"post":{
+"does":"Add Outbound Shipping Methods to a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/claims/{id}/outbound/shipping-method/{action_id}":{
+"post":{
+"does":"Update Outbound Shipping Method of a Claim",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+],
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Outbound Shipping Method from Claim",
+"query":[
+"fields"
+]
+}
+},
+"/admin/claims/{id}/request":{
+"post":{
+"does":"Confirm a Claim Request",
+"query":[
+"fields",
+"id",
+"status",
+"created_at",
+"updated_at",
+"deleted_at"
+]
+},
+"delete":{
+"does":"Cancel Claim Request"
+}
+},
+"/admin/collections":{
+"get":{
+"does":"List Collections",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"deleted_at",
+"q",
+"id",
+"handle",
+"title",
+"created_at",
+"updated_at",
+"with_deleted",
+"external_id"
+]
+},
+"post":{
+"does":"Create Collection",
+"query":[
+"fields"
+],
+"body":"{title*, handle, metadata:object, additional_data:object}"
+}
+},
+"/admin/collections/{id}":{
+"get":{
+"does":"Get a Collection",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Collection",
+"query":[
+"fields"
+],
+"body":"{title, handle, metadata:object, additional_data:object}"
+},
+"delete":{
+"does":"Delete a Collection"
+}
+},
+"/admin/collections/{id}/products":{
+"post":{
+"does":"Manage Products of a Collection",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/currencies":{
+"get":{
+"does":"List Currencies",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"code",
+"with_deleted"
+]
+}
+},
+"/admin/currencies/{code}":{
+"get":{
+"does":"Get a Currency",
+"query":[
+"fields"
+]
+}
+},
+"/admin/customer-groups":{
+"get":{
+"does":"List Customer Groups",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"customers",
+"created_by",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Customer Group",
+"query":[
+"fields"
+],
+"body":"{name*, metadata:object}"
+}
+},
+"/admin/customer-groups/{id}":{
+"get":{
+"does":"Get a Customer Group",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Customer Group",
+"query":[
+"fields"
+],
+"body":"{name, metadata:object}"
+},
+"delete":{
+"does":"Delete a Customer Group"
+}
+},
+"/admin/customer-groups/{id}/customers":{
+"post":{
+"does":"Manage Customers of a Customer Group",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/customers":{
+"get":{
+"does":"List Customers",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"groups",
+"q",
+"id",
+"email",
+"company_name",
+"first_name",
+"last_name",
+"created_by",
+"created_at",
+"updated_at",
+"deleted_at",
+"has_account"
+]
+},
+"post":{
+"does":"Create Customer",
+"query":[
+"fields"
+],
+"body":"{email*, company_name*, first_name*, last_name*, phone*, metadata*:object, additional_data:object}"
+}
+},
+"/admin/customers/export":{
+"post":{
+"does":"Export Customers",
+"query":[
+"groups",
+"has_account",
+"q",
+"id",
+"email",
+"company_name",
+"first_name",
+"last_name",
+"created_by",
+"created_at",
+"updated_at",
+"deleted_at",
+"limit",
+"offset",
+"order",
+"with_deleted"
+],
+"body":"{format:csv|json, batch_size:object}"
+}
+},
+"/admin/customers/{id}":{
+"get":{
+"does":"Get a Customer",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Customer",
+"query":[
+"fields"
+],
+"body":"{email*, company_name*, first_name*, last_name*, phone*, metadata*:object, additional_data:object}"
+},
+"delete":{
+"does":"Delete a Customer"
+}
+},
+"/admin/customers/{id}/addresses":{
+"get":{
+"does":"List Addresses",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"company",
+"city",
+"country_code",
+"province",
+"postal_code",
+"with_deleted"
+]
+},
+"post":{
+"does":"Add a Customer Address",
+"query":[
+"fields"
+],
+"body":"{address_name*, is_default_shipping:boolean, is_default_billing:boolean, company*, first_name*, last_name*, address_1*, address_2*, city*, country_code*, province*, postal_code*, phone*, metadata*:object}"
+}
+},
+"/admin/customers/{id}/addresses/{address_id}":{
+"get":{
+"does":"List Addresses",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Customer's Address",
+"query":[
+"fields"
+],
+"body":"{address_name*, is_default_shipping:boolean, is_default_billing:boolean, company*, first_name*, last_name*, address_1*, address_2*, city*, country_code*, province*, postal_code*, phone*, metadata*:object}"
+},
+"delete":{
+"does":"Remove an Address from Customer",
+"query":[
+"fields"
+]
+}
+},
+"/admin/customers/{id}/customer-groups":{
+"post":{
+"does":"Manage Customer Groups of Customer",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/draft-orders":{
+"get":{
+"does":"List Draft Orders",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"sales_channel_id",
+"region_id",
+"q",
+"created_at",
+"updated_at",
+"customer_id",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Draft Order",
+"query":[
+"fields"
+],
+"body":"{status:completed, sales_channel_id*, email*, customer_id*, billing_address:object, shipping_address:object, items:[{title*, sku*, barcode*, variant_id*, unit_price*:object, quantity*:number, metadata*:object}], region_id*, promo_codes:[string], currency_code*, no_notification_order:boolean, shipping_methods*:[{shipping_method_id, name*, option_id*, data:object, amount*:object}], metadata*:object, additional_data:object}"
+}
+},
+"/admin/draft-orders/{id}":{
+"get":{
+"does":"Get a Draft Order",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Draft Order",
+"query":[
+"fields"
+],
+"body":"{email, shipping_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, billing_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, metadata:object, customer_id, sales_channel_id, locale}"
+},
+"delete":{
+"does":"Delete a Draft Order"
+}
+},
+"/admin/draft-orders/{id}/convert-to-order":{
+"post":{
+"does":"Convert a Draft Order to an Order",
+"body":"{fields}"
+}
+},
+"/admin/draft-orders/{id}/edit":{
+"post":{
+"does":"Create a Draft Order Edit"
+},
+"delete":{
+"does":"Cancel Edit on Draft Order"
+}
+},
+"/admin/draft-orders/{id}/edit/confirm":{
+"post":{
+"does":"Confirm an Edit on a Draft Order"
+}
+},
+"/admin/draft-orders/{id}/edit/items":{
+"post":{
+"does":"Add Item to Draft Order Edit",
+"body":"{items:[{quantity*:number, variant_id, title, unit_price:number, compare_at_unit_price:number, internal_note, allow_backorder:boolean, metadata:object}]}"
+}
+},
+"/admin/draft-orders/{id}/edit/items/item/{item_id}":{
+"post":{
+"does":"Update Existing Item in Draft Order Edit",
+"body":"{quantity*:number, unit_price:number, compare_at_unit_price:number, internal_note, metadata:object}"
+}
+},
+"/admin/draft-orders/{id}/edit/items/{action_id}":{
+"post":{
+"does":"Update New Item in Draft Order Edit",
+"body":"{quantity*:number, unit_price:number, compare_at_unit_price:number, internal_note}"
+},
+"delete":{
+"does":"Remove Item from Draft Order Edit"
+}
+},
+"/admin/draft-orders/{id}/edit/promotions":{
+"post":{
+"does":"Add Promotions to Draft Order Edit",
+"body":"{promo_codes*:[string]}"
+},
+"delete":{
+"does":"Remove Promotions from Draft Order Edit",
+"body":"{promo_codes*:[string]}"
+}
+},
+"/admin/draft-orders/{id}/edit/request":{
+"post":{
+"does":"Request Edit on Draft Order"
+}
+},
+"/admin/draft-orders/{id}/edit/shipping-methods":{
+"post":{
+"does":"Add Shipping Method to Draft Order Edit",
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/draft-orders/{id}/edit/shipping-methods/method/{method_id}":{
+"post":{
+"does":"Update Existing Shipping Method in Draft Order Edit",
+"body":"{shipping_option_id, custom_amount:number, internal_note}"
+},
+"delete":{
+"does":"Remove Shipping Method from Draft Order Edit"
+}
+},
+"/admin/draft-orders/{id}/edit/shipping-methods/{action_id}":{
+"post":{
+"does":"Update New Shipping Method in Draft Order Edit",
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove New Shipping Method from Draft Order"
+}
+},
+"/admin/exchanges":{
+"get":{
+"does":"List Exchanges",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"deleted_at",
+"id",
+"order_id",
+"status",
+"created_at",
+"updated_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Exchange",
+"query":[
+"fields"
+],
+"body":"{order_id*, description, internal_note, metadata:object}"
+}
+},
+"/admin/exchanges/{id}":{
+"get":{
+"does":"Get an Exchange",
+"query":[
+"fields"
+]
+}
+},
+"/admin/exchanges/{id}/cancel":{
+"post":{
+"does":"Cancel an Exchange",
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/exchanges/{id}/inbound/items":{
+"post":{
+"does":"Add Inbound Items to an Exchange",
+"query":[
+"fields"
+],
+"body":"{items:[{id*, quantity*:number, description, internal_note, reason_id, metadata:object}], location_id}"
+}
+},
+"/admin/exchanges/{id}/inbound/items/{action_id}":{
+"post":{
+"does":"Update an Inbount Item of an Exchange",
+"body":"{quantity:number, internal_note, reason_id, metadata:object}"
+},
+"delete":{
+"does":"Remove Inbound Item from Exchange",
+"query":[
+"fields"
+]
+}
+},
+"/admin/exchanges/{id}/inbound/shipping-method":{
+"post":{
+"does":"Add an Inbound Shipping Method to an Exchange",
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/exchanges/{id}/inbound/shipping-method/{action_id}":{
+"post":{
+"does":"Update Inbound Shipping Method of an Exchange",
+"query":[
+"fields"
+],
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Inbound Shipping Method from Exchange",
+"query":[
+"fields"
+]
+}
+},
+"/admin/exchanges/{id}/outbound/items":{
+"post":{
+"does":"Add Outbound Items to Exchange",
+"query":[
+"fields"
+],
+"body":"{items:[{variant_id*, quantity*:number, unit_price:number, internal_note, allow_backorder:boolean, metadata:object}]}"
+}
+},
+"/admin/exchanges/{id}/outbound/items/{action_id}":{
+"post":{
+"does":"Update Outbound Item of an Exchange",
+"query":[
+"fields"
+],
+"body":"{quantity:number, internal_note}"
+},
+"delete":{
+"does":"Remove Outbound Item from Exchange",
+"query":[
+"fields"
+]
+}
+},
+"/admin/exchanges/{id}/outbound/shipping-method":{
+"post":{
+"does":"Add Outbound Shipping Method to Exchange",
+"query":[
+"fields"
+],
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/exchanges/{id}/outbound/shipping-method/{action_id}":{
+"post":{
+"does":"Update Outbound Shipping Method of Exchange",
+"query":[
+"fields"
+],
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Outbound Shipping Method from Exchange",
+"query":[
+"fields"
+]
+}
+},
+"/admin/exchanges/{id}/request":{
+"post":{
+"does":"Confirm an Exchange",
+"query":[
+"fields"
+]
+},
+"delete":{
+"does":"Cancel Exchange Request"
+}
+},
+"/admin/feature-flags":{
+"get":{
+"does":"List Feature Flags"
+}
+},
+"/admin/fulfillment-providers":{
+"get":{
+"does":"List Fulfillment Providers",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"is_enabled",
+"q",
+"stock_location_id",
+"with_deleted"
+]
+}
+},
+"/admin/fulfillment-providers/{id}/options":{
+"get":{
+"does":"List Fulfillment Options"
+}
+},
+"/admin/fulfillment-sets/{id}":{
+"delete":{
+"does":"Delete Fulfillment Set"
+}
+},
+"/admin/fulfillment-sets/{id}/service-zones":{
+"post":{
+"does":"Add a Service Zone to a Fulfillment Set",
+"query":[
+"fields"
+],
+"body":"{name*, geo_zones*:[object]}"
+}
+},
+"/admin/fulfillment-sets/{id}/service-zones/{zone_id}":{
+"get":{
+"does":"Get a Service Zone in a Fulfillment Set",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update the Service Zone of a Fulfillment Set",
+"query":[
+"fields"
+],
+"body":"{name, geo_zones:[object]}"
+},
+"delete":{
+"does":"Remove a Service Zone from Fulfillment Set"
+}
+},
+"/admin/fulfillments":{
+"post":{
+"does":"Create Fulfillment",
+"query":[
+"fields"
+],
+"body":"{location_id*, provider_id*, delivery_address*:{first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object}, items*:[{title*, sku*, quantity*:number, barcode*, line_item_id, inventory_item_id}], labels*:[{tracking_number*, tracking_url*, label_url*}], order_id*, shipping_option_id, data:object, packed_at, shipped_at, delivered_at, canceled_at, metadata:object}"
+}
+},
+"/admin/fulfillments/{id}/cancel":{
+"post":{
+"does":"Cancel a Fulfillment",
+"query":[
+"fields"
+]
+}
+},
+"/admin/fulfillments/{id}/shipment":{
+"post":{
+"does":"Create a Shipment for a Fulfillment",
+"query":[
+"fields"
+],
+"body":"{labels*:[{tracking_number*, tracking_url*, label_url*}]}"
+}
+},
+"/admin/gift-cards":{
+"get":{
+"does":"List Gift Cards",
+"query":[
+"id",
+"customer_id",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"fields",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Gift Card",
+"body":"{code*, value*:number, currency_code*, expires_at*, reference_id*, reference*, line_item_id*, customer_id*, metadata*:object}"
+}
+},
+"/admin/gift-cards/{id}":{
+"get":{
+"does":"Get a Gift Card"
+},
+"post":{
+"does":"Update a Gift Card",
+"body":"{status:pending|redeemed, value:number, customer_id, currency_code, note, expires_at, metadata:object}"
+}
+},
+"/admin/gift-cards/{id}/orders":{
+"get":{
+"does":"List Gift Card's Orders"
+}
+},
+"/admin/index/details":{
+"get":{
+"does":"Get Index Details"
+}
+},
+"/admin/index/sync":{
+"post":{
+"does":"Trigger Index Sync",
+"body":"{strategy*:full|reset}"
+}
+},
+"/admin/inventory-items":{
+"get":{
+"does":"List Inventory Items",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"sku",
+"origin_country",
+"mid_code",
+"hs_code",
+"material",
+"requires_shipping",
+"weight",
+"length",
+"height",
+"width"
+]
+},
+"post":{
+"does":"Create Inventory Item",
+"query":[
+"fields"
+],
+"body":"{sku, hs_code, weight:number, length:number, height:number, width:number, origin_country, mid_code, material, title, description, requires_shipping:boolean, thumbnail, metadata:object}"
+}
+},
+"/admin/inventory-items/export":{
+"post":{
+"does":"Export Inventory Items",
+"query":[
+"id",
+"q",
+"sku",
+"origin_country",
+"mid_code",
+"hs_code",
+"material",
+"requires_shipping",
+"weight",
+"length",
+"height",
+"width",
+"location_levels",
+"limit",
+"offset",
+"order"
+]
+}
+},
+"/admin/inventory-items/location-levels/batch":{
+"post":{
+"does":"Manage Inventory Levels",
+"body":"{create:[{location_id*, inventory_item_id*, stocked_quantity:number, incoming_quantity:number}], update:[{location_id*, inventory_item_id*, stocked_quantity:number, incoming_quantity:number, id}], delete:[string], force:boolean}"
+}
+},
+"/admin/inventory-items/{id}":{
+"get":{
+"does":"Get a Inventory Item",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update an Inventory Item",
+"query":[
+"fields"
+],
+"body":"{sku, hs_code, weight:number, length:number, height:number, width:number, origin_country, mid_code, material, title, description, requires_shipping:boolean, thumbnail, metadata:object}"
+},
+"delete":{
+"does":"Delete Inventory Item"
+}
+},
+"/admin/inventory-items/{id}/location-levels":{
+"get":{
+"does":"List Inventory Levels",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"with_deleted",
+"location_id"
+]
+},
+"post":{
+"does":"Create Inventory Level for Inventory Item",
+"query":[
+"fields"
+],
+"body":"{location_id*, stocked_quantity:number, incoming_quantity:number}"
+}
+},
+"/admin/inventory-items/{id}/location-levels/batch":{
+"post":{
+"does":"Manage Inventory Levels of Inventory Item",
+"body":"{create:[{location_id*, stocked_quantity:number, incoming_quantity:number}], update:[{stocked_quantity:number, incoming_quantity:number, location_id*, id}], delete:[string], force:boolean}"
+}
+},
+"/admin/inventory-items/{id}/location-levels/{location_id}":{
+"post":{
+"does":"Update an Inventory Level of an Inventory Item",
+"query":[
+"fields"
+],
+"body":"{stocked_quantity:number, incoming_quantity:number}"
+},
+"delete":{
+"does":"Remove Inventory Level of Inventory Item",
+"query":[
+"fields"
+]
+}
+},
+"/admin/invites":{
+"get":{
+"does":"List Invites",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"email",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Invite",
+"query":[
+"fields"
+],
+"body":"{email*, metadata:object, roles:[{role_id*, scopes:[object]}]}"
+}
+},
+"/admin/invites/accept":{
+"post":{
+"does":"Accept Invite",
+"query":[
+"token*",
+"fields"
+],
+"body":"{email, first_name, last_name}"
+}
+},
+"/admin/invites/{id}":{
+"get":{
+"does":"Get an Invite",
+"query":[
+"fields"
+]
+},
+"delete":{
+"does":"Delete Invite"
+}
+},
+"/admin/invites/{id}/resend":{
+"post":{
+"does":"Refresh Invite Token",
+"query":[
+"fields"
+]
+}
+},
+"/admin/layouts/configurations":{
+"get":{
+"does":"List Layout Configurations",
+"query":[
+"id",
+"zone",
+"user_id",
+"is_system_default",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/admin/layouts/{zone}/configuration":{
+"get":{
+"does":"List Layout Configurations"
+},
+"post":{
+"does":"Add Layout Configuration",
+"body":"{is_default:boolean, configuration*:{widgets*:object}}"
+},
+"delete":{
+"does":"Clear Configuration of Layout"
+}
+},
+"/admin/locales":{
+"get":{
+"does":"List Locales",
+"query":[
+"q",
+"code",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/admin/locales/{code}":{
+"get":{
+"does":"Get a Locale",
+"query":[
+"fields"
+]
+}
+},
+"/admin/modules":{
+"get":{
+"does":"List Modules"
+}
+},
+"/admin/notifications":{
+"get":{
+"does":"List Notifications",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"channel",
+"with_deleted",
+"to"
+]
+}
+},
+"/admin/notifications/{id}":{
+"get":{
+"does":"Get a Notification",
+"query":[
+"fields"
+]
+}
+},
+"/admin/order-changes/{id}":{
+"post":{
+"does":"Update an Order Change",
+"query":[
+"created_at",
+"updated_at",
+"deleted_at",
+"id",
+"status",
+"change_type",
+"fields"
+],
+"body":"{carry_over_promotions:boolean, internal_note}"
+}
+},
+"/admin/order-edits":{
+"post":{
+"does":"Create Order Edit",
+"body":"{order_id*, description, internal_note, metadata:object}"
+}
+},
+"/admin/order-edits/{id}":{
+"delete":{
+"does":"Cancel Order Edit"
+}
+},
+"/admin/order-edits/{id}/confirm":{
+"post":{
+"does":"Confirm Order Edit"
+}
+},
+"/admin/order-edits/{id}/items":{
+"post":{
+"does":"Add Items to Order Edit",
+"body":"{items:[{variant_id*, quantity*:number, unit_price:number, internal_note, allow_backorder:boolean, metadata:object, compare_at_unit_price:number}]}"
+}
+},
+"/admin/order-edits/{id}/items/item/{item_id}":{
+"post":{
+"does":"Update Order Item Quantity of Order Edit",
+"body":"{quantity*:number, internal_note, unit_price:number, compare_at_unit_price:number, metadata:object}"
+}
+},
+"/admin/order-edits/{id}/items/{action_id}":{
+"post":{
+"does":"Update an Item in an Order Edit",
+"body":"{quantity:number, internal_note, unit_price:number, compare_at_unit_price:number}"
+},
+"delete":{
+"does":"Remove Item from Order Edit"
+}
+},
+"/admin/order-edits/{id}/request":{
+"post":{
+"does":"Request Order Edit",
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/order-edits/{id}/shipping-method":{
+"post":{
+"does":"Add Shipping Method to Order Edit",
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/order-edits/{id}/shipping-method/{action_id}":{
+"post":{
+"does":"Update Shipping Method of an Order Edit",
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Shipping Method from Order Edit"
+}
+},
+"/admin/orders":{
+"get":{
+"does":"List Orders",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"status",
+"sales_channel_id",
+"region_id",
+"q",
+"created_at",
+"updated_at",
+"customer_id",
+"with_deleted"
+]
+}
+},
+"/admin/orders/export":{
+"post":{
+"does":"Export Orders",
+"query":[
+"id",
+"sales_channel_id",
+"region_id",
+"customer_id",
+"q",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields",
+"status"
+]
+}
+},
+"/admin/orders/{id}":{
+"get":{
+"does":"Get an Order",
+"query":[
+"fields",
+"version"
+]
+},
+"post":{
+"does":"Update Order",
+"query":[
+"version",
+"fields"
+],
+"body":"{email, shipping_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, billing_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, metadata:object, locale}"
+}
+},
+"/admin/orders/{id}/archive":{
+"post":{
+"does":"Archive an Order",
+"query":[
+"fields",
+"version"
+]
+}
+},
+"/admin/orders/{id}/cancel":{
+"post":{
+"does":"Cancel Order",
+"query":[
+"fields",
+"version"
+]
+}
+},
+"/admin/orders/{id}/changes":{
+"get":{
+"does":"List Changes on an Order",
+"query":[
+"fields",
+"created_at",
+"updated_at",
+"deleted_at",
+"id",
+"status",
+"change_type"
+]
+}
+},
+"/admin/orders/{id}/complete":{
+"post":{
+"does":"Complete Order",
+"query":[
+"fields",
+"version"
+],
+"body":"{additional_data:object}"
+}
+},
+"/admin/orders/{id}/credit-lines":{
+"post":{
+"does":"Create Credit Line for Order",
+"query":[
+"fields",
+"version"
+],
+"body":"{amount*:number, reference*, reference_id*, metadata:object}"
+}
+},
+"/admin/orders/{id}/fulfillments":{
+"post":{
+"does":"Create an Order Fulfillment",
+"query":[
+"fields",
+"version"
+],
+"body":"{items*:[{id*, quantity*:number}], location_id*, no_notification:boolean, delivery_address:{first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object}, metadata*:object, additional_data:object}"
+}
+},
+"/admin/orders/{id}/fulfillments/{fulfillment_id}/cancel":{
+"post":{
+"does":"Cancel Fulfillment",
+"body":"{no_notification:boolean, additional_data:object}"
+}
+},
+"/admin/orders/{id}/fulfillments/{fulfillment_id}/mark-as-delivered":{
+"post":{
+"does":"Mark a Fulfillment as Delivered.",
+"query":[
+"fields",
+"version"
+],
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/orders/{id}/fulfillments/{fulfillment_id}/shipments":{
+"post":{
+"does":"Create Shipment for an Order's Fulfillment",
+"query":[
+"fields",
+"version"
+],
+"body":"{items*:[{id*, quantity*:number}], labels:[{tracking_number*, tracking_url*, label_url*}], no_notification:boolean, metadata*:object, additional_data:object}"
+}
+},
+"/admin/orders/{id}/line-items":{
+"get":{
+"does":"List Line Items",
+"query":[
+"fields",
+"id",
+"item_id",
+"version"
+]
+}
+},
+"/admin/orders/{id}/payment-sessions/authorize":{
+"post":{
+"does":"Authorize Payment Session",
+"body":"{payment_session_id*}"
+}
+},
+"/admin/orders/{id}/preview":{
+"get":{
+"does":"Get Preview"
+}
+},
+"/admin/orders/{id}/shipping-options":{
+"get":{
+"does":"List Shipping Options for Order"
+}
+},
+"/admin/orders/{id}/transfer":{
+"post":{
+"does":"Request Order Transfer",
+"query":[
+"fields",
+"version"
+],
+"body":"{customer_id*, description, internal_note, update_order_email:boolean}"
+}
+},
+"/admin/orders/{id}/transfer/cancel":{
+"post":{
+"does":"Cancel Transfer Request",
+"query":[
+"fields",
+"version"
+]
+}
+},
+"/admin/orders/{id}/transfer/guest":{
+"post":{
+"does":"Transfer Order to Guest Customer",
+"query":[
+"version",
+"fields"
+],
+"body":"{email*, internal_note, description}"
+}
+},
+"/admin/payment-collections":{
+"post":{
+"does":"Create Payment Collection",
+"query":[
+"fields"
+],
+"body":"{order_id*, amount*:number}"
+}
+},
+"/admin/payment-collections/{id}":{
+"delete":{
+"does":"Delete a Payment Collection"
+}
+},
+"/admin/payment-collections/{id}/mark-as-paid":{
+"post":{
+"does":"Mark a Payment Collection as Paid",
+"query":[
+"fields"
+],
+"body":"{order_id*, provider_id}"
+}
+},
+"/admin/payment-collections/{id}/payment-sessions":{
+"post":{
+"does":"Initialize Payment Session in Payment Collection",
+"query":[
+"fields"
+],
+"body":"{provider_id*, data:object}"
+}
+},
+"/admin/payments":{
+"get":{
+"does":"List Payments",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"payment_session_id",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+}
+},
+"/admin/payments/payment-providers":{
+"get":{
+"does":"List Payment Providers",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id*",
+"is_enabled",
+"with_deleted"
+]
+}
+},
+"/admin/payments/{id}":{
+"get":{
+"does":"Get a Payment",
+"query":[
+"fields"
+]
+}
+},
+"/admin/payments/{id}/capture":{
+"post":{
+"does":"Capture Payment",
+"query":[
+"fields"
+],
+"body":"{amount:number}"
+}
+},
+"/admin/payments/{id}/refund":{
+"post":{
+"does":"Refund Payment",
+"query":[
+"fields"
+],
+"body":"{amount:number, refund_reason_id, note, idempotency_key}"
+}
+},
+"/admin/plugins":{
+"get":{
+"does":"List Plugins"
+}
+},
+"/admin/price-lists":{
+"get":{
+"does":"List Price Lists",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"starts_at",
+"ends_at",
+"status",
+"rules_count",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Price List",
+"query":[
+"fields",
+"q",
+"id",
+"starts_at",
+"ends_at",
+"status",
+"rules_count",
+"limit",
+"offset",
+"order",
+"with_deleted"
+],
+"body":"{title*, description*, starts_at, ends_at, status:active|draft, type:sale|override, rules:object, prices:[{currency_code*, amount*:number, variant_id*, min_quantity:number, max_quantity:number, rules:object}], metadata:object}"
+}
+},
+"/admin/price-lists/{id}":{
+"get":{
+"does":"Get a Price List",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Price List",
+"query":[
+"fields"
+],
+"body":"{title, description, starts_at, ends_at, status:active|draft, type:sale|override, rules:object, metadata:object}"
+},
+"delete":{
+"does":"Delete a Price List"
+}
+},
+"/admin/price-lists/{id}/prices":{
+"get":{
+"does":"List Prices for a Price List",
+"query":[
+"fields"
+]
+}
+},
+"/admin/price-lists/{id}/prices/batch":{
+"post":{
+"does":"Manage Prices in Price List",
+"query":[
+"fields"
+],
+"body":"{create:[{currency_code*, amount*:number, variant_id*, min_quantity:number, max_quantity:number, rules:object}], update:[{id*, currency_code, amount:number, variant_id*, min_quantity:number, max_quantity:number, rules:object}], delete:[string]}"
+}
+},
+"/admin/price-lists/{id}/products":{
+"post":{
+"does":"Remove Products from Price List",
+"query":[
+"fields"
+],
+"body":"{remove:[string]}"
+}
+},
+"/admin/price-preferences":{
+"get":{
+"does":"List Price Preferences",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"attribute",
+"value",
+"q",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Price Preference",
+"query":[
+"fields"
+],
+"body":"{attribute*, value*, is_tax_inclusive:boolean}"
+}
+},
+"/admin/price-preferences/{id}":{
+"get":{
+"does":"Get a Price Preference",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Price Preference",
+"query":[
+"fields"
+],
+"body":"{attribute, value, is_tax_inclusive:boolean}"
+},
+"delete":{
+"does":"Delete a Price Preference"
+}
+},
+"/admin/product-categories":{
+"get":{
+"does":"List Product Categories",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"description",
+"handle",
+"parent_category_id",
+"include_ancestors_tree",
+"include_descendants_tree",
+"is_internal",
+"is_active",
+"created_at",
+"updated_at",
+"deleted_at"
+]
+},
+"post":{
+"does":"Create Product Category",
+"query":[
+"fields",
+"include_ancestors_tree",
+"include_descendants_tree"
+],
+"body":"{name*, description, handle, is_internal:boolean, is_active:boolean, parent_category_id, rank:number, metadata:object, external_id}"
+}
+},
+"/admin/product-categories/{id}":{
+"get":{
+"does":"Get a Product Category",
+"query":[
+"fields",
+"include_ancestors_tree",
+"include_descendants_tree",
+"is_internal",
+"is_active",
+"q",
+"id",
+"description",
+"parent_category_id",
+"handle",
+"created_at",
+"updated_at",
+"deleted_at",
+"limit",
+"offset",
+"order"
+]
+},
+"post":{
+"does":"Update a Product Category",
+"query":[
+"fields",
+"include_ancestors_tree",
+"include_descendants_tree"
+],
+"body":"{name, description, handle, is_internal:boolean, is_active:boolean, parent_category_id, metadata:object, rank:number, external_id}"
+},
+"delete":{
+"does":"Delete a Product Category"
+}
+},
+"/admin/product-categories/{id}/products":{
+"post":{
+"does":"Manage Products in Product Category",
+"query":[
+"fields",
+"include_ancestors_tree",
+"include_descendants_tree"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/product-options":{
+"get":{
+"does":"List Product Options",
+"query":[
+"title",
+"created_at",
+"updated_at",
+"deleted_at",
+"order",
+"q",
+"is_exclusive",
+"limit",
+"offset",
+"with_deleted",
+"fields",
+"id"
+]
+},
+"post":{
+"does":"Create Product Option",
+"body":"{title*, values*:[string], ranks:object, is_exclusive:boolean}"
+}
+},
+"/admin/product-options/{id}":{
+"get":{
+"does":"Get a Product Option",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Product Option",
+"body":"{title, values:[string], id, ranks:object, is_exclusive:boolean, metadata:object}"
+},
+"delete":{
+"does":"Delete a Product Option"
+}
+},
+"/admin/product-options/{id}/values":{
+"get":{
+"does":"List Product Option Values",
+"query":[
+"q",
+"id",
+"value",
+"option_id",
+"created_at",
+"updated_at",
+"deleted_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/admin/product-options/{id}/values/{value_id}":{
+"get":{
+"does":"Get Product Option Value",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update Product Option Value",
+"body":"{value, metadata:object}"
+},
+"delete":{
+"does":"Remove Value from Product Option"
+}
+},
+"/admin/product-tags":{
+"get":{
+"does":"List Product Tags",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"value",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"external_id"
+]
+},
+"post":{
+"does":"Create Product Tag",
+"query":[
+"fields"
+],
+"body":"{value*, metadata:object, external_id}"
+}
+},
+"/admin/product-tags/{id}":{
+"get":{
+"does":"Get a Product Tag",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Product Tag",
+"query":[
+"fields"
+],
+"body":"{value, metadata:object, external_id}"
+},
+"delete":{
+"does":"Delete a Product Tag"
+}
+},
+"/admin/product-types":{
+"get":{
+"does":"List Product Types",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"value",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"external_id"
+]
+},
+"post":{
+"does":"Create Product Type",
+"query":[
+"fields"
+],
+"body":"{metadata:object, value*, external_id}"
+}
+},
+"/admin/product-types/{id}":{
+"get":{
+"does":"Get a Product Type",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Product Type",
+"query":[
+"fields"
+],
+"body":"{value, metadata:object, external_id}"
+},
+"delete":{
+"does":"Delete a Product Type"
+}
+},
+"/admin/product-variants":{
+"get":{
+"does":"List Product Variants",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"manage_inventory",
+"allow_backorder",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"ean",
+"upc",
+"barcode",
+"sku"
+]
+}
+},
+"/admin/products":{
+"get":{
+"does":"List Products",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"price_list_id",
+"q",
+"status",
+"sales_channel_id",
+"title",
+"handle",
+"id",
+"is_giftcard",
+"type_id",
+"category_id",
+"created_at",
+"updated_at"
+]
+},
+"post":{
+"does":"Create Product",
+"query":[
+"fields"
+],
+"body":"{title*, subtitle, description, is_giftcard:boolean, discountable:boolean, images:[{url*}], thumbnail, handle, status:draft|proposed|published|rejected, type_id, collection_id, categories:[{id*}], tags:[{id*}], options:[object]}"
+}
+},
+"/admin/products/batch":{
+"post":{
+"does":"Manage Products",
+"query":[
+"fields"
+],
+"body":"{create:[{title*, subtitle, description, is_giftcard:boolean, discountable:boolean, images:[object], thumbnail, handle, status:draft|proposed|published|rejected, type_id, collection_id, categories:[object], tags:[object], options:[object]}], update:[{title, subtitle, description, is_giftcard:boolean, discountable:boolean, images:[object], thumbnail, handle, status:draft|proposed|published|rejected, type_id, collection_id, categories:[object], tags:[object], variants:[object]}], delete:[string]}"
+}
+},
+"/admin/products/export":{
+"post":{
+"does":"Export Products",
+"query":[
+"fields",
+"tags",
+"variants",
+"title",
+"status",
+"id",
+"sales_channel_id",
+"created_at",
+"updated_at",
+"handle",
+"is_giftcard",
+"collection_id",
+"type_id",
+"deleted_at",
+"order",
+"q"
+]
+}
+},
+"/admin/products/import":{
+"post":{
+"does":"Create Product Import",
+"body":"{file*:object}"
+}
+},
+"/admin/products/import/{transaction_id}/confirm":{
+"post":{
+"does":"Confirm Product Import"
+}
+},
+"/admin/products/imports":{
+"post":{
+"does":"Create Product Import",
+"body":"{file_key*, originalname*, extension*, size*:number, mime_type*}"
+}
+},
+"/admin/products/imports/{transaction_id}/confirm":{
+"post":{
+"does":"Confirm Product Import"
+}
+},
+"/admin/products/{id}":{
+"get":{
+"does":"Get a Product",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Product",
+"query":[
+"fields"
+],
+"body":"{title, subtitle, description, is_giftcard:boolean, discountable:boolean, images:[{url*}], thumbnail, handle, status:draft|proposed|published|rejected, type_id, collection_id, categories:[{id*}], tags:[{id*}], options:[{title, values:[string], id, ranks:object, is_exclusive:boolean, metadata:object}]}"
+},
+"delete":{
+"does":"Delete a Product"
+}
+},
+"/admin/products/{id}/images/{image_id}/variants/batch":{
+"post":{
+"does":"Manage Variants of Product Image",
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/products/{id}/options":{
+"get":{
+"does":"List a Product's Options",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"title",
+"with_deleted",
+"is_exclusive"
+]
+}
+},
+"/admin/products/{id}/options/batch":{
+"post":{
+"does":"Add Options to Product",
+"body":"{add:[object], remove:[string], update:[{product_option_id*, add:[object], remove:[string]}]}"
+}
+},
+"/admin/products/{id}/variants":{
+"get":{
+"does":"List Variants of a Product",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"manage_inventory",
+"allow_backorder",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"ean",
+"upc",
+"barcode",
+"sku"
+]
+},
+"post":{
+"does":"Create a Product Variant",
+"query":[
+"fields"
+],
+"body":"{title*, sku, ean, upc, barcode, hs_code, mid_code, allow_backorder:boolean, manage_inventory:boolean, variant_rank:number, weight:number, length:number, height:number, width:number}"
+}
+},
+"/admin/products/{id}/variants/batch":{
+"post":{
+"does":"Manage Variants in a Product",
+"query":[
+"fields"
+],
+"body":"{create:[{title*, sku, ean, upc, barcode, hs_code, mid_code, allow_backorder:boolean, manage_inventory:boolean, variant_rank:number, weight:number, length:number, height:number, width:number}], update:[{title, sku, ean, upc, barcode, hs_code, mid_code, allow_backorder:boolean, manage_inventory:boolean, variant_rank:number, weight:number, length:number, height:number, width:number}], delete:[string]}"
+}
+},
+"/admin/products/{id}/variants/inventory-items/batch":{
+"post":{
+"does":"Manage Variants Inventory in a Product",
+"body":"{create:[{required_quantity*:number, inventory_item_id*, variant_id*}], update:[{required_quantity*:number, inventory_item_id*, variant_id*}], delete:[{inventory_item_id*, variant_id*}]}"
+}
+},
+"/admin/products/{id}/variants/{variant_id}":{
+"get":{
+"does":"Get Variant of a Product",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Product Variant",
+"query":[
+"fields"
+],
+"body":"{title, sku, ean, upc, barcode, hs_code, mid_code, allow_backorder:boolean, manage_inventory:boolean, variant_rank:number, weight:number, length:number, height:number, width:number}"
+},
+"delete":{
+"does":"Delete Product Variant",
+"query":[
+"fields"
+]
+}
+},
+"/admin/products/{id}/variants/{variant_id}/images/batch":{
+"post":{
+"does":"Manage Images of Product Variant",
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/products/{id}/variants/{variant_id}/inventory-items":{
+"post":{
+"does":"Associate Variant with Inventory Item",
+"query":[
+"fields"
+],
+"body":"{required_quantity*:number, inventory_item_id*}"
+}
+},
+"/admin/products/{id}/variants/{variant_id}/inventory-items/{inventory_item_id}":{
+"post":{
+"does":"Update Product Variant's Inventory Details",
+"query":[
+"fields"
+],
+"body":"{required_quantity*:number}"
+},
+"delete":{
+"does":"Remove Inventory Item Association with Product Variant",
+"query":[
+"fields"
+]
+}
+},
+"/admin/promotions":{
+"get":{
+"does":"List Promotions",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"code",
+"campaign_id",
+"application_method",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"id"
+]
+},
+"post":{
+"does":"Create Promotion",
+"query":[
+"fields"
+],
+"body":"{code*, is_automatic:boolean, type*:standard|buyget, campaign_id*, campaign:{name*, campaign_identifier*, description*, budget*:object, starts_at*, ends_at*}, application_method*:{description*, value*:number, currency_code*, max_quantity*:number, type*:fixed|percentage, target_type*:order|shipping_methods|items, allocation:each|across, target_rules:[object], buy_rules:[object], apply_to_quantity*:number, buy_rules_min_quantity*:number}, rules:[{operator*:gte|lte|gt|lt|eq|ne|in, description*, attribute*, values*:object}], additional_data:object}"
+}
+},
+"/admin/promotions/rule-attribute-options/{rule_type}":{
+"get":{
+"does":"List Rule Attribute Options of a Rule Type",
+"query":[
+"promotion_type",
+"application_method_type",
+"application_method_target_type"
+]
+}
+},
+"/admin/promotions/rule-value-options/{rule_type}/{rule_attribute_id}":{
+"get":{
+"does":"List Rule Values Given a Rule Attribute",
+"query":[
+"offset",
+"limit",
+"order",
+"with_deleted",
+"application_method_target_type",
+"q",
+"value",
+"fields"
+]
+}
+},
+"/admin/promotions/{id}":{
+"get":{
+"does":"Get a Promotion",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Promotion",
+"query":[
+"fields"
+],
+"body":"{code, is_automatic:boolean, type:standard|buyget, campaign_id*, application_method:{id*, description*, value:number, max_quantity*:number, currency_code*, type:fixed|percentage, target_type:order|shipping_methods|items, allocation:each|across, apply_to_quantity*:number, buy_rules_min_quantity*:number}, additional_data:object}"
+},
+"delete":{
+"does":"Delete a Promotion"
+}
+},
+"/admin/promotions/{id}/buy-rules/batch":{
+"post":{
+"does":"Manage the Buy Rules of a Promotion",
+"query":[
+"promotion_type",
+"application_method_type",
+"application_method_target_type"
+],
+"body":"{create:[{operator*:gte|lte|gt|lt|eq|ne|in, description, attribute*, values*:object}], update:[{id*, operator:gte|lte|gt|lt|eq|ne|in, description, attribute, values*:object}], delete:[string]}"
+}
+},
+"/admin/promotions/{id}/rules/batch":{
+"post":{
+"does":"Manage a Promotion's Rules",
+"query":[
+"promotion_type",
+"application_method_type",
+"application_method_target_type"
+],
+"body":"{create:[{operator*:gte|lte|gt|lt|eq|ne|in, description, attribute*, values*:object}], update:[{id*, operator:gte|lte|gt|lt|eq|ne|in, description, attribute, values*:object}], delete:[string]}"
+}
+},
+"/admin/promotions/{id}/target-rules/batch":{
+"post":{
+"does":"Manage Target Rules of a Promotion",
+"query":[
+"promotion_type",
+"application_method_type",
+"application_method_target_type"
+],
+"body":"{create:[{operator*:gte|lte|gt|lt|eq|ne|in, description, attribute*, values*:object}], update:[{id*, operator:gte|lte|gt|lt|eq|ne|in, description, attribute, values*:object}], delete:[string]}"
+}
+},
+"/admin/promotions/{id}/{rule_type}":{
+"get":{
+"does":"List Rules of a Promotion",
+"query":[
+"fields",
+"promotion_type",
+"application_method_type",
+"application_method_target_type"
+]
+}
+},
+"/admin/property-labels":{
+"get":{
+"does":"List Property Labels",
+"query":[
+"entity",
+"property",
+"q",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+},
+"post":{
+"does":"Create Property Label",
+"body":"{entity*, property*, label*, description}"
+}
+},
+"/admin/property-labels/batch":{
+"post":{
+"does":"Create Property Label",
+"body":"{create:[{entity*, property*, label*, description}], update:[{id*, label, description}], delete:[string]}"
+}
+},
+"/admin/property-labels/{id}":{
+"get":{
+"does":"Get a Property Label"
+},
+"post":{
+"does":"Update a Property Label",
+"body":"{label, description}"
+},
+"delete":{
+"does":"Delete a Property Label"
+}
+},
+"/admin/refund-reasons":{
+"get":{
+"does":"List Refund Reasons",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"q",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Refund Reason",
+"query":[
+"fields"
+],
+"body":"{label*, description, code*}"
+}
+},
+"/admin/refund-reasons/{id}":{
+"get":{
+"does":"Get a Refund Reason",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Refund Reason",
+"query":[
+"fields"
+],
+"body":"{label, description, code}"
+},
+"delete":{
+"does":"Delete a Refund Reason"
+}
+},
+"/admin/regions":{
+"get":{
+"does":"List Regions",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"created_at",
+"updated_at",
+"deleted_at",
+"currency_code",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Region",
+"query":[
+"fields"
+],
+"body":"{name*, currency_code*, countries:[string], automatic_taxes:boolean, is_tax_inclusive:boolean, payment_providers:[string], metadata:object}"
+}
+},
+"/admin/regions/{id}":{
+"get":{
+"does":"Get a Region",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Region",
+"query":[
+"fields"
+],
+"body":"{name, currency_code, countries:[string], automatic_taxes:boolean, payment_providers:[string], metadata:object, is_tax_inclusive:boolean}"
+},
+"delete":{
+"does":"Delete a Region"
+}
+},
+"/admin/reservations":{
+"get":{
+"does":"List Reservations",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"location_id",
+"inventory_item_id",
+"line_item_id",
+"created_by",
+"description",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted",
+"q",
+"quantity"
+]
+},
+"post":{
+"does":"Create Reservation",
+"query":[
+"fields"
+],
+"body":"{line_item_id, location_id*, inventory_item_id*, quantity*:number, description, metadata:object}"
+}
+},
+"/admin/reservations/{id}":{
+"get":{
+"does":"Get a Reservation",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Reservation",
+"query":[
+"fields"
+],
+"body":"{location_id, quantity:number, description, metadata:object}"
+},
+"delete":{
+"does":"Delete a Reservation"
+}
+},
+"/admin/return-reasons":{
+"get":{
+"does":"List Return Reasons",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"value",
+"label",
+"description",
+"parent_return_reason_id",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Return Reason",
+"query":[
+"fields"
+],
+"body":"{value*, label*, description, parent_return_reason_id, metadata:object}"
+}
+},
+"/admin/return-reasons/{id}":{
+"get":{
+"does":"Get a Return Reason",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Return Reason",
+"query":[
+"fields"
+],
+"body":"{label*, value*, description, metadata:object}"
+},
+"delete":{
+"does":"Delete a Return Reason"
+}
+},
+"/admin/returns":{
+"get":{
+"does":"List Returns",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"status",
+"created_at",
+"updated_at",
+"with_deleted",
+"order_id"
+]
+},
+"post":{
+"does":"Create Return",
+"query":[
+"fields"
+],
+"body":"{order_id*, location_id, description, internal_note, no_notification:boolean, metadata:object}"
+}
+},
+"/admin/returns/{id}":{
+"get":{
+"does":"Get a Return",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Return",
+"query":[
+"fields"
+],
+"body":"{location_id, no_notification:boolean, metadata:object}"
+}
+},
+"/admin/returns/{id}/cancel":{
+"post":{
+"does":"Cancel a return.",
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/returns/{id}/dismiss-items":{
+"post":{
+"does":"Add Damaged Items to Return",
+"query":[
+"fields"
+],
+"body":"{items:[{id*, quantity*:number, internal_note}]}"
+}
+},
+"/admin/returns/{id}/dismiss-items/{action_id}":{
+"post":{
+"does":"Update Damaged Item of Return",
+"query":[
+"fields"
+],
+"body":"{quantity:number, internal_note}"
+},
+"delete":{
+"does":"Remove Damaged Item from Return",
+"query":[
+"fields",
+"id",
+"order_id",
+"status",
+"updated_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"created_at"
+]
+}
+},
+"/admin/returns/{id}/receive":{
+"post":{
+"does":"Start Return Receival",
+"query":[
+"fields"
+],
+"body":"{internal_note, description, metadata:object}"
+},
+"delete":{
+"does":"Cancel Return Receival"
+}
+},
+"/admin/returns/{id}/receive-items":{
+"post":{
+"does":"Add Received Items to Return",
+"query":[
+"fields"
+],
+"body":"{items:[{id*, quantity*:number, description, internal_note}]}"
+}
+},
+"/admin/returns/{id}/receive-items/{action_id}":{
+"post":{
+"does":"Update a Received Item in a Return",
+"query":[
+"fields"
+],
+"body":"{quantity:number, internal_note}"
+},
+"delete":{
+"does":"Remove a Received Item from Return",
+"query":[
+"fields",
+"id",
+"order_id",
+"status",
+"updated_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"created_at"
+]
+}
+},
+"/admin/returns/{id}/receive/confirm":{
+"post":{
+"does":"Confirm Return Receival",
+"query":[
+"fields"
+],
+"body":"{no_notification:boolean}"
+}
+},
+"/admin/returns/{id}/request":{
+"post":{
+"does":"Confirm Return Request",
+"query":[
+"fields"
+],
+"body":"{no_notification:boolean}"
+},
+"delete":{
+"does":"Cancel Return Request"
+}
+},
+"/admin/returns/{id}/request-items":{
+"post":{
+"does":"Add Requested Items to Return",
+"query":[
+"fields"
+],
+"body":"{items*:[{id*, quantity*:number, description, internal_note, metadata:object}]}"
+}
+},
+"/admin/returns/{id}/request-items/{action_id}":{
+"post":{
+"does":"Update Requested Item in Return",
+"query":[
+"fields"
+],
+"body":"{quantity:number, internal_note, reason_id, metadata:object}"
+},
+"delete":{
+"does":"Remove Item from Return",
+"query":[
+"fields",
+"id",
+"order_id",
+"status",
+"updated_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"created_at"
+]
+}
+},
+"/admin/returns/{id}/shipping-method":{
+"post":{
+"does":"Add a Shipping Method to a Return",
+"query":[
+"fields"
+],
+"body":"{shipping_option_id*, custom_amount:number, description, internal_note, metadata:object}"
+}
+},
+"/admin/returns/{id}/shipping-method/{action_id}":{
+"post":{
+"does":"Update a Shipping Method of a Return",
+"query":[
+"fields"
+],
+"body":"{custom_amount:number, internal_note, metadata:object}"
+},
+"delete":{
+"does":"Remove Shipping Method from Return",
+"query":[
+"fields",
+"id",
+"order_id",
+"status",
+"updated_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"created_at"
+]
+}
+},
+"/admin/sales-channels":{
+"get":{
+"does":"List Sales Channels",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"description",
+"is_disabled",
+"created_at",
+"updated_at",
+"deleted_at",
+"location_id",
+"publishable_key_id",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Sales Channel",
+"query":[
+"fields"
+],
+"body":"{name*, description, is_disabled:boolean, metadata:object}"
+}
+},
+"/admin/sales-channels/{id}":{
+"get":{
+"does":"Get a Sales Channel",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Sales Channel",
+"query":[
+"fields"
+],
+"body":"{name, description, is_disabled:boolean, metadata:object}"
+},
+"delete":{
+"does":"Delete a Sales Channel"
+}
+},
+"/admin/sales-channels/{id}/products":{
+"post":{
+"does":"Manage Products in Sales Channel",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/search":{
+"get":{
+"does":"Search Admin",
+"query":[
+"q",
+"entity",
+"limit",
+"offset"
+]
+}
+},
+"/admin/search-indexes":{
+"get":{
+"does":"List Search Indexes"
+}
+},
+"/admin/search-indexes/{id}":{
+"delete":{
+"does":"Delete a Search Index"
+}
+},
+"/admin/search-indexes/{id}/reindex":{
+"post":{
+"does":"Reindex a Search Index",
+"body":"{since, filters:object, strategy:swap|in_place}"
+}
+},
+"/admin/shipping-option-types":{
+"get":{
+"does":"List Shipping Option Types",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"with_deleted",
+"q",
+"id",
+"label",
+"code",
+"created_at",
+"updated_at",
+"deleted_at",
+"description"
+]
+},
+"post":{
+"does":"Create Shipping Option Type",
+"query":[
+"fields"
+],
+"body":"{label*, description, code*}"
+}
+},
+"/admin/shipping-option-types/{id}":{
+"get":{
+"does":"Get a Shipping Option Type",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Shipping Option Type",
+"query":[
+"fields"
+],
+"body":"{code, description, label}"
+},
+"delete":{
+"does":"Delete a Shipping Option Type"
+}
+},
+"/admin/shipping-options":{
+"get":{
+"does":"List Shipping Options",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"q",
+"service_zone_id",
+"shipping_profile_id",
+"provider_id",
+"shipping_option_type_id",
+"created_at",
+"updated_at",
+"deleted_at",
+"stock_location_id",
+"is_return",
+"admin_only"
+]
+},
+"post":{
+"does":"Create Shipping Option",
+"query":[
+"fields"
+],
+"body":"object"
+}
+},
+"/admin/shipping-options/{id}":{
+"get":{
+"does":"Get a Shipping Option",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Shipping Option",
+"query":[
+"fields"
+],
+"body":"{name, data:object, price_type:flat|calculated, provider_id, shipping_profile_id, type:{label*, description, code*}, type_id, prices:[object], rules:[object], metadata:object}"
+},
+"delete":{
+"does":"Delete a Shipping Option"
+}
+},
+"/admin/shipping-options/{id}/rules/batch":{
+"post":{
+"does":"Manage the Rules of a Shipping Option",
+"query":[
+"fields"
+],
+"body":"{create:[{operator*:gt|lt|eq|ne|in|lte|gte|nin, attribute*, value*:object}], update:[{id*, operator*:gt|lt|eq|ne|in|lte|gte|nin, attribute*, value*:object}], delete:[string]}"
+}
+},
+"/admin/shipping-profiles":{
+"get":{
+"does":"List Shipping Profiles",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"q",
+"type",
+"name",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Shipping Profile",
+"query":[
+"fields"
+],
+"body":"{name*, type*, metadata:object}"
+}
+},
+"/admin/shipping-profiles/{id}":{
+"get":{
+"does":"Get a Shipping Profile",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Shipping Profile",
+"query":[
+"fields"
+],
+"body":"{name, type, metadata:object}"
+},
+"delete":{
+"does":"Delete a Shipping Profile"
+}
+},
+"/admin/stock-locations":{
+"get":{
+"does":"List Stock Locations",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"address_id",
+"sales_channel_id",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Stock Location",
+"query":[
+"fields"
+],
+"body":"{name*, address_id, address:{address_1*, address_2, company, country_code*, city, phone, postal_code, province, metadata:object}, metadata:object}"
+}
+},
+"/admin/stock-locations/{id}":{
+"get":{
+"does":"Get a Stock Location",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Stock Location",
+"query":[
+"fields"
+],
+"body":"{name, address:{address_1*, address_2, company, country_code*, city, phone, postal_code, province, metadata:object}, address_id, metadata:object}"
+},
+"delete":{
+"does":"Delete a Stock Location"
+}
+},
+"/admin/stock-locations/{id}/fulfillment-providers":{
+"post":{
+"does":"Manage Fulfillment Providers of a Stock Location",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/stock-locations/{id}/fulfillment-sets":{
+"post":{
+"does":"Add Fulfillment Set to Stock Location",
+"query":[
+"fields"
+],
+"body":"{name*, type*}"
+}
+},
+"/admin/stock-locations/{id}/sales-channels":{
+"post":{
+"does":"Manage Sales Channels of a Stock Location",
+"query":[
+"fields"
+],
+"body":"{add:[string], remove:[string]}"
+}
+},
+"/admin/store-credit-accounts":{
+"get":{
+"does":"List Store Credit Accounts",
+"query":[
+"fields",
+"id",
+"customer_id",
+"currency_code",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"code",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Store Credit Account",
+"body":"{currency_code*, customer_id, metadata:object}"
+}
+},
+"/admin/store-credit-accounts/{id}":{
+"get":{
+"does":"Get a Store Credit Account",
+"query":[
+"fields",
+"id",
+"customer_id",
+"currency_code",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"code",
+"with_deleted"
+]
+}
+},
+"/admin/store-credit-accounts/{id}/credit":{
+"post":{
+"does":"Add Credit to Store Credit Account",
+"body":"{amount*:number, note}"
+}
+},
+"/admin/store-credit-accounts/{id}/debit":{
+"post":{
+"does":"Debit a Store Credit Account",
+"body":"{amount*:number, note}"
+}
+},
+"/admin/store-credit-accounts/{id}/transactions":{
+"get":{
+"does":"List Transactions",
+"query":[
+"id",
+"transaction_group_id",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"fields",
+"q",
+"with_deleted"
+]
+}
+},
+"/admin/stores":{
+"get":{
+"does":"List Stores",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"with_deleted"
+]
+}
+},
+"/admin/stores/{id}":{
+"get":{
+"does":"Get a Store",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Store",
+"query":[
+"fields"
+],
+"body":"{name, supported_currencies:[{currency_code*, is_default:boolean, is_tax_inclusive:boolean}], default_sales_channel_id, default_region_id, default_location_id, metadata:object, supported_locales:[{locale_code*}]}"
+}
+},
+"/admin/tax-providers":{
+"get":{
+"does":"List Tax Providers",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"is_enabled",
+"with_deleted"
+]
+}
+},
+"/admin/tax-rates":{
+"get":{
+"does":"List Tax Rates",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"tax_region_id",
+"is_default",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Tax Rate",
+"query":[
+"fields"
+],
+"body":"{name*, tax_region_id*, rate:number, code*, rules:[{reference*, reference_id*}], is_default:boolean, is_combinable:boolean, metadata:object}"
+}
+},
+"/admin/tax-rates/{id}":{
+"get":{
+"does":"Get a Tax Rate",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Tax Rate",
+"query":[
+"fields"
+],
+"body":"{rate:number, code, rules:[{reference*, reference_id*}], name, is_default:boolean, is_combinable:boolean, metadata:object}"
+},
+"delete":{
+"does":"Delete a Tax Rate"
+}
+},
+"/admin/tax-rates/{id}/rules":{
+"post":{
+"does":"Create Tax Rule for a Rate",
+"query":[
+"fields"
+],
+"body":"{reference*, reference_id*}"
+}
+},
+"/admin/tax-rates/{id}/rules/{rule_id}":{
+"delete":{
+"does":"Remove Rule of Tax Rate",
+"query":[
+"fields"
+]
+}
+},
+"/admin/tax-regions":{
+"get":{
+"does":"List Tax Regions",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"country_code",
+"province_code",
+"parent_id",
+"created_by",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+},
+"post":{
+"does":"Create Tax Region",
+"query":[
+"fields"
+],
+"body":"{country_code*, province_code, parent_id, default_tax_rate:{rate:number, code*, name*, is_combinable:boolean, metadata:object}, metadata:object, provider_id}"
+}
+},
+"/admin/tax-regions/{id}":{
+"get":{
+"does":"Get a Tax Region",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a Tax Region",
+"query":[
+"fields"
+],
+"body":"{province_code, metadata:object, provider_id}"
+},
+"delete":{
+"does":"Delete a Tax Region"
+}
+},
+"/admin/translations":{
+"get":{
+"does":"List Translations",
+"query":[
+"q",
+"reference_id",
+"reference",
+"locale_code",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/admin/translations/batch":{
+"post":{
+"does":"Manage Translations",
+"body":"{create:[{reference*, reference_id*, locale_code*, translations*:object}], update:[{id*, reference, reference_id, locale_code, translations:object}], delete:[string]}"
+}
+},
+"/admin/translations/entities":{
+"get":{
+"does":"List Translatable Entities",
+"query":[
+"type*",
+"id",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/admin/translations/settings":{
+"get":{
+"does":"List Translation Settings",
+"query":[
+"entity_type",
+"is_active"
+]
+}
+},
+"/admin/translations/settings/batch":{
+"post":{
+"does":"Manage Translation Settings",
+"body":"{create:[{entity_type*, fields*:[string], is_active:boolean}], update:[{id*, entity_type, fields:[string], is_active:boolean}], delete:[string]}"
+}
+},
+"/admin/translations/statistics":{
+"get":{
+"does":"Retrieve Translation Statistics",
+"query":[
+"locales*",
+"entity_types*"
+]
+}
+},
+"/admin/uploads":{
+"post":{
+"does":"Upload Files",
+"body":"object"
+}
+},
+"/admin/uploads/presigned-urls":{
+"post":{
+"does":"Get Presigned Upload URL",
+"body":"{originalname*, size*:number, mime_type*, access:public|private}"
+}
+},
+"/admin/uploads/{id}":{
+"get":{
+"does":"Get a File",
+"query":[
+"fields"
+]
+},
+"delete":{
+"does":"Delete a File"
+}
+},
+"/admin/users":{
+"get":{
+"does":"List Users",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"email",
+"first_name",
+"last_name",
+"created_at",
+"updated_at",
+"deleted_at",
+"with_deleted"
+]
+}
+},
+"/admin/users/me":{
+"get":{
+"does":"Get Logged-In User",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update Logged-In User",
+"body":"{first_name, last_name, avatar_url, metadata:object}"
+}
+},
+"/admin/users/{id}":{
+"get":{
+"does":"Get a User",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update a User",
+"query":[
+"fields"
+],
+"body":"{first_name, last_name, avatar_url, metadata:object}"
+},
+"delete":{
+"does":"Delete a User"
+}
+},
+"/admin/users/{id}/auth-providers":{
+"get":{
+"does":"List Auth Providers of a User"
+}
+},
+"/admin/users/{id}/reset-password":{
+"post":{
+"does":"Generate Reset Password Token for a User"
+}
+},
+"/admin/users/{id}/roles":{
+"get":{
+"does":"List User's Roles",
+"query":[
+"role_id",
+"scope",
+"scope_id",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+},
+"post":{
+"does":"Add Roles to User",
+"body":"{assignments:[{role_id*, scope, scope_id}]}"
+},
+"delete":{
+"does":"Remove Roles from User",
+"body":"{assignments:[{role_id*, scope, scope_id}]}"
+}
+},
+"/admin/users/{id}/roles/{role_id}":{
+"delete":{
+"does":"Remove Role from User",
+"body":"{scope, scope_id}"
+}
+},
+"/admin/views/entities":{
+"get":{
+"does":"List Views"
+}
+},
+"/admin/views/{entity}/columns":{
+"get":{
+"does":"List Columns in View"
+}
+},
+"/admin/views/{entity}/configurations":{
+"get":{
+"does":"List View Configurations",
+"query":[
+"offset",
+"limit",
+"order",
+"with_deleted",
+"id",
+"entity",
+"name",
+"user_id",
+"is_system_default",
+"created_at",
+"updated_at",
+"fields"
+]
+},
+"post":{
+"does":"Create View Configuration",
+"body":"{is_system_default:boolean, set_active:boolean, configuration:{visible_columns*:[string], column_order*:[string], search, column_widths:object, filters:object, sorting:object}, name}"
+}
+},
+"/admin/views/{entity}/configurations/active":{
+"get":{
+"does":"Get Active View Configuration",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Make View Configuration Active",
+"body":"{view_configuration_id*}"
+}
+},
+"/admin/views/{entity}/configurations/{id}":{
+"get":{
+"does":"Get View Configuration",
+"query":[
+"fields"
+]
+},
+"post":{
+"does":"Update View Configuration",
+"body":"{set_active:boolean, name, is_system_default:boolean, configuration:{search, visible_columns:[string], column_order:[string], column_widths:object, filters:object, sorting:object}}"
+},
+"delete":{
+"does":"Remove View Configurations"
+}
+},
+"/admin/workflows-executions":{
+"get":{
+"does":"List Workflows Executions",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"transaction_id",
+"workflow_id",
+"q",
+"with_deleted",
+"state",
+"created_at"
+]
+}
+},
+"/admin/workflows-executions/{id}":{
+"get":{
+"does":"Get a Workflows Execution",
+"query":[
+"fields"
+]
+}
+},
+"/admin/workflows-executions/{workflow_id}/run":{
+"post":{
+"does":"Execute a Workflow",
+"body":"{input:object, transaction_id}"
+}
+},
+"/admin/workflows-executions/{workflow_id}/steps/failure":{
+"post":{
+"does":"Fail a Step in a Workflow's Execution",
+"body":"{transaction_id*, step_id*, response:object, compensate_input:object, action:invoke|compensate}"
+}
+},
+"/admin/workflows-executions/{workflow_id}/steps/success":{
+"post":{
+"does":"Succeed a Step in a Workflow's Execution",
+"body":"{transaction_id*, step_id*, response:object, compensate_input:object, action:invoke|compensate}"
+}
+},
+"/admin/workflows-executions/{workflow_id}/subscribe":{
+"get":{
+"does":"Subscribe to a Workflow's Execution"
+}
+},
+"/admin/workflows-executions/{workflow_id}/{transaction_id}":{
+"get":{
+"does":"Get Workflow Execution's Details",
+"query":[
+"fields"
+]
+}
+},
+"/admin/workflows-executions/{workflow_id}/{transaction_id}/subscribe":{
+"get":{
+"does":"Subscribe to Workflow Execution Events"
+}
+},
+"/auth/mfa/challenges/{id}/verify":{
+"post":{
+"does":"Verify a Multi-Factor Authentication (MFA) Challenge",
+"body":"{method*, code*}"
+}
+},
+"/auth/mfa/factors":{
+"get":{
+"does":"List Multifactor Authentication (MFA) Factors"
+},
+"post":{
+"does":"Start Multi-Factor Authentication (MFA) Factor Enrollment",
+"body":"{provider*, label, issuer, metadata:object}"
+}
+},
+"/auth/mfa/factors/{id}":{
+"delete":{
+"does":"Disable a Multi-Factor Authentication (MFA) Factor",
+"body":"{method, code}"
+}
+},
+"/auth/mfa/factors/{id}/verify":{
+"post":{
+"does":"Verify and Enable a Multi-Factor Authentication (MFA) Factor",
+"body":"{code*}"
+}
+},
+"/auth/mfa/recovery-codes":{
+"post":{
+"does":"Generate Multi-Factor Authentication (MFA) Recovery Codes",
+"body":"{count:number}"
+}
+},
+"/auth/session":{
+"post":{
+"does":"Set Authentication Session"
+},
+"delete":{
+"does":"Delete Authentication Session"
+}
+},
+"/auth/token/refresh":{
+"post":{
+"does":"Refresh Authentication Token"
+}
+},
+"/auth/user/providers":{
+"get":{
+"does":"List Auth Providers for Admin Users"
+}
+},
+"/auth/user/{auth_provider}":{
+"post":{
+"does":"Authenticate User",
+"body":"object"
+}
+},
+"/auth/user/{auth_provider}/callback":{
+"post":{
+"does":"Validate Authentication Callback"
+}
+},
+"/auth/user/{auth_provider}/register":{
+"post":{
+"does":"Retrieve Registration JWT Token",
+"body":"object"
+}
+},
+"/auth/user/{auth_provider}/reset-password":{
+"post":{
+"does":"Generate Reset Password Token for Admin User",
+"body":"{identifier*, metadata:object}"
+}
+},
+"/auth/user/{auth_provider}/update":{
+"post":{
+"does":"Reset an Admin User's Password",
+"body":"object"
+}
+},
+"/auth/{auth_provider}/user":{
+"post":{
+"does":"Create an Admin User for an Auth Provider"
+}
+},
+"/auth/customer/emailpass/verification/confirm":{
+"post":{
+"does":"Verify the Customer's Email",
+"body":"{token*}"
+}
+},
+"/auth/customer/providers":{
+"get":{
+"does":"List Auth Providers for Customers"
+}
+},
+"/auth/customer/{auth_provider}":{
+"post":{
+"does":"Authenticate Customer",
+"body":"object"
+}
+},
+"/auth/customer/{auth_provider}/callback":{
+"post":{
+"does":"Validate Authentication Callback"
+}
+},
+"/auth/customer/{auth_provider}/register":{
+"post":{
+"does":"Retrieve Registration JWT Token",
+"body":"object"
+}
+},
+"/auth/customer/{auth_provider}/reset-password":{
+"post":{
+"does":"Generate Reset Password Token for Customer",
+"body":"{identifier*, metadata:object}"
+}
+},
+"/auth/customer/{auth_provider}/update":{
+"post":{
+"does":"Reset a Customer's Password",
+"body":"object"
+}
+},
+"/auth/verification/confirm":{
+"post":{
+"does":"Confirm Customer Verification",
+"body":"{code*, code_provider}"
+}
+},
+"/auth/verification/request":{
+"post":{
+"does":"Request Customer Verification",
+"body":"{entity_id*, entity_type*, code_provider*, metadata:object}"
+}
+},
+"/store/carts":{
+"post":{
+"does":"Create Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{region_id, shipping_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, billing_address:{id*, customer_id, first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, metadata:object, created_at*}, email, currency_code, items:[{id*, title*, subtitle, thumbnail, quantity*:number, product:object, product_id, product_title, product_description, product_subtitle, product_type, product_collection, product_handle, variant:object}], sales_channel_id, metadata:object, additional_data:object}"
+}
+},
+"/store/carts/{id}":{
+"get":{
+"does":"Get a Cart",
+"query":[
+"fields",
+"locale"
+]
+},
+"post":{
+"does":"Update a Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{region_id, customer_id, sales_channel_id, email, currency_code, shipping_address_id, billing_address_id, billing_address:object, shipping_address:object, metadata:object, additional_data:object}"
+}
+},
+"/store/carts/{id}/complete":{
+"post":{
+"does":"Complete Cart",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/carts/{id}/customer":{
+"post":{
+"does":"Change Cart's Customer to Logged-in Customer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{additional_data:object}"
+}
+},
+"/store/carts/{id}/gift-cards":{
+"post":{
+"does":"Add Gift Card to Cart",
+"query":[
+"locale"
+],
+"body":"{code*}"
+},
+"delete":{
+"does":"Remove Gift Card from Cart",
+"query":[
+"locale"
+],
+"body":"{code*}"
+}
+},
+"/store/carts/{id}/line-items":{
+"post":{
+"does":"Add Line Item to Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{variant_id*, quantity*:number, metadata:object, additional_data:object}"
+}
+},
+"/store/carts/{id}/line-items/{line_id}":{
+"post":{
+"does":"Update a Line Item in a Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{quantity*:number, metadata:object, additional_data:object}"
+},
+"delete":{
+"does":"Remove Line Item from Cart",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/carts/{id}/promotions":{
+"post":{
+"does":"Add Promotions to Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{promo_codes*:[string]}"
+},
+"delete":{
+"does":"Remove Promotions from Cart",
+"query":[
+"fields",
+"locale"
+],
+"body":"{promo_codes*:[string]}"
+}
+},
+"/store/carts/{id}/shipping-methods":{
+"post":{
+"does":"Add Shipping Method to Cart",
+"query":[
+"locale",
+"fields"
+],
+"body":"object"
+}
+},
+"/store/carts/{id}/store-credits":{
+"post":{
+"does":"Add Store Credit to Cart",
+"query":[
+"locale"
+],
+"body":"{amount*:number}"
+}
+},
+"/store/carts/{id}/taxes":{
+"post":{
+"does":"Calculate Cart Taxes",
+"query":[
+"locale",
+"fields"
+]
+}
+},
+"/store/collections":{
+"get":{
+"does":"List Collections",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"title",
+"created_at",
+"updated_at",
+"handle",
+"q",
+"with_deleted",
+"id",
+"locale",
+"external_id"
+]
+}
+},
+"/store/collections/{id}":{
+"get":{
+"does":"Get a Collection",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/currencies":{
+"get":{
+"does":"List Currencies",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"code",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/currencies/{code}":{
+"get":{
+"does":"Get a Currency",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/customers":{
+"post":{
+"does":"Register Customer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{email, company_name, first_name, last_name, phone, metadata:object}"
+}
+},
+"/store/customers/me":{
+"get":{
+"does":"Get Logged-in Customer",
+"query":[
+"fields",
+"locale"
+]
+},
+"post":{
+"does":"Update Customer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{company_name, first_name, last_name, phone, metadata:object}"
+}
+},
+"/store/customers/me/addresses":{
+"get":{
+"does":"List Customer's Addresses",
+"query":[
+"city",
+"postal_code",
+"country_code",
+"q",
+"locale",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+},
+"post":{
+"does":"Create Address for Logged-In Customer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, address_name, is_default_shipping:boolean, is_default_billing:boolean, metadata:object}"
+}
+},
+"/store/customers/me/addresses/{address_id}":{
+"get":{
+"does":"Get Customer's Address",
+"query":[
+"fields",
+"locale"
+]
+},
+"post":{
+"does":"Update Customer's Address",
+"query":[
+"fields",
+"locale"
+],
+"body":"{first_name, last_name, phone, company, address_1, address_2, city, country_code, province, postal_code, address_name, is_default_shipping:boolean, is_default_billing:boolean, metadata:object}"
+},
+"delete":{
+"does":"Remove Customer's Address",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/gift-cards/{idOrCode}":{
+"get":{
+"does":"Get a Gift Card",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/locales":{
+"get":{
+"does":"List Locales",
+"query":[
+"locale"
+]
+}
+},
+"/store/orders":{
+"get":{
+"does":"List Logged-in Customer's Orders",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"id",
+"status",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/orders/{id}":{
+"get":{
+"does":"Get an Order",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/orders/{id}/transfer/accept":{
+"post":{
+"does":"Accept Order Transfer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{token*}"
+}
+},
+"/store/orders/{id}/transfer/cancel":{
+"post":{
+"does":"Cancel Order Transfer",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/orders/{id}/transfer/decline":{
+"post":{
+"does":"Decline Order Transfer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{token*}"
+}
+},
+"/store/orders/{id}/transfer/request":{
+"post":{
+"does":"Request Order Transfer",
+"query":[
+"fields",
+"locale"
+],
+"body":"{description, update_order_email:boolean}"
+}
+},
+"/store/payment-collections":{
+"post":{
+"does":"Create Payment Collection",
+"query":[
+"fields",
+"locale"
+],
+"body":"{cart_id*}"
+}
+},
+"/store/payment-collections/{id}/payment-sessions":{
+"post":{
+"does":"Initialize Payment Session of a Payment Collection",
+"query":[
+"fields",
+"locale"
+],
+"body":"{provider_id*, data:object}"
+}
+},
+"/store/payment-collections/{id}/payment-sessions/{session_id}":{
+"post":{
+"does":"Update Payment Session",
+"query":[
+"locale",
+"fields"
+],
+"body":"{client_data*:object}"
+}
+},
+"/store/payment-providers":{
+"get":{
+"does":"List Payment Providers",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"region_id*",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/product-categories":{
+"get":{
+"does":"List Product Categories",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"description",
+"handle",
+"parent_category_id",
+"include_ancestors_tree",
+"include_descendants_tree",
+"created_at",
+"updated_at",
+"name",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/product-categories/{id}":{
+"get":{
+"does":"Get a Product Category",
+"query":[
+"fields",
+"include_ancestors_tree",
+"include_descendants_tree",
+"locale"
+]
+}
+},
+"/store/product-options":{
+"get":{
+"does":"List Product Options",
+"query":[
+"locale",
+"q",
+"title",
+"is_exclusive",
+"created_at",
+"updated_at",
+"deleted_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields",
+"id"
+]
+}
+},
+"/store/product-options/{id}":{
+"get":{
+"does":"Get a Product Option",
+"query":[
+"locale",
+"fields"
+]
+}
+},
+"/store/product-tags":{
+"get":{
+"does":"List Product Tags",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"value",
+"created_at",
+"updated_at",
+"with_deleted",
+"locale",
+"external_id"
+]
+}
+},
+"/store/product-tags/{id}":{
+"get":{
+"does":"Get a Product Tag",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/product-types":{
+"get":{
+"does":"List Product Types",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"value",
+"created_at",
+"updated_at",
+"with_deleted",
+"locale",
+"external_id"
+]
+}
+},
+"/store/product-types/{id}":{
+"get":{
+"does":"Get a Product Type",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/product-variants":{
+"get":{
+"does":"List Product Variants",
+"query":[
+"locale",
+"sku",
+"manage_inventory",
+"allow_backorder",
+"product_id",
+"q",
+"id",
+"options",
+"created_at",
+"updated_at",
+"deleted_at",
+"limit",
+"offset",
+"order",
+"with_deleted",
+"fields"
+]
+}
+},
+"/store/products":{
+"get":{
+"does":"List Products",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"title",
+"handle",
+"is_giftcard",
+"collection_id",
+"tag_id",
+"type_id",
+"created_at",
+"updated_at",
+"region_id",
+"province"
+]
+}
+},
+"/store/products/{id}":{
+"get":{
+"does":"Get a Product",
+"query":[
+"fields",
+"region_id",
+"country_code",
+"province",
+"cart_id",
+"locale"
+]
+}
+},
+"/store/regions":{
+"get":{
+"does":"List Regions",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"q",
+"id",
+"name",
+"currency_code",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/regions/{id}":{
+"get":{
+"does":"Get a Region",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/return-reasons":{
+"get":{
+"does":"List Return Reasons",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"with_deleted",
+"locale"
+]
+}
+},
+"/store/return-reasons/{id}":{
+"get":{
+"does":"Get a Return Reason",
+"query":[
+"fields",
+"locale"
+]
+}
+},
+"/store/returns":{
+"post":{
+"does":"Create Return",
+"query":[
+"locale"
+],
+"body":"{order_id*, items*:[{id*, quantity*:number, reason_id, note}], return_shipping*:{option_id*, price:number}, note, receive_now:boolean, location_id}"
+}
+},
+"/store/search":{
+"post":{
+"does":"Search Indexes",
+"query":[
+"locale"
+],
+"body":"object"
+}
+},
+"/store/shipping-options":{
+"get":{
+"does":"List Shipping Options for Cart",
+"query":[
+"fields",
+"offset",
+"limit",
+"order",
+"cart_id*",
+"is_return",
+"locale"
+]
+}
+},
+"/store/shipping-options/{id}/calculate":{
+"post":{
+"does":"Calculate Shipping Option Price",
+"query":[
+"locale",
+"fields"
+],
+"body":"{cart_id*, data:object}"
+}
+},
+"/store/store-credit-accounts":{
+"get":{
+"does":"List Customer's Store Credit Accounts",
+"query":[
+"currency_code",
+"created_at",
+"updated_at",
+"limit",
+"offset",
+"order",
+"fields",
+"locale",
+"with_deleted"
+]
+}
+},
+"/store/store-credit-accounts/claim":{
+"post":{
+"does":"Claim a Store Credit Account",
+"query":[
+"locale"
+],
+"body":"{code*}"
+}
+},
+"/store/store-credit-accounts/{id}":{
+"get":{
+"does":"Get Customer's Store Credit Account",
+"query":[
+"locale"
+]
+}
+}
+}
+}

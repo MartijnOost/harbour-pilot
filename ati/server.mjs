@@ -38,6 +38,7 @@ import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
 import { makeWorkshops, workshopPage } from "./workshop.mjs"
+import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
@@ -73,6 +74,63 @@ useBands(cockpit.bands)
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
 // Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
 const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
+// The service explorer looks at any service of the shop with nothing prepared: a name, one sentence, the contract, the
+// code and the logins there are. It tries things on the running shop, so it runs in a guest copy only.
+const EXPLORED = [
+  { id: "catalogue", name: "Catalogue and stock", about: "It decides what the shop sells and knows what is in stock." },
+  { id: "orders", name: "Orders, picking and delivery", about: "It takes customers' orders and sees that they are picked, delivered, and paid back when something goes wrong." },
+  { id: "accounts", name: "Customer accounts and loyalty", about: "It holds who the customers are, what they may see and change, and which customers are members." },
+]
+const explorations = process.env.WORKSHOP === "on"
+  ? makeExplorations({ file: new URL("./explorations.json", import.meta.url), services: EXPLORED, start: ({ run, service }) => explore({
+      run, service, api: API, contract: JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8")), logins: explorerLogins(),
+      code: [{ dir: new URL("../backend/apps/backend/src", import.meta.url).pathname, by: "text" }, { dir: new URL("../backend/node_modules/@medusajs/medusa/dist/api", import.meta.url).pathname, by: "folder" }],
+      ask: explorerModel(run.model), judge: shownBy }) })
+  : null
+/** The logins there are: visitors of two of the shops, the made-up member, and the teams. No service gets a new one for this. */
+function explorerLogins() {
+  let keys = {}
+  try { keys = JSON.parse(readFileSync(new URL("./seed.json", import.meta.url), "utf8")).publishable_keys ?? {} } catch { /* only the first shop's key, then */ }
+  const fresh = process.env.HARBOUR_SHOP_KEY ?? keys.fresh ?? ""
+  const team = (id) => async () => ({ authorization: `Bearer ${(await session(id)).token}` })
+  let member = null
+  const asMember = async () => {
+    if (!member || member.until < Date.now()) {
+      const r = await fetch(`${API}/auth/customer/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "member@harbour.test", password: process.env.HARBOUR_PW_MEMBER }), signal: AbortSignal.timeout(10000) })
+      if (!r.ok) throw new Error("the member could not sign in")
+      member = { token: (await r.json()).token, until: Date.now() + 20 * 60e3 }
+    }
+    return { "x-publishable-api-key": fresh, authorization: `Bearer ${member.token}` }
+  }
+  return {
+    "visitor-fresh": { label: "A visitor of Harbour Fresh", about: "anyone who opens the shop Harbour Fresh, not signed in. Uses the /store part", headers: async () => ({ "x-publishable-api-key": fresh }) },
+    ...(keys.market ? { "visitor-market": { label: "A visitor of Harbour Market", about: "anyone who opens the shop Harbour Market, not signed in. Uses the /store part", headers: async () => ({ "x-publishable-api-key": keys.market }) } } : {}),
+    ...(process.env.HARBOUR_PW_MEMBER ? { customer: { label: "A signed-in customer", about: "a made-up customer of Harbour Fresh who is a member, signed in. Uses the /store part", headers: asMember } } : {}),
+    "catalogue-team": { label: "The Catalogue and stock team", about: "an employee of Catalogue and stock. Uses the /admin part", headers: team("catalogue-team") },
+    "marketing-fresh": { label: "Marketing of Harbour Fresh", about: "an employee of the marketing team of Harbour Fresh. Uses the /admin part", headers: team("fresh-marketing") },
+    purchasing: { label: "Purchasing", about: "an employee of Purchasing. Uses the /admin part", headers: team("purchasing") },
+  }
+}
+/** The explorer's model, with what it used: the test of the models needs that. */
+const explorerModel = (size) => async ({ system, user }) => {
+  if (!process.env.AGENT_URL) throw new Error("no model connected")
+  const r = await fetch(process.env.AGENT_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ ...(size === "large" ? { tier: "talk" } : {}), system, user, max_tokens: 4000 }), signal: AbortSignal.timeout(90000) })
+  const json = await r.json().catch(() => ({}))
+  if (!r.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
+  return { text: json.text, model: json.model, tokens_in: json.usage?.inputTokens, tokens_out: json.usage?.outputTokens }
+}
+/** TypeSafe: does the evidence show what the finding says? */
+async function shownBy({ state, question }) {
+  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return null
+  const r = await fetch(process.env.JEV_URL, { method: "POST", headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
+    body: JSON.stringify({ state, questions: { shown: { type: "noul", instructions: question.q, criteria: { true: question.true, false: question.false } } } }), signal: AbortSignal.timeout(20000) })
+  const json = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(json.error ?? `HTTP ${r.status}`)
+  const v = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }.shown
+  const p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value
+  return typeof p === "number" ? p : null
+}
+
 // The workshop runs in a guest copy only (WORKSHOP=on). Elsewhere its addresses answer that there is none.
 const workshops = process.env.WORKSHOP === "on"
   ? makeWorkshops({ file: new URL("./workshops.json", import.meta.url), service: JSON.parse(readFileSync(new URL("../services/catalogue-stock.json", import.meta.url), "utf8")) })
@@ -1315,12 +1373,40 @@ createServer(async (req, res) => {
       // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
       return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${CONTROL_URL}${service === DESK.service.id ? "/ati/desk" : service === "cockpit" ? "/ati/cockpit" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
     }
+    // The service explorer at work: its page, its runs, and starting one. Only in a guest copy.
+    if (path === "/ati/explore" || path.startsWith("/ati/explore/")) {
+      if (!explorations) return send(404, { error: "No explorer runs here." })
+      const [, , , what, rid] = path.split("/")
+      if (req.method === "GET" && !what) {
+        const nonce = randomBytes(16).toString("base64")
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        })
+        return res.end(explorePage({ nonce }))
+      }
+      if (req.method === "GET" && what === "runs") return send(200, { services: explorations.services(), runs: explorations.list() })
+      if (req.method === "GET" && what === "run") {
+        const r = explorations.get(rid, Math.max(0, Number(new URL(req.url, "http://x").searchParams.get("from")) || 0))
+        return r ? send(200, r) : send(404, { error: "There is no such run." })
+      }
+      if (req.method !== "POST" || what !== "start") return send(404, { error: "Not found" })
+      if (limited(ip, "exp", 8, 60 * 60e3)) return send(429, { error: "Too many runs started from here. Try again in an hour." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      return send(...explorations.begin({ service: input?.service, model: input?.model }))
+    }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
       if (!workshops) return send(404, { error: "No workshop runs here." })
       const [, , , wid, act] = path.split("/")
-      // A browser gets the page; everything else gets how the workshops here stand.
-      if (req.method === "GET" && !wid && String(req.headers.accept ?? "").includes("text/html")) {
+      // The page; a program that asks for JSON gets how the workshops here stand.
+      if (req.method === "GET" && !wid && !String(req.headers.accept ?? "").includes("application/json")) {
         const nonce = randomBytes(16).toString("base64")
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
