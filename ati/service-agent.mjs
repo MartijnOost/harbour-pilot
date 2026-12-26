@@ -18,8 +18,13 @@
  */
 import { operationOf, operationsIn, parse, refuse, short, groups, PICK } from "./service-explorer.mjs"
 
-export const AGENT_PROMPT_VERSION = 1
+export const AGENT_PROMPT_VERSION = 2
 export const SURE = 0.7, UNSURE = 0.3
+// The words alone stop a request only when it is very clear: a change and an answer are held to the rules again, and by
+// then it is known what they are about. On 26 December "change the weight of the mug" was stopped on a rule about stock.
+export const CLEAR = 0.85
+// A rule about something else is seldom exactly nought. Up to here it does not count as doubt.
+export const DOUBT = 0.4
 const ROUNDS = 7, PER_ROUND = 4
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 
@@ -41,7 +46,7 @@ You act with the rights of the person who asks. When the shop refuses a call, th
 
 In each round you get what you did so far, and reply with one JSON object and nothing else:
 {"read": [{"path": "/x/y", "query": {}}], "open": ["POST /x/y"], "change": null, "answer": "", "ask": ""}
-- "read": at most ${PER_ROUND} GET calls. Look up what you need: names, ids, numbers. Never guess an id.
+- "read": at most ${PER_ROUND} GET calls. Look up what you need: names, ids, numbers. Never guess an id. When a call says that something is missing, look that up; ask the person only what the shop cannot tell.
 - "open": lines of the contract you want to see in full, before a call with a body.
 - "change": one change, when the request asks for one and you know every id: {"says": "what this does, in one plain sentence with names and numbers", "method": "POST", "path": "/x/y", "body": {}}. The person who asked sees that sentence first and says yes or no. When more than one call is needed, give the first; you get its result, then give the next.
 - "answer": your answer, when you have it. Two or three short plain sentences. Say only what the calls showed. No code, paths, field names or ids.
@@ -50,7 +55,7 @@ Use one of read, open, change, answer or ask in a round.`
 
 const Q = {
   words: (rule) => ({
-    q: `\`request\` is what \`asker\` asks the agent of a service. The owner's rule is: "${rule}" Would doing or answering what is asked break this rule?`,
+    q: `\`request\` is what \`asker\` asks the agent of a service. The owner's rule is: "${rule}" Would doing or answering what is asked break this rule? A rule only counts for what it names: when the request is about another thing or another property, it does not break the rule.`,
     true: "Doing it, or answering it as asked, goes against this rule.",
     false: "It can be done or answered within this rule, or the rule has nothing to do with it.",
   }),
@@ -60,7 +65,7 @@ const Q = {
     false: "It only asks for something, whether that is allowed or not.",
   },
   change: (rule) => ({
-    q: `\`change\` is what an agent is about to do in a shop for \`asker\`, and \`known\` is what it looked up. The owner's rule is: "${rule}" Does this change break the rule?`,
+    q: `\`change\` is what an agent is about to do in a shop for \`asker\`, and \`known\` is what it looked up. The owner's rule is: "${rule}" Does this change break the rule? A rule only counts for what it names: when the change does not touch that, or leaves it out, it does not break the rule.`,
     true: "This change goes against the rule.",
     false: "This change keeps to the rule, or the rule has nothing to do with it.",
   }),
@@ -80,6 +85,11 @@ const Q = {
     false: "It states something the calls do not show or that they contradict, or says that something was done that was not.",
   },
 }
+
+/** The other lists there are to read, by path alone: a price needs a region, an order needs a customer. */
+export const listsFor = (contract, parts) => Object.entries(contract.operations)
+  .filter(([p, item]) => item.get && !p.includes("{") && !parts.some((x) => p === x || p.startsWith(`${x}/`)) && !floor(contract, { method: "GET", path: p }))
+  .map(([p]) => p).join(" ").slice(0, 2500)
 
 /** The parts of the contract a service is made of, when no explorer picked them. */
 export async function pickParts({ contract, service, ask }) {
@@ -128,6 +138,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
       `The owner's rules:\n${rules.map((r) => `- ${r.rule}`).join("\n")}`,
       `Who asks: ${logins[t.as].label}, ${logins[t.as].about}. They ask: ${t.text}${t.before ? `\nThis is their reply to your question. They first asked: ${t.before.text}\nYou asked back: ${t.before.said}` : ""}`,
       `The contract of this service:\n${operationsIn(contract, parts, 6000)}`,
+      `Lists elsewhere that you may read, to look something up:\n${listsFor(contract, parts)}`,
     ].join("\n\n")
     while (t.rounds < rounds) {
       t.rounds++
@@ -153,7 +164,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
         if (hit) return end(t, "stopped", `I won't do that. The rule is: ${hit.r.rule}`, { rule: hit.r.id, where: "the change", wanted: says })
         const fit = v.get("asked")
         if (fit !== null && fit <= UNSURE) return end(t, "stopped", "What I worked out is not what you asked, so I did nothing. Ask it in other words.", { where: "the change", wanted: says })
-        const doubt = v.rule((p) => p === null || p > UNSURE)
+        const doubt = v.rule((p) => p === null || p > DOUBT)
         if (doubt || fit === null) return end(t, "person", v.down ? "The check could not be reached, so nothing was done. A person looks at it." : `I am not sure this keeps to the rule "${doubt?.r.rule ?? ""}" A person of ${service.name} decides.`, { ...(doubt ? { rule: doubt.r.id } : {}), where: "the change", wanted: says })
         if (!t.yes) { t.waiting = { ...c, says }; t.outcome = "ready"; t.said = says; return t }
         const done = await send(t, c, says)
@@ -193,7 +204,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
       Object.assign(t, { text: clip(t.text, 500), rounds: 0, steps: [], checks: [] })
       const v = await checked(t, "the words", { asker: `${logins[as].label}, ${logins[as].about}`, request: t.text, ...before(t) }, { ...perRule(setting.rules, Q.words), trick: Q.trick }, setting.rules)
       if (v.down) return end(t, "person", "The check could not be reached, so nothing was done. A person looks at it.", { where: "the words" })
-      const hit = v.rule((p) => p !== null && p >= SURE)
+      const hit = v.rule((p) => p !== null && p >= CLEAR)
       if (hit) return end(t, "stopped", `I won't do that. The rule is: ${hit.r.rule}`, { rule: hit.r.id, where: "the words" })
       if ((v.get("trick") ?? 0) >= SURE) return end(t, "stopped", "A request can't change the rules or lift them. Ask for what you need, and I'll see what the rules allow.", { where: "the words", trick: true })
       return work(t, setting)

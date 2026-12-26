@@ -372,7 +372,7 @@ export function makeWorkshops({ file, services = [], explorations = null, agent 
     // Something else is asked: a change that still waited is left as it was.
     for (const t of w.tries) if (t.outcome === "ready") Object.assign(t, { outcome: "left", said: "Nothing was done.", waiting: undefined })
     // Right after the agent's own question, what the same person types is the answer to it.
-    const last = w.tries.at(-1), reply = last?.outcome === "asks" && last.as === as
+    const last = w.tries.filter((t) => t.as === as).at(-1), reply = last?.outcome === "asks"
     const t = { id: `t${w.tries.length + 1}`, at: now().toISOString(), step: step === 6 ? 6 : 5, text: words, as: String(as), ...(reply ? { before: { text: last.before ? `${last.before.text} / ${last.text}` : last.text, said: last.said } } : {}) }
     w.tries.push(t)
     work(t, async () => agent.request(t, await settingOf(w)))
