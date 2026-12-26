@@ -4,15 +4,16 @@
  * It keeps its data in memory. Sign in with an e-mail address; the token is that address.
  */
 import { createServer } from "node:http"
+import { shopRights, productDetails, mayTakeOffSale } from "./shop-rights.mjs"
 
 const TEAMS = {
   "catalogue@harbour.test": "catalogue",
   "marketing@fresh.harbour.test": "brand",
   "promotions@harbour.test": "promotions-pricing",
 }
-/** What each team may call, as in backend/apps/backend/src/lib/harbour-rules.ts. A test holds the catalogue team's to that file. */
+/** What each team may call. The catalogue team's is read from the shop's own code, so the two cannot drift apart; the list here is for where that code is not checked out. */
 export const RIGHTS = {
-  catalogue: [
+  catalogue: shopRights("catalogue") ?? [
     ["GET", /^\/admin\/users\/me$/],
     ["GET", /^\/admin\/products(\/[^/]+)?$/],
     ["POST", /^\/admin\/products$/],
@@ -30,7 +31,7 @@ export const RIGHTS = {
 }
 
 /** The details of a product a team may change, as the shop's PRODUCT_DETAILS. */
-export const DETAILS = ["material", "origin_country", "weight", "length", "width", "height"]
+export const DETAILS = productDetails() ?? ["material", "origin_country", "weight", "length", "width", "height"]
 
 export const GROCERIES = [
   ["Organic whole milk 1L", "milk-1l", "Dairy"], ["Free-range eggs, 10 pack", "eggs-10", "Dairy"], ["Sourdough loaf", "sourdough", "Bakery"],
@@ -87,7 +88,8 @@ export async function standInShop({ categories = ["Shirts", "Merch", "Sweatshirt
     if (one && req.method === "POST") {
       // As the shop: a team changes only the details a product page shows, and at least one of them.
       const b = body(), asked = Object.keys(b), other = asked.filter((k) => !DETAILS.includes(k))
-      if (!asked.length || other.length) return send(403, { message: `Not allowed for team "${team}": of a product it may change only ${DETAILS.join(", ")}${other.length ? ` (asked: ${other.join(", ")})` : ""}` })
+      const sale = asked.length === 1 && asked[0] === "status" && ["published", "draft"].includes(b.status) && mayTakeOffSale()
+      if (!sale && (!asked.length || other.length)) return send(403, { message: `Not allowed for team "${team}": of a product it may change only ${DETAILS.join(", ")}${other.length ? ` (asked: ${other.join(", ")})` : ""}` })
       const p = db.products.find((x) => x.id === one[1])
       if (!p) return send(404, { message: `Product with id: ${one[1]} was not found` })
       Object.assign(p, b)
