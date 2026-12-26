@@ -831,7 +831,7 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
       const held = Object.entries(seen.data ?? {}).filter(([, d]) => d.readable !== false).map(([thing, d]) => (d.count === 1 ? `1 ${one(thing)}` : `${d.count === 0 ? "no" : d.count} ${thing.replace(/-/g, " ")}`))
       step(r, "The developer agent read the system as it is now", `${plural(seen.shop.pages.length, "page")} of the shop front and the code behind them, and what the shop holds: ${held.join(", ") || "nothing it could read"}.`)
       const grounding = ground(r.request, seen, repo)
-      const answer = (user) => readable(() => model(LAND, user, { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000 }))
+      const answer = (user) => readable(() => model(LAND, user, { fixture: "CHANGE_LAND_FIXTURE", max_tokens: 3000, land: true }))
       const said = r.said ?? []
       // The rules desk is read first: what the teams confirmed there holds for every request.
       const inForce = rules ? Object.keys(SERVICES).flatMap((s) => rules.inForce(s).map((x) => ({ team: SERVICES[s], text: x.statement }))).slice(0, 20) : []

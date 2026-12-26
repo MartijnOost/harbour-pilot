@@ -28,7 +28,7 @@ export const LABELS = {
   "will-add": "We will add it", "will-not": "We will not", ask: "Ask them something",
   "do-it": "Make the change",
 }
-const HELP = {
+export const HELP = {
   "send-on": "It goes back into the service and passes every check again.", answer: "This goes to the one who asked.", ticket: "This goes to the team's backlog.",
   "will-add": "The one who asked hears that it will be added.", "will-not": "The one who asked hears that it will not, with this reason.", ask: "This question goes to the one who asked.",
   "do-it": "The prepared change is made in the shop at once, with your team's own rights. This line goes on the ticket.",
@@ -145,8 +145,8 @@ export const REPLY_SYSTEM = `A person answered a mail by replying to it. The mai
 
 You get \`reply\` (the person's own words), \`choices\` (each with what it does) and \`drafts\` (a prepared text per choice).
 
-- If the reply clearly means one choice, name it in "choice". For "text", use the person's own words when they wrote what should go out, otherwise the draft for that choice.
-- If you cannot tell which choice is meant, or the reply means none of them, give "unclear".
+- If the reply clearly means one choice, name it in "choice". For "text", start from the draft for that choice and put in what the reply adds or changes: a reason, a question, a number, a condition. Where the reply and the draft differ, the reply wins; never pass on something from the draft that the reply has changed. When the reply holds the question or the reason to pass on, use it instead of the draft's. Take the draft as it is only when the reply adds nothing to it.
+- If you cannot tell which choice is meant, or the reply means none of them, give "unclear". A thank-you, "noted" or an automatic message chooses nothing: that is "unclear" too.
 - Add no number, name or date that is in neither the reply nor the draft.
 
 Reply with only strict JSON (double quotes, no comments, no markdown):

@@ -81,3 +81,7 @@ Both kinds of cases count. A normal translation must pass: if it does not, every
 The switch is `AI_TRANSLATION`: `off` (where it starts), `watch` (translate and check after the request was handled as before, and record which calls it would have made) or `on`. `GET /ati/translation` shows how it does, and which reads and filters are open. This is reading only: a change is still prepared by code and waits for its confirmation.
 
 When a translated call is carried out that should not have been, add it here. When a good one is held, add that too.
+
+## Examples for choosing a model
+
+`models/examples.json` holds examples per task, for comparing models, thinking times and instructions: short replies, conversations, and changes to the shop. `ati/model-examples.mjs` asks the first two and checks the answers in code; the twelve changes are kept as data for a comparison of the developer agent. The QA agent does not run them. `confirmed` says whether a person confirmed the right answer.

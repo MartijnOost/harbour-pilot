@@ -178,6 +178,39 @@ test("runs: one at a time, a most per day, and a restart says that a run stopped
   assert.equal(all.get("none"), null)
 })
 
+test("three looks by the smaller model: one run, findings add up, and they count for the day", async () => {
+  let n = 0, looks = 0
+  const ends = ["done", "done", "done", "done", "stopped"], now = () => new Date("2026-12-26T09:00:00Z")
+  const all = makeExplorations({ services: [{ id: "desk", ...service }], perDay: 7, now, id: () => `r${++n}`, start: async ({ run }) => { looks++; run.findings.push({ title: `Finding ${looks}` }); run.state = ends.shift() ?? "done" } })
+  const idle = () => new Promise((r) => setImmediate(r))
+  assert.equal(all.begin({ service: "desk", model: "large", looks: 3 })[0], 400)
+  assert.equal(all.begin({ service: "desk", looks: 50 })[0], 400)
+  assert.equal(all.begin({ service: "desk", model: "small", looks: 3 })[0], 200); await idle()
+  const run = all.get("r1"); assert.deepEqual([looks, run.findings.length, run.state], [3, 3, "done"])
+  assert.equal(run.events.filter((e) => /^Look [23] of 3/.test(e.text)).length, 2)
+  // A look that stops ends the run: the next one would stop for the same reason.
+  all.begin({ service: "desk", model: "small", looks: 3 }); await idle()
+  assert.deepEqual([looks, all.get("r2").state, all.list()[0].looks], [5, "stopped", 3])
+  assert.equal(all.begin({ service: "desk", model: "small", looks: 3 })[0], 429)
+  assert.equal(all.begin({ service: "desk", model: "small" })[0], 200)
+})
+
+test("a second look keeps what the first found, tells the model so, and has its own room for findings", async () => {
+  const get = { calls: [{ as: "desk", method: "GET", path: "/admin/books" }] }, s = setting([pick, get, { findings: [good], done: true }, pick, get, { findings: [good, { ...good, title: "Another one" }], done: true }, { done: true }])
+  await explore(s.options); const first = s.options.run.stats.seconds, seen = s.prompts.length
+  await explore(s.options)
+  assert.deepEqual(s.options.run.findings.map((f) => [f.id, f.title]), [["f1", "Lending twice"], ["f2", "Another one"]])
+  assert.match(s.prompts[seen + 1], /Reported so far \(1\): Lending twice/)
+  assert.ok(s.options.run.stats.seconds > first); assert.ok(s.options.run.findings[1].at >= first)
+})
+
+test("an earlier run for the workshop: one by the larger model goes first", async () => {
+  let n = 0
+  const all = makeExplorations({ services: [{ id: "desk", ...service }], id: () => `r${++n}`, start: async ({ run }) => { run.findings.push(1, 2, 3); run.state = "done" } })
+  for (const model of ["small", "large", "small"]) { all.begin({ service: "desk", model }); await new Promise((r) => setImmediate(r)) }
+  assert.equal(all.earlier("desk").id, "r2")
+})
+
 test("the page: pressing a service shows at once, also when the server says no", async () => {
   const html = explorePage({ nonce: "n" })
   const script = /<script nonce="n">([\s\S]*?)<\/script>/.exec(html)[1]

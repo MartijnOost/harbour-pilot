@@ -635,8 +635,10 @@ function assessSoon() {
 const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "shop", "none"]
 
 /** The developer agent's model for change requests: the conversation tier. A fixture stands in for it in tests. */
-async function changeModel(system, user, { fixture, max_tokens = 3000 } = {}) {
+async function changeModel(system, user, { fixture, max_tokens = 3000, land = false } = {}) {
   if (fixture && process.env[fixture]) return readFileSync(process.env[fixture], "utf8")
+  // Working out what a change needs takes normal thinking; writing the code takes long thinking (model.mjs).
+  if (land) return (await callModel({ agent: "developer-land", large: true, system, user, max_tokens })).text
   return (await callModel({ agent: "developer-change", large: true, system, user, max_tokens })).text
 }
 /** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
@@ -1497,7 +1499,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      return send(...explorations.begin({ service: input?.service, model: input?.model }))
+      return send(...explorations.begin({ service: input?.service, model: input?.model, looks: input?.looks }))
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {

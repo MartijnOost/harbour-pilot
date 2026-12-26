@@ -10,14 +10,22 @@
 
 /**
  * How long each agent thinks: low, medium or high.
- * These are the values the models used by themselves until 26 December 2026 (Sonnet 5.5: high, Haiku 5.5: medium).
- * They change after the comparison of models, with its results, and not on a guess.
+ * Set on the results of the comparison of models of 26 December 2026 for the first two lines; the others were not
+ * compared and keep the value their model used by itself. A value changes with a result (model-examples.mjs), not on a guess.
  */
 export const EFFORT = {
-  translator: "high", wording: "high", triage: "high", visitor: "high", "rule-change": "high", "rules-agent": "high", "desk-talk": "high",
-  "developer-draft": "high", "developer-change": "high", assessor: "high", dashboard: "high", "spec-check": "high",
+  translator: "medium", wording: "medium", triage: "medium", visitor: "high",
+  "developer-land": "medium", "developer-change": "high",
+  feasibility: "high", "rule-change": "high", "rules-agent": "high", "desk-talk": "high",
+  "developer-draft": "high", assessor: "high", dashboard: "high", "spec-check": "high",
   "code-explorer": "medium", ontology: "medium", "api-explorer": "medium", clients: "medium", attacker: "medium",
 }
+/**
+ * Agents that talk with people and run on the smaller model: with their adapted instructions it was as good as the
+ * larger one, at a small part of the price. They still count on the budget for conversations (`large`), so the agents'
+ * own background work cannot use up what a person needs. To put one back on the larger model, take its name out here.
+ */
+export const ON_SMALL = ["translator", "wording", "triage", "visitor"]
 /** Agents that run on either size of model: the thinking time per size. */
 const BY_SIZE = { "service-explorer": { large: "high", small: "medium" }, workshop: { large: "high", small: "medium" } }
 export const effortOf = (agent, large) => EFFORT[agent] ?? BY_SIZE[agent]?.[large ? "large" : "small"]
@@ -32,7 +40,7 @@ export const LEAST = 2000
  * @param system     the instructions
  * @param user       what is asked now
  * @param fixed      what stays the same between the calls of one job; goes before `user`
- * @param large      true for the larger model and its own daily limit
+ * @param large      true for the budget of conversations, and the larger model unless the agent is in ON_SMALL
  * @param max_tokens the most the answer may be, thinking included; never under LEAST
  * @param room       the most characters of `fixed` and `user` together
  * @returns { text, model, usage, tokens_in, tokens_out, tokens_cached, cut, input_cut }
@@ -48,7 +56,7 @@ export async function callModel({ agent, system, user, fixed = "", large = false
   const response = await fetchFn(url, {
     method: "POST",
     headers: { "content-type": "application/json", ...(key ? { "x-ati-key": key } : {}) },
-    body: JSON.stringify({ ...(large ? { tier: "talk" } : {}), agent, effort, system, ...(first ? { fixed: first } : {}), user: rest, given, max_tokens: most }),
+    body: JSON.stringify({ ...(large ? { tier: "talk", ...(ON_SMALL.includes(agent) ? { size: "small" } : {}) } : {}), agent, effort, system, ...(first ? { fixed: first } : {}), user: rest, given, max_tokens: most }),
     signal: AbortSignal.timeout(timeout),
   })
   const json = await response.json().catch(() => ({}))

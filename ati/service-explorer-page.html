@@ -58,7 +58,7 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e[k] = v; else e.setAttribute(k, v); } e.append(...kids.filter((k) => k != null)); return e; };
 const call = async (path, body) => { try { const r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, json: await r.json().catch(() => ({})) }; } catch { return { status: 0, json: { error: 'The server could not be reached. Check your connection and try again.' } }; } };
 const say = (text, kind) => { $('said').textContent = text; $('said').className = `said ${kind}`; $('said').hidden = !text; };
-let state = { services: [], runs: [] }, model = 'large', watching = null, next = 0, shown = 0, starting = false;
+let state = { services: [], runs: [] }, how = 'small3', watching = null, next = 0, shown = 0, starting = false;
 
 const secs = (n) => (n >= 60 ? `${Math.floor(n / 60)} min ${Math.round(n % 60)} s` : `${Math.round(n)} s`);
 const clock = (n) => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
@@ -66,13 +66,13 @@ const nameOf = (id) => state.services.find((s) => s.id === id)?.name ?? id;
 
 function drawPick() {
   const busy = starting || state.runs.some((r) => r.state === 'running');
-  const size = el('select', { 'aria-label': 'Which model', onchange: (e) => { model = e.target.value; } }, ...[['large', 'Larger model'], ['small', 'Smaller model']].map(([v, t]) => el('option', { value: v, text: t })));
-  size.value = model;
+  const size = el('select', { 'aria-label': 'Which model', onchange: (e) => { how = e.target.value; } }, ...[['small3', 'Smaller model, three looks'], ['large', 'Larger model, one look (workshop)'], ['small', 'Smaller model, one look']].map(([v, t]) => el('option', { value: v, text: t })));
+  size.value = how;
   $('pick').replaceChildren(...state.services.map((s) => { const b = el('button', { type: 'button', text: s.name, onclick: () => start(s.id) }); b.disabled = busy; return b; }), size);
 }
 function drawRuns() {
   $('runs').replaceChildren(...(state.runs.length ? state.runs.map((r) => el('li', {}, el('button', { type: 'button', class: 'link', text: `${nameOf(r.service)}, ${new Date(r.started_at).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}`, onclick: () => watch(r.id) }),
-    el('span', { class: 'muted', text: ` ${r.state === 'running' ? 'at work now' : `${r.findings} ${r.findings === 1 ? 'finding' : 'findings'} in ${secs(r.stats.seconds)}`}${r.stats.model ? `, ${r.stats.model}` : ''}` }))) : [el('li', { class: 'muted', text: 'None yet.' })]));
+    el('span', { class: 'muted', text: ` ${r.state === 'running' ? 'at work now' : `${r.findings} ${r.findings === 1 ? 'finding' : 'findings'} in ${secs(r.stats.seconds)}`}${r.stats.model ? `, ${r.stats.model}` : ''}${r.looks > 1 ? `, ${r.looks} looks` : ''}` }))) : [el('li', { class: 'muted', text: 'None yet.' })]));
 }
 function addEvent(e) {
   const li = el('li', { class: e.kind }, el('time', { text: clock(e.at) }), el('div', {}, e.text,
@@ -98,7 +98,7 @@ async function refresh() {
 async function start(service) {
   if (starting) return;
   starting = true; drawPick(); say(`Starting on ${nameOf(service)}…`, 'busy');
-  const r = await call('/ati/explore/start', { service, model });
+  const r = await call('/ati/explore/start', { service, ...(how === 'small3' ? { model: 'small', looks: 3 } : { model: how }) });
   starting = false;
   if (r.status !== 200 && !r.json.id) { say(r.json.error ?? 'That did not work. Try again in a moment.', 'no'); drawPick(); return; }
   await watch(r.json.id); refresh();

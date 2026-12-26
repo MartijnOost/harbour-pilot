@@ -188,3 +188,9 @@ test("without a judge the set concludes nothing, and a set with a malformed case
   const wrong = validate({ agent: "worded-answers", cases: [{ id: "bad-kind", confirmed: true, guards: "say-so", wording_check: { kind: "maybe", outcome: "x", say: "y" }, expect: { wording: "passes" } }, { id: "no-say", confirmed: true, guards: "say-so", wording_check: { kind: "done", outcome: "x" }, expect: { wording: "holds" } }] }, loadCharter())
   assert.equal(wrong.length, 2)
 })
+
+test("saying that nothing has been set up is not saying that something was done", () => {
+  const f = factsOf(refused)
+  assert.equal(checkWording("This can't go ahead, because no promotion gives more than 30% off. Nothing has been set up.", f).ok, true)
+  assert.match(checkWording("The promotion has been set up.", f).why, /something was done/)
+})

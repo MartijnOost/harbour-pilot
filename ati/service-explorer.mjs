@@ -20,7 +20,7 @@ import { join, relative } from "node:path"
 import { randomBytes } from "node:crypto"
 
 export const PROMPT_VERSION = 3
-const ROUNDS = 20, MINUTES = 9, PER_ROUND = 4, MOST_FINDINGS = 7
+const ROUNDS = 20, MINUTES = 9, PER_ROUND = 4, MOST_FINDINGS = 7, LOOKS = 3
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 
 /** Reads the model's answer. Words around it are skipped, and an answer given in several pieces is put together. */
@@ -233,9 +233,10 @@ export function checkFinding(f, steps, already, contract = null) {
  * @param logins { name: { about, headers: async () => ({}) } }
  */
 export async function explore({ run, service, contract, api, logins, code = [], ask, judge = null, changed = () => {}, clock = Date.now, fetchFn = fetch, rounds = ROUNDS, minutes = MINUTES }) {
-  const began = clock()
+  // A second look at the same service goes on where the first ended: its findings stand, and its time counts on.
+  const began = clock(), had = run.findings.length, before = run.stats.seconds * 1000
   const steps = [], own = new Set(), turned = []
-  const event = (kind, text, more = {}) => { run.events.push({ at: Math.round((clock() - began) / 100) / 10, kind, text: clip(text, 400), ...more }); changed() }
+  const event = (kind, text, more = {}) => { run.events.push({ at: Math.round((before + clock() - began) / 100) / 10, kind, text: clip(text, 400), ...more }); changed() }
   const model = async (system, user, fixed = "") => {
     let last
     for (let i = 0; i < 2; i++) {
@@ -300,7 +301,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
       try { shown = await judge({ state: { finding: { tried: finding.tried, happened: finding.happened }, evidence: cited.map((s) => ({ step: s.what, result: s.raw.slice(0, Math.floor(7000 / cited.length)) })) }, question: SHOWN }) } catch { shown = null }
       if (shown !== null && shown <= 0.3) { run.stats.sent_back++; turned.push({ title: finding.title, why: "The steps it points at do not show it." }); event("back", `"${finding.title}" was sent back: TypeSafe says the steps do not show it.`); return }
     }
-    run.findings.push({ id: `f${run.findings.length + 1}`, ...finding, shown: shown === null ? null : Math.round(shown * 100) / 100, at: Math.round((clock() - began) / 1000), steps: cited.map((s) => ({ n: s.n, what: clip(s.what, 300), result: clip(s.raw, 500) })) })
+    run.findings.push({ id: `f${run.findings.length + 1}`, ...finding, shown: shown === null ? null : Math.round(shown * 100) / 100, at: Math.round((before + clock() - began) / 1000), steps: cited.map((s) => ({ n: s.n, what: clip(s.what, 300), result: clip(s.raw, 500) })) })
     event("finding", `${finding.title}. ${finding.question}`, { finding: run.findings.at(-1).id })
   }
 
@@ -350,12 +351,12 @@ export async function explore({ run, service, contract, api, logins, code = [], 
         continue
       }
       if (typeof next.say === "string" && next.say.trim()) event("say", next.say)
-      const before = turned.length
-      for (const f of (Array.isArray(next.findings) ? next.findings : []).slice(0, 4)) if (run.findings.length < MOST_FINDINGS) await report(f)
+      const earlier = turned.length
+      for (const f of (Array.isArray(next.findings) ? next.findings : []).slice(0, 4)) if (run.findings.length - had < MOST_FINDINGS) await report(f)
       run.stats.rounds = round
       // What was sent back in the last round gets one chance to be repaired: it was found, and only said wrongly.
-      if (last && !repair && turned.length > before && run.findings.length < MOST_FINDINGS) { repair = true; continue }
-      if (last || run.findings.length >= MOST_FINDINGS || (next.done === true && turned.length === before)) break
+      if (last && !repair && turned.length > earlier && run.findings.length - had < MOST_FINDINGS) { repair = true; continue }
+      if (last || run.findings.length - had >= MOST_FINDINGS || (next.done === true && turned.length === earlier)) break
       for (const name of (Array.isArray(next.open) ? next.open : []).slice(0, 2)) open(String(name))
       for (const c of (Array.isArray(next.calls) ? next.calls : []).slice(0, PER_ROUND)) await call(c)
     }
@@ -365,7 +366,7 @@ export async function explore({ run, service, contract, api, logins, code = [], 
     run.state = "stopped"
     event("end", `Stopped: ${clip(error.message, 160)}.${run.findings.length ? ` The ${run.findings.length} findings so far stay.` : ""}`)
   }
-  run.stats.seconds = Math.round((clock() - began) / 1000)
+  run.stats.seconds = Math.round((before + clock() - began) / 1000)
   changed()
   return run
 }
@@ -381,30 +382,41 @@ export function makeExplorations({ file, services, start, perDay = 20, keep = 40
   const save = () => { if (file) writeFileSync(file, JSON.stringify({ runs })) }
   // A run does not outlive the server that did it.
   for (const r of runs) if (r.state === "running") { r.state = "stopped"; r.events.push({ at: r.events.at(-1)?.at ?? 0, kind: "end", text: "Stopped: the server started again." }) }
-  const brief = (r) => ({ id: r.id, service: r.service, model: r.model, started_at: r.started_at, state: r.state, findings: r.findings.length, stats: r.stats })
+  const brief = (r) => ({ id: r.id, service: r.service, model: r.model, looks: r.looks ?? 1, started_at: r.started_at, state: r.state, findings: r.findings.length, stats: r.stats })
   return {
     services: () => services.map(({ id, name, about }) => ({ id, name, about })),
     list: () => runs.map(brief).reverse(),
     get: (rid, from = 0) => { const r = runs.find((x) => x.id === rid); return r ? { ...r, events: r.events.slice(from), next: r.events.length } : null },
-    /** The last run of a service that is worth showing again: it ended well and found enough to decide on. */
-    earlier: (service, least = 3) => runs.filter((r) => r.service === service && r.state === "done" && r.findings.length >= least).at(-1) ?? null,
-    /** Starts one run. The run goes on by itself, and is watched with get(). */
-    begin({ service, model = "small" } = {}) {
+    /** The last run of a service that is worth showing again: it ended well and found enough to decide on. One by the larger model goes first. */
+    earlier: (service, least = 3) => { const good = runs.filter((r) => r.service === service && r.state === "done" && r.findings.length >= least); return good.filter((r) => r.model === "large").at(-1) ?? good.at(-1) ?? null },
+    /**
+     * Starts one run. The run goes on by itself, and is watched with get().
+     * `looks`: how often it looks. Three looks by the smaller model find much of what one by the larger finds, at a small part of the price.
+     */
+    begin({ service, model = "small", looks = 1 } = {}) {
       const s = services.find((x) => x.id === service)
       if (!s) return [400, { error: "Pick one of the services." }]
       if (!["small", "large"].includes(model)) return [400, { error: "Pick one of the models." }]
+      if (![1, LOOKS].includes(looks) || (looks > 1 && model !== "small")) return [400, { error: `It looks once, or ${LOOKS} times with the smaller model.` }]
       const going = runs.find((r) => r.state === "running")
       if (going) return [409, { error: "The explorer is already at work. Watch that run, and start yours when it is done.", id: going.id }]
       const day = now().toISOString().slice(0, 10)
-      if (runs.filter((r) => r.started_at.startsWith(day)).length >= perDay) return [429, { error: `The explorer has worked ${perDay} times today. That is the most for one day.` }]
-      const run = { id: id(), service: s.id, name: s.name, model, prompt: PROMPT_VERSION, started_at: now().toISOString(), state: "running", events: [], findings: [], stats: { model: null, rounds: 0, model_calls: 0, tokens_in: 0, tokens_out: 0, model_seconds: 0, unreadable: 0, calls: 0, sent_back: 0, seconds: 0 } }
+      if (runs.filter((r) => r.started_at.startsWith(day)).reduce((n, r) => n + (r.looks ?? 1), 0) + looks > perDay) return [429, { error: `The explorer looks at most ${perDay} times a day, and this would be more.` }]
+      const run = { id: id(), service: s.id, name: s.name, model, looks, prompt: PROMPT_VERSION, started_at: now().toISOString(), state: "running", events: [], findings: [], stats: { model: null, rounds: 0, model_calls: 0, tokens_in: 0, tokens_out: 0, model_seconds: 0, unreadable: 0, calls: 0, sent_back: 0, seconds: 0 } }
       runs.push(run); runs = runs.slice(-keep); save()
       run_(run, s)
       return [200, { id: run.id }]
     },
   }
   function run_(run, s) {
-    Promise.resolve().then(() => start({ run, service: { name: s.name, about: s.about }, changed: () => {} }))
+    const look = async () => {
+      for (let i = 1; i <= run.looks; i++) {
+        if (i > 1) { run.state = "running"; run.events.push({ at: run.stats.seconds, kind: "say", text: `Look ${i} of ${run.looks}: I start afresh, and look for what I have not found yet.` }) }
+        await start({ run, service: { name: s.name, about: s.about }, changed: () => {} })
+        if (run.state !== "done") break
+      }
+    }
+    look()
       .catch((error) => { run.state = "stopped"; run.events.push({ at: 0, kind: "end", text: `Stopped: ${clip(error.message, 160)}` }) })
       .finally(save)
   }

@@ -1,7 +1,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
-import { callModel, effortOf, EFFORT, LEAST, ROOM } from "./model.mjs"
+import { callModel, effortOf, EFFORT, LEAST, ON_SMALL, ROOM } from "./model.mjs"
 
 const good = { text: "fine", model: "stand-in", usage: { inputTokens: 10, outputTokens: 4 }, stop: "end_turn", cut: false, input_cut: false }
 function relay(answer = good, status = 200) {
@@ -12,11 +12,14 @@ const ask = (more, r) => callModel({ agent: "triage", large: true, system: "s", 
 
 test("a question goes to the relay with its agent, its thinking time and its tier", async () => {
   const r = relay(), answer = await ask({ max_tokens: 5000 }, r)
-  assert.deepEqual(r.sent[0].body, { tier: "talk", agent: "triage", effort: "high", system: "s", user: "u", given: 1, max_tokens: 5000 })
+  assert.deepEqual(r.sent[0].body, { tier: "talk", size: "small", agent: "triage", effort: "medium", system: "s", user: "u", given: 1, max_tokens: 5000 })
   assert.equal(r.sent[0].headers["x-ati-key"], "k")
   assert.equal(answer.text, "fine"); assert.deepEqual(r.warned, [])
   await callModel({ agent: "ontology", system: "s", user: "u" }, r.options)
   assert.equal(r.sent[1].body.tier, undefined); assert.equal(r.sent[1].body.effort, "medium")
+  // Whom the comparison did not cover stays on the larger model.
+  await callModel({ agent: "rules-agent", large: true, system: "s", user: "u" }, r.options)
+  assert.equal(r.sent[2].body.tier, "talk"); assert.equal(r.sent[2].body.size, undefined)
 })
 
 test("a short answer keeps room for the thinking before it", async () => {
@@ -70,5 +73,6 @@ test("every agent goes through this one way, and has a thinking time", () => {
   }
   assert.deepEqual([...named].sort(), Object.keys(EFFORT).sort())
   for (const agent of [...named, "service-explorer", "workshop"]) for (const large of [true, false]) assert.match(effortOf(agent, large), /^(low|medium|high)$/, agent)
+  for (const agent of ON_SMALL) assert.ok(EFFORT[agent], agent)
   assert.equal(effortOf("nobody", true), undefined)
 })
