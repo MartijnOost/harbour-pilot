@@ -27,6 +27,8 @@ ati/spec-checks.json
 ati/rule-proposals.json
 __pycache__/
 ati/workshops.json
+# Written on each server by its own deploy. A copy in the repository came back at every small update, with another shop's keys.
+ati/seed.json
 ati/explorations.json
 ati/our-tickets.json
 ati/people.json
