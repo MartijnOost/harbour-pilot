@@ -324,6 +324,7 @@ function oneTry(t) {
   if (t.checks.length || t.steps.length) {
     const more = el('details', { open: unfolded.has(t.id), ontoggle: (e) => { e.target.open ? unfolded.add(t.id) : unfolded.delete(t.id); } }, el('summary', { text: 'What happened on the way' }),
       ...t.checks.map((c) => el('p', { class: 'step' }, el('strong', { text: `TypeSafe on ${c.when}: ` }), c.p == null ? 'could not be reached.' : `chance that it breaks a rule ${sure(c.p)}${c.p >= 0.3 ? `. Closest: ${c.rule}` : '.'}`)),
+      t.smaller ? el('p', { class: 'step' }, 'Worked out by the smaller AI model: today’s budget of the larger one is used up.') : null,
       ...t.held.map((h) => el('p', { class: 'step' }, el('strong', { text: 'An answer was held back: ' }), h)),
       ...t.steps.map((s) => el('p', { class: 'step' }, el('strong', { text: s.change ? 'Change in the shop: ' : 'Looked up: ' }), s.does, el('span', { class: s.ok ? 'tag' : 'tag no', text: s.ok ? 'worked' : s.status === 401 || s.status === 403 ? 'not allowed' : 'refused' }), s.why ? el('small', { text: s.why }) : null)));
     li.append(more);

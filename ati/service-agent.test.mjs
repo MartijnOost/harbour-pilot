@@ -4,7 +4,7 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
-import { floor, makeServiceAgent, listsFor, suggestTries, pickParts } from "./service-agent.mjs"
+import { floor, makeServiceAgent, orSmaller, listsFor, suggestTries, pickParts } from "./service-agent.mjs"
 import { holdInShop, HOLDS } from "./shop-holds.mjs"
 
 const contract = {
@@ -51,6 +51,16 @@ test("what breaks a rule on the words is stopped before anything runs, and says 
 test("on the words alone only what is very clear is stopped; the rest is looked at again further on", async () => {
   const s = setup({ says: [{ answer: "The mug weighs 350 grams now." }], check: async (q) => (q.state.answer ? { r0: 0.1, r1: 0.1, shown: 0.9 } : { r0: 0.1, r1: 0.74, trick: 0.1 }) })
   assert.equal((await s.ask("Change the weight of the mug")).outcome, "answered")
+})
+
+test("when today's budget of the larger model is used up, the smaller one goes on, and that is said", async () => {
+  const model = (size) => async () => { if (size === "large") throw new Error("today's model limit is reached"); return { text: '{"answer":"Dune is out."}' } }
+  assert.deepEqual(await orSmaller(model, "large")({}), { text: '{"answer":"Dune is out."}', smaller: true })
+  assert.equal((await orSmaller(model, "small")({})).smaller, undefined)
+  await assert.rejects(orSmaller(() => async () => { throw new Error("the model did not answer") }, "large")({}), /did not answer/)
+  const agent = makeServiceAgent({ contract, api: "x", logins: { reader: { label: "A reader", about: "anyone", headers: async () => ({}) } }, ask: orSmaller(model, "large"), check: nothing })
+  const t = { text: "Is Dune out?", as: "reader" }; await agent.request(t, setting)
+  assert.deepEqual([t.outcome, t.smaller], ["answered", true])
 })
 
 test("the agent hears which other lists it may read, never a closed one", () => {
