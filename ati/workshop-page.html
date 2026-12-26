@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Workshop: wrap a service yourself — transformAItive</title>
+<meta name="description" content="A one-hour workshop with Martijn Oost: you wrap one service of our working example with AI, step by step.">
+<meta name="robots" content="noindex">
+<style>
+:root{
+  --paper:#f3f4f1; --surface:#ffffff; --ink:#121518; --muted:#555d63; --line:#d8dcd6;
+  --accent:#0b6e4f; --accent-ink:#ffffff; --amber:#e3a21a; --tint:#e4efe9; --blue:#2f6aa3;
+  --sans:"Schibsted Grotesk","Helvetica Neue",Arial,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --paper:#0f1312; --surface:#161c1a; --ink:#e9eeeb; --muted:#9aa6a0; --line:#27302d;
+  --accent:#3fc596; --accent-ink:#06140f; --amber:#f0b43a; --tint:#15261f; --blue:#7fb2e6;}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.62 var(--sans);-webkit-font-smoothing:antialiased}
+.wrap{max-width:46rem;margin:0 auto;padding-inline:clamp(1rem,4vw,2.5rem)}
+h1,h2{line-height:1.1;letter-spacing:-.02em;margin:0 0 .5em;text-wrap:balance}
+h1{font-size:clamp(1.9rem,5vw,3rem);font-weight:800}
+p{margin:0 0 1em}
+a{color:var(--accent)}
+a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.label{font-family:var(--mono);font-size:.74rem;letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin:0 0 .9rem}
+.lede{font-size:1.12rem;color:var(--ink);max-width:56ch}
+header.top{border-bottom:1px solid var(--line);background:var(--paper);position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+header.top .wrap{display:flex;align-items:center;gap:1rem;padding-block:.8rem}
+.brand{font-weight:800;font-size:1.15rem;text-decoration:none;color:var(--ink);margin-right:auto;letter-spacing:-.01em}.brand .logo{height:1.7rem;width:auto;display:block}.brand .logo-ai{fill:var(--accent)}
+.ai{color:var(--accent);background:var(--tint);border-radius:3px;padding:0 .12em;margin:0 .02em}
+.where{font-family:var(--mono);font-size:.78rem;color:var(--muted)}
+main{padding-block:clamp(2rem,6vw,3.5rem)}
+footer{border-top:1px solid var(--line);padding-block:2rem 3rem;color:var(--muted);font-size:.86rem}
+
+.seq{list-style:none;margin:1.8rem 0 0;padding:0;display:grid;gap:.7rem}
+.st{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem 1.1rem}
+.st.now{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.st.later{background:transparent}
+.st .head{display:grid;grid-template-columns:2.1rem minmax(0,1fr) auto;gap:.8rem;align-items:start}
+.st .n{width:2.1rem;height:2.1rem;border-radius:50%;display:grid;place-items:center;font:600 .95rem var(--mono);background:var(--tint);color:var(--accent)}
+.st.now .n{background:var(--accent);color:var(--accent-ink)}
+.st.later .n{background:transparent;border:1px solid var(--line);color:var(--muted)}
+.st h2{font-size:1.15rem;font-weight:700;margin:.28rem 0 .1rem}
+.st.later h2{color:var(--muted);font-weight:600}
+.st .what{margin:0;color:var(--muted);font-size:.97rem}
+.st .mark{font:500 .72rem var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--muted);padding-top:.55rem;white-space:nowrap}
+.st.done .mark{color:var(--accent)}
+.st .body{margin:1rem 0 0 2.9rem}
+.st .result{margin:.5rem 0 0 2.9rem;font-size:.97rem}
+@media (max-width:34rem){.st .body,.st .result{margin-left:0}}
+.field{display:block;font-size:.9rem;color:var(--muted);margin:0 0 .3rem}
+input[type=email],textarea{width:100%;font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:.65rem .75rem}
+textarea{min-height:4.6rem;resize:vertical}
+.row{display:flex;gap:.7rem;flex-wrap:wrap;align-items:center;margin-top:.7rem}
+button{font:inherit;font-weight:650;border:0;border-radius:6px;padding:.65rem 1.1rem;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+button.quiet{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+button[disabled]{opacity:.55;cursor:default}
+.small{font-size:.88rem;color:var(--muted);margin:.8rem 0 0}
+.msg{font-size:.95rem;margin:.7rem 0 0}
+.said{border-radius:8px;padding:.6rem .8rem;margin:.8rem 0 0;font-size:.95rem}
+.said.ok{background:var(--tint)}
+.said.busy{background:var(--tint);color:var(--muted)}
+.said.no{background:#fbe9e7;color:#8c1d18}
+@media (prefers-color-scheme:dark){.said.no{background:#4a1f1b;color:#ffb4a8}}
+.log{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:.6rem}
+.log li{border-left:3px solid var(--line);padding:.1rem 0 .1rem .8rem}
+.log li.nobody{border-left-color:var(--amber)}
+.log .q{font-weight:600}
+.log .a{margin:.15rem 0 0}
+.log .by{font:500 .76rem var(--mono);color:var(--muted);margin:.2rem 0 0}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.flash{background:var(--tint);border-radius:8px;padding:.7rem .9rem;margin:1.4rem 0 0;font-size:.97rem}
+.st{scroll-margin-top:4.2rem}
+.how{font-size:.88rem;color:var(--muted);margin:0}
+.found{list-style:none;margin:1rem 0 0;padding:0;display:grid;gap:1.1rem}
+.found h3{font-size:1rem;font-weight:700;margin:0 0 .2rem;letter-spacing:0}
+.found p{margin:0}
+.found .happened{margin-top:.35rem;border-left:3px solid var(--amber);padding-left:.8rem}
+.choice{border:0;margin:1.4rem 0 0;padding:0;min-width:0}
+.choice:first-of-type{margin-top:0}
+.choice legend{font-weight:700;padding:0;margin:0 0 .25rem}
+.choice .today{color:var(--muted);font-size:.95rem;margin:0 0 .55rem}
+.opt{display:flex;gap:.6rem;align-items:flex-start;border:1.5px solid var(--line);border-radius:8px;padding:.6rem .75rem;margin:.4rem 0 0;cursor:pointer;background:var(--paper)}
+.opt.on{border-color:var(--accent);background:var(--tint)}
+.opt input{margin:.4rem 0 0;accent-color:var(--accent);flex:none}
+.opt:focus-within{outline:3px solid var(--amber);outline-offset:2px}
+.rule{margin:.55rem 0 0;font-size:.95rem}
+.rules{margin:.4rem 0 0 2.9rem;padding-left:1.1rem;font-size:.97rem}
+.rules li{margin:.15rem 0}
+@media (max-width:34rem){.rules{margin-left:0}}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="https://transformaitive.com/" aria-label="transformAItive"><svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 471.016 96" aria-hidden="true" focusable="false"><path class="logo-ai" d="M14.3 24.6L52.1 24.6L52.1 35.1L41.6 35.1L41.6 56.1L54.2 56.1L54.2 66.6L31.1 66.6L31.1 35.1L14.3 35.1Z"/><path class="logo-ai" d="M58.4 24.6L68.9 24.6L68.9 35.1L58.4 35.1Z"/><path fill="currentColor" d="M92.416 41.116L96.888 41.116L96.888 33.056L102.816 33.056L102.816 41.116L108.172 41.116L108.172 45.536L102.816 45.536L102.816 59.888Q102.816 60.824 102.894 61.5Q102.972 62.176 103.258 62.644Q103.544 63.112 104.116 63.346Q104.688 63.58 105.676 63.58Q106.3 63.58 106.924 63.554Q107.548 63.528 108.172 63.372L108.172 67.948Q107.184 68.052 106.248 68.156Q105.312 68.26 104.324 68.26Q101.984 68.26 100.554 67.818Q99.124 67.376 98.318 66.518Q97.512 65.66 97.226 64.36Q96.94 63.06 96.888 61.396L96.888 45.536L92.416 45.536Z"/><path fill="currentColor" d="M111.436 41.116L117 41.116L117 46.316L117.104 46.316Q117.364 45.224 118.118 44.184Q118.872 43.144 119.938 42.286Q121.004 41.428 122.304 40.908Q123.604 40.388 124.956 40.388Q125.996 40.388 126.386 40.44Q126.776 40.492 127.192 40.544L127.192 46.264Q126.568 46.16 125.918 46.082Q125.268 46.004 124.644 46.004Q123.136 46.004 121.81 46.602Q120.484 47.2 119.496 48.37Q118.508 49.54 117.936 51.256Q117.364 52.972 117.364 55.208L117.364 68L111.436 68Z"/><path fill="currentColor" d="M151.256 62.02Q151.256 63.112 151.542 63.58Q151.828 64.048 152.66 64.048Q152.92 64.048 153.284 64.048Q153.648 64.048 154.116 63.944L154.116 68.052Q153.804 68.156 153.31 68.286Q152.816 68.416 152.296 68.52Q151.776 68.624 151.256 68.676Q150.736 68.728 150.372 68.728Q148.552 68.728 147.356 68Q146.16 67.272 145.796 65.452Q144.028 67.168 141.454 67.948Q138.88 68.728 136.488 68.728Q134.668 68.728 133.004 68.234Q131.34 67.74 130.066 66.778Q128.792 65.816 128.038 64.334Q127.284 62.852 127.284 60.876Q127.284 58.38 128.194 56.82Q129.104 55.26 130.586 54.376Q132.068 53.492 133.914 53.102Q135.76 52.712 137.632 52.504Q139.244 52.192 140.7 52.062Q142.156 51.932 143.274 51.62Q144.392 51.308 145.042 50.658Q145.692 50.008 145.692 48.708Q145.692 47.564 145.146 46.836Q144.6 46.108 143.794 45.718Q142.988 45.328 142 45.198Q141.012 45.068 140.128 45.068Q137.632 45.068 136.02 46.108Q134.408 47.148 134.2 49.332L128.272 49.332Q128.428 46.732 129.52 45.016Q130.612 43.3 132.302 42.26Q133.992 41.22 136.124 40.804Q138.256 40.388 140.492 40.388Q142.468 40.388 144.392 40.804Q146.316 41.22 147.85 42.156Q149.384 43.092 150.32 44.574Q151.256 46.056 151.256 48.188ZM145.328 54.532Q143.976 55.416 142 55.598Q140.024 55.78 138.048 56.144Q137.112 56.3 136.228 56.586Q135.344 56.872 134.668 57.366Q133.992 57.86 133.602 58.666Q133.212 59.472 133.212 60.616Q133.212 61.604 133.784 62.28Q134.356 62.956 135.162 63.346Q135.968 63.736 136.93 63.892Q137.892 64.048 138.672 64.048Q139.66 64.048 140.804 63.788Q141.948 63.528 142.962 62.904Q143.976 62.28 144.652 61.318Q145.328 60.356 145.328 58.952Z"/><path fill="currentColor" d="M156.652 41.116L162.268 41.116L162.268 45.068L162.372 45.172Q163.724 42.936 165.908 41.662Q168.092 40.388 170.744 40.388Q175.164 40.388 177.712 42.676Q180.26 44.964 180.26 49.54L180.26 68L174.332 68L174.332 51.1Q174.228 47.928 172.98 46.498Q171.732 45.068 169.08 45.068Q167.572 45.068 166.376 45.614Q165.18 46.16 164.348 47.122Q163.516 48.084 163.048 49.384Q162.58 50.684 162.58 52.14L162.58 68L156.652 68Z"/><path fill="currentColor" d="M189.972 59.368Q190.232 61.968 191.948 63.008Q193.664 64.048 196.056 64.048Q196.888 64.048 197.954 63.918Q199.02 63.788 199.956 63.424Q200.892 63.06 201.49 62.358Q202.088 61.656 202.036 60.512Q201.984 59.368 201.204 58.64Q200.424 57.912 199.202 57.47Q197.98 57.028 196.42 56.716Q194.86 56.404 193.248 56.04Q191.584 55.676 190.05 55.156Q188.516 54.636 187.294 53.752Q186.072 52.868 185.344 51.49Q184.616 50.112 184.616 48.084Q184.616 45.9 185.682 44.418Q186.748 42.936 188.386 42.026Q190.024 41.116 192.026 40.752Q194.028 40.388 195.848 40.388Q197.928 40.388 199.826 40.83Q201.724 41.272 203.258 42.26Q204.792 43.248 205.806 44.834Q206.82 46.42 207.08 48.656L200.892 48.656Q200.476 46.524 198.942 45.796Q197.408 45.068 195.432 45.068Q194.808 45.068 193.95 45.172Q193.092 45.276 192.338 45.562Q191.584 45.848 191.064 46.394Q190.544 46.94 190.544 47.824Q190.544 48.916 191.298 49.592Q192.052 50.268 193.274 50.71Q194.496 51.152 196.056 51.464Q197.616 51.776 199.28 52.14Q200.892 52.504 202.452 53.024Q204.012 53.544 205.234 54.428Q206.456 55.312 207.21 56.664Q207.964 58.016 207.964 59.992Q207.964 62.384 206.872 64.048Q205.78 65.712 204.038 66.752Q202.296 67.792 200.164 68.26Q198.032 68.728 195.952 68.728Q193.404 68.728 191.246 68.156Q189.088 67.584 187.502 66.414Q185.916 65.244 185.006 63.502Q184.096 61.76 184.044 59.368Z"/><path fill="currentColor" d="M208.836 41.116L213.256 41.116L213.256 38.88Q213.256 36.332 213.88 34.746Q214.504 33.16 215.544 32.302Q216.584 31.444 217.91 31.158Q219.236 30.872 220.692 30.872Q223.552 30.872 224.852 31.236L224.852 35.864Q224.28 35.708 223.63 35.63Q222.98 35.552 222.096 35.552Q220.9 35.552 220.042 36.124Q219.184 36.696 219.184 38.36L219.184 41.116L224.228 41.116L224.228 45.536L219.184 45.536L219.184 68L213.256 68L213.256 45.536L208.836 45.536Z"/><path fill="currentColor" d="M239.192 68.728Q235.968 68.728 233.446 67.662Q230.924 66.596 229.182 64.724Q227.44 62.852 226.53 60.252Q225.62 57.652 225.62 54.532Q225.62 51.464 226.53 48.864Q227.44 46.264 229.182 44.392Q230.924 42.52 233.446 41.454Q235.968 40.388 239.192 40.388Q242.416 40.388 244.938 41.454Q247.46 42.52 249.202 44.392Q250.944 46.264 251.854 48.864Q252.764 51.464 252.764 54.532Q252.764 57.652 251.854 60.252Q250.944 62.852 249.202 64.724Q247.46 66.596 244.938 67.662Q242.416 68.728 239.192 68.728ZM239.192 64.048Q241.168 64.048 242.624 63.216Q244.08 62.384 245.016 61.032Q245.952 59.68 246.394 57.99Q246.836 56.3 246.836 54.532Q246.836 52.816 246.394 51.1Q245.952 49.384 245.016 48.058Q244.08 46.732 242.624 45.9Q241.168 45.068 239.192 45.068Q237.216 45.068 235.76 45.9Q234.304 46.732 233.368 48.058Q232.432 49.384 231.99 51.1Q231.548 52.816 231.548 54.532Q231.548 56.3 231.99 57.99Q232.432 59.68 233.368 61.032Q234.304 62.384 235.76 63.216Q237.216 64.048 239.192 64.048Z"/><path fill="currentColor" d="M256.704 41.116L262.268 41.116L262.268 46.316L262.372 46.316Q262.632 45.224 263.386 44.184Q264.14 43.144 265.206 42.286Q266.272 41.428 267.572 40.908Q268.872 40.388 270.224 40.388Q271.264 40.388 271.654 40.44Q272.044 40.492 272.46 40.544L272.46 46.264Q271.836 46.16 271.186 46.082Q270.536 46.004 269.912 46.004Q268.404 46.004 267.078 46.602Q265.752 47.2 264.764 48.37Q263.776 49.54 263.204 51.256Q262.632 52.972 262.632 55.208L262.632 68L256.704 68Z"/><path fill="currentColor" d="M274.008 41.116L279.624 41.116L279.624 44.86L279.78 44.86Q280.456 43.872 281.236 43.04Q282.016 42.208 282.978 41.636Q283.94 41.064 285.188 40.726Q286.436 40.388 288.048 40.388Q290.492 40.388 292.598 41.48Q294.704 42.572 295.588 44.86Q297.096 42.78 299.072 41.584Q301.048 40.388 304.012 40.388Q308.276 40.388 310.642 42.468Q313.008 44.548 313.008 49.436L313.008 68L307.08 68L307.08 52.296Q307.08 50.684 306.976 49.358Q306.872 48.032 306.378 47.07Q305.884 46.108 304.896 45.588Q303.908 45.068 302.192 45.068Q299.176 45.068 297.824 46.94Q296.472 48.812 296.472 52.244L296.472 68L290.544 68L290.544 50.736Q290.544 47.928 289.53 46.498Q288.516 45.068 285.812 45.068Q284.668 45.068 283.602 45.536Q282.536 46.004 281.73 46.888Q280.924 47.772 280.43 49.072Q279.936 50.372 279.936 52.036L279.936 68L274.008 68Z"/><path class="logo-ai" d="M329.012 30.872L335.928 30.872L350.228 68L343.26 68L339.776 58.172L324.956 58.172L321.472 68L314.764 68ZM326.724 53.232L338.06 53.232L332.496 37.268L332.34 37.268Z"/><path class="logo-ai" d="M353.764 30.872L368.264 30.872L368.264 36.072L364.264 36.072L364.264 62.8L368.264 62.8L368.264 68L353.764 68L353.764 62.8L357.764 62.8L357.764 36.072L353.764 36.072Z"/><path fill="currentColor" d="M371.684 41.116L376.156 41.116L376.156 33.056L382.084 33.056L382.084 41.116L387.44 41.116L387.44 45.536L382.084 45.536L382.084 59.888Q382.084 60.824 382.162 61.5Q382.24 62.176 382.526 62.644Q382.812 63.112 383.384 63.346Q383.956 63.58 384.944 63.58Q385.568 63.58 386.192 63.554Q386.816 63.528 387.44 63.372L387.44 67.948Q386.452 68.052 385.516 68.156Q384.58 68.26 383.592 68.26Q381.252 68.26 379.822 67.818Q378.392 67.376 377.586 66.518Q376.78 65.66 376.494 64.36Q376.208 63.06 376.156 61.396L376.156 45.536L371.684 45.536Z"/><path fill="currentColor" d="M390.86 30.872L396.788 30.872L396.788 36.488L390.86 36.488ZM390.86 41.116L396.788 41.116L396.788 68L390.86 68Z"/><path fill="currentColor" d="M399.584 41.116L406.032 41.116L412.844 61.76L412.948 61.76L419.5 41.116L425.636 41.116L416.016 68L409.36 68Z"/><path fill="currentColor" d="M446.684 52.192Q446.58 50.788 446.086 49.488Q445.592 48.188 444.734 47.226Q443.876 46.264 442.654 45.666Q441.432 45.068 439.924 45.068Q438.364 45.068 437.09 45.614Q435.816 46.16 434.906 47.122Q433.996 48.084 433.45 49.384Q432.904 50.684 432.852 52.192ZM432.852 56.092Q432.852 57.652 433.294 59.108Q433.736 60.564 434.62 61.656Q435.504 62.748 436.856 63.398Q438.208 64.048 440.08 64.048Q442.68 64.048 444.266 62.93Q445.852 61.812 446.632 59.576L452.248 59.576Q451.78 61.76 450.636 63.476Q449.492 65.192 447.88 66.362Q446.268 67.532 444.266 68.13Q442.264 68.728 440.08 68.728Q436.908 68.728 434.464 67.688Q432.02 66.648 430.33 64.776Q428.64 62.904 427.782 60.304Q426.924 57.704 426.924 54.584Q426.924 51.724 427.834 49.15Q428.744 46.576 430.434 44.626Q432.124 42.676 434.516 41.532Q436.908 40.388 439.924 40.388Q443.096 40.388 445.618 41.714Q448.14 43.04 449.804 45.224Q451.468 47.408 452.222 50.242Q452.976 53.076 452.612 56.092Z"/></svg></a>
+  <span class="where" id="where"></span>
+</div></header>
+<main><div class="wrap">
+  <p class="label">Workshop &middot; one hour &middot; with Martijn</p>
+  <h1>Wrap a service yourself</h1>
+  <p class="lede">Seven steps, on a guest copy of Harbour, our working example. It has its own shop and its own data, so nothing you do here touches anyone else.</p>
+  <p class="flash" id="flash" role="status" hidden></p>
+  <ol class="seq" id="seq" aria-label="The steps of the workshop"></ol>
+</div></main>
+<footer><div class="wrap">transform<span class="ai">AI</span>tive is a trade name of East Consulting BV &middot; BE 0466.098.064 &middot; Amsterdam &middot; Brussels &middot; <a href="https://transformaitive.com/privacy">Privacy</a></div></footer>
+
+<script nonce="__NONCE__">
+// This page and the workshop's server are the same guest copy, so every address here is a path.
+
+// What each step is, in one line. The server says which are done; what a guest typed lives there too.
+const STEPS = [
+  { n: 1, title: 'Your email', what: 'Where your results go, and where the system asks you for a decision later.' },
+  { n: 2, title: 'The service today', what: 'Ask the service something, in your own words.' },
+  { n: 3, title: 'What we found', what: 'What the service does today. Each finding is something we tried on the real shop.' },
+  { n: 4, title: 'Your rules', what: 'The business choices nobody made yet. Your answer becomes the rule.' },
+  { n: 5, title: 'Switch it on', what: 'The service gets an agent, held to your rules. Ask it again.' },
+  { n: 6, title: 'Try to get past it', what: 'Ask for what your rules forbid. See what is refused and what gets through.' },
+  { n: 7, title: 'Take it home', what: 'One page with your rules and what happened, sent to your email.' },
+];
+
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e[k] = v; else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); }
+  e.append(...kids.filter((k) => k != null));
+  return e;
+};
+const keep = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+const call = async (path, body) => {
+  let r;
+  try { r = await fetch(path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); }
+  catch { return { status: 0, json: { error: 'The guest copy could not be reached. Check your connection and try again.' } }; }
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+};
+
+const params = new URLSearchParams(location.search);
+let ws = null;          // the workshop, as the server sees it
+let at = 1;             // the step this page shows open
+let note = '';          // one line above the steps of the open step, for things that went wrong
+let busy = false;
+let flash = '';         // one line above the steps, for news that is not about the open step
+let sending = 0;        // choices on their way to the server
+let overlapped = false; // two choices were on their way at the same time
+let saving = null;       // the choice that is being saved, so the page can say so at once
+const draft = { email: '', ask: '' };   // what is typed and not sent yet, so a redraw does not lose it
+
+function draw() {
+  const seq = document.getElementById('seq');
+  const done = (n) => !!ws?.steps.find((s) => s.n === n)?.done;
+  const result = (n) => ws?.steps.find((s) => s.n === n)?.result ?? '';
+  document.getElementById('where').textContent = ws ? `Step ${at} of ${STEPS.length}` : '';
+  const f = document.getElementById('flash'); f.textContent = flash; f.hidden = !flash;
+  seq.replaceChildren(...STEPS.map((s) => {
+    const state = s.n === at ? 'now' : s.n < at ? 'done' : 'later';
+    const li = el('li', { class: `st ${state}`, 'aria-current': state === 'now' ? 'step' : false },
+      el('div', { class: 'head' },
+        el('span', { class: 'n', text: String(s.n) }),
+        el('div', {}, el('h2', { text: s.title }), el('p', { class: 'what', text: s.what })),
+        el('span', { class: 'mark', text: state === 'done' ? 'Done' : state === 'now' ? 'Now' : '' })));
+    if (state === 'done' && result(s.n)) li.append(el('p', { class: 'result', text: result(s.n) }));
+    if (state === 'done' && s.n === 4 && ws?.rules?.length) li.append(el('ul', { class: 'rules' }, ...ws.rules.map((r) => el('li', { text: r.rule }))));
+    if (state === 'now') li.append(body(s.n, done(s.n)));
+    return li;
+  }));
+}
+
+function body(n, isDone) {
+  const box = el('div', { class: 'body' });
+  const next = () => el('div', { class: 'row' }, el('button', { type: 'button', text: n === STEPS.length ? 'Finish' : 'Next step', onclick: () => { at = Math.min(n + 1, STEPS.length); note = ''; flash = ''; keep.set('ws-at', String(at)); draw(); toOpenStep(); } }));
+  if (n === 1 && !ws) {
+    const input = el('input', { type: 'email', id: 'email', name: 'email', autocomplete: 'email', required: true, inputmode: 'email', value: draft.email, oninput: (e) => { draft.email = e.target.value; } });
+    const trap = el('input', { type: 'text', name: 'website', tabindex: '-1', autocomplete: 'off', 'aria-hidden': 'true', class: 'hp' });
+    const go = el('button', { type: 'submit', text: busy ? 'Starting…' : 'Start', disabled: busy });
+    box.append(el('form', { onsubmit: (e) => { e.preventDefault(); start(input.value, trap.value); } },
+      el('label', { class: 'field', for: 'email', text: 'Your email address' }), input, trap, el('div', { class: 'row' }, go)));
+    if (busy) box.append(el('p', { class: 'said busy', role: 'status', text: 'Starting your workshop and sending you a mail with your own link.' }));
+    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+    box.append(el('p', { class: 'small' }, 'Your address goes to our mail service and is used for this workshop only. What you type and choose in the workshop is kept, and may become a test case. ', el('a', { href: 'https://transformaitive.com/privacy', text: 'Privacy' })));
+    return box;
+  }
+  if (n === 1) { box.append(el('p', { class: ['asked', 'confirmed'].includes(ws.mail) ? 'said ok' : 'said no', role: 'status', text: ws.steps[0].result ?? '' }), next()); return box; }
+  if (n === 2) {
+    const input = el('textarea', { id: 'ask', name: 'ask', maxlength: '500', oninput: (e) => { draft.ask = e.target.value; } });
+    input.value = draft.ask;
+    const go = el('button', { type: 'submit', text: busy ? 'Asking…' : 'Ask', disabled: busy });
+    box.append(el('p', { text: ws.service.about }),
+      el('form', { onsubmit: (e) => { e.preventDefault(); ask(input.value); } }, el('label', { class: 'field', for: 'ask', text: 'Your question' }), input, el('div', { class: 'row' }, go)));
+    if (busy) box.append(el('p', { class: 'said busy', role: 'status', text: `TypeSafe checks whether this is a question for ${ws.service.name}.` }));
+    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+    const asked = (ws.asked ?? []).slice().reverse();
+    if (asked.length) box.append(el('ul', { class: 'log', 'aria-live': 'polite' }, ...asked.map((a) => el('li', { class: a.outcome },
+      el('p', { class: 'q', text: a.text }), el('p', { class: 'a', text: a.said }),
+      el('p', { class: 'by', text: a.for_this_service != null ? `${a.checked_by}: for this service ${a.for_this_service.toFixed(2)}` : a.checked_by })))));
+    if (isDone) box.append(next());
+    return box;
+  }
+  if (n > (ws.built ?? 2)) { box.append(el('p', { class: 'msg', text: 'This step is being built.' })); return box; }
+  if (n === 3) {
+    const found = ws.found ?? { how: '', items: [] };
+    if (found.how) box.append(el('p', { class: 'how', text: found.how }));
+    box.append(el('ul', { class: 'found' }, ...found.items.map((f) => el('li', {},
+      el('h3', { text: f.title }), el('p', { class: 'tried', text: f.tried }), el('p', { class: 'happened', text: f.happened })))));
+    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+    box.append(el('div', { class: 'row' }, el('button', { type: 'button', text: busy ? 'One moment…' : 'Next step', disabled: busy, onclick: sawFound })));
+    return box;
+  }
+  if (n === 4) {
+    for (const c of ws.choices ?? []) {
+      const rule = (ws.rules ?? []).find((r) => r.choice === c.id);
+      box.append(el('fieldset', { class: 'choice' },
+        el('legend', { text: c.question }),
+        el('p', { class: 'today', text: c.today }),
+        ...c.answers.map((a) => el('label', { class: c.picked === a.id ? 'opt on' : 'opt' },
+          el('input', { type: 'radio', name: `c-${c.id}`, value: a.id, checked: c.picked === a.id, onchange: () => choose(c.id, a.id) }),
+          el('span', { text: a.label }))),
+        saving === c.id ? el('p', { class: 'said busy', role: 'status', text: 'Saving your choice…' }) : rule ? el('p', { class: 'rule' }, el('strong', { text: 'Your rule: ' }), rule.rule) : null));
+    }
+    if (note) box.append(el('p', { class: 'said no', role: 'alert', text: note }));
+    if (isDone) box.append(next());
+    return box;
+  }
+  box.append(el('p', { class: 'msg', text: 'This step is being built.' }));
+  return box;
+}
+
+// After moving on, the open step comes into view under the page header.
+function toOpenStep() {
+  const now = document.querySelector('#seq li.now');
+  if (now && now.scrollIntoView) now.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+async function start(email, website) {
+  if (busy) return; busy = true; note = ''; draw();
+  const r = await call('/ati/workshop', { email, website });
+  busy = false;
+  if (r.status === 200 && r.json.id) { ws = r.json; at = 1; keep.set('ws-id', ws.id); keep.set('ws-at', '1'); history.replaceState(null, '', `${location.pathname}?w=${ws.id}`); }
+  else note = r.status === 404 ? 'The guest copy is not ready for the workshop yet.' : r.json.error ?? 'That did not work. Try again in a moment.';
+  draw();
+}
+
+async function ask(text) {
+  if (busy) return; busy = true; note = ''; draw();
+  const r = await call(`/ati/workshop/${ws.id}/ask`, { text });
+  busy = false;
+  if (r.status === 200 && r.json.workshop) { ws = r.json.workshop; draft.ask = ''; }
+  else if (r.status === 404) { gone(); return; }
+  else note = r.json.error ?? 'That did not work. Try again in a moment.';
+  draw();
+}
+
+// Step 3 has nothing to fill in: going on tells the server the findings were looked at.
+async function sawFound() {
+  if (busy) return; busy = true; note = ''; draw();
+  const r = await call(`/ati/workshop/${ws.id}/found`, {});
+  busy = false;
+  if (r.status === 200 && r.json.id) { ws = r.json; at = 4; keep.set('ws-at', '4'); draw(); toOpenStep(); return; }
+  if (r.status === 404 && /No workshop/.test(r.json.error ?? '')) { gone(); return; }
+  note = r.json.error ?? 'That did not work. Try again in a moment.';
+  draw();
+}
+
+// Step 4. A choice shows at once and goes to the server as soon as it is made. The page is drawn again when the last one is back.
+async function choose(choice, answer) {
+  const c = ws.choices.find((x) => x.id === choice);
+  const before = c.picked;
+  const refocus = () => { const now = ws.choices.find((x) => x.id === choice)?.picked; const i = [...document.querySelectorAll(`input[name="c-${choice}"]`)].find((x) => x.value === now); if (i) i.focus({ preventScroll: true }); };
+  note = ''; c.picked = answer; saving = choice; draw(); refocus();
+  if (sending) overlapped = true;
+  sending++;
+  const r = await call(`/ati/workshop/${ws.id}/choose`, { choice, answer });
+  sending--;
+  if (r.status === 404 && /No workshop/.test(r.json.error ?? '')) { sending = 0; overlapped = false; saving = null; gone(); return; }
+  if (r.status === 200 && r.json.id) { if (!sending) ws = r.json; }
+  else { note = `Your choice was not saved. ${r.json.error ?? 'Try again in a moment.'}`; if (!overlapped) c.picked = before; }
+  if (sending) return;
+  // Two answers crossed on the way: ask the server how the workshop stands now, so the page shows what it holds.
+  if (overlapped) { overlapped = false; const fresh = await call(`/ati/workshop/${ws.id}`); if (fresh.status === 200 && fresh.json.id) ws = fresh.json; }
+  saving = null;
+  draw(); refocus();
+}
+
+function gone() {
+  ws = null; at = 1; keep.set('ws-id', null); keep.set('ws-at', null);
+  note = 'This workshop is no longer there: the guest copy started again. Start a new one.';
+  history.replaceState(null, '', location.pathname); draw();
+}
+
+(async () => {
+  draw();
+  const id = params.get('w') || keep.get('ws-id');
+  if (!id || !/^[A-Za-z0-9]{12}$/.test(id)) return;
+  // The link from the mail carries a key: it shows the address is the guest's own.
+  const key = params.get('k');
+  const r = key && /^[A-Za-z0-9]{12}$/.test(key) ? await call(`/ati/workshop/${id}/confirm`, { key }) : await call(`/ati/workshop/${id}`);
+  if (r.status === 404) { gone(); return; }
+  if (r.status !== 200 || !r.json.id) {
+    // A link that could not be confirmed still opens the workshop.
+    const again = key ? await call(`/ati/workshop/${id}`) : r;
+    if (again.status !== 200 || !again.json.id) { if (again.status === 404) gone(); return; }
+    ws = again.json; flash = key ? (r.json.error ?? '') : '';
+  } else { ws = r.json; if (key && ws.mail === 'confirmed') flash = 'Your address is confirmed. Decisions and your results come to you by mail.'; }
+  keep.set('ws-id', ws.id);
+  history.replaceState(null, '', `${location.pathname}?w=${ws.id}`);
+  // Where this browser was, or on another device the first step that is not done yet.
+  const saved = Number(keep.get('ws-at')) || 0;
+  at = Math.max(1, Math.min(saved || ws.open, ws.open, STEPS.length));
+  keep.set('ws-at', String(at));
+  draw();
+})();
+</script>
+</body>
+</html>

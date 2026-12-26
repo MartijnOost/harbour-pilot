@@ -37,7 +37,7 @@ import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from 
 import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
-import { makeWorkshops } from "./workshop.mjs"
+import { makeWorkshops, workshopPage } from "./workshop.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
@@ -1319,6 +1319,15 @@ createServer(async (req, res) => {
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {
       if (!workshops) return send(404, { error: "No workshop runs here." })
       const [, , , wid, act] = path.split("/")
+      // A browser gets the page; everything else gets how the workshops here stand.
+      if (req.method === "GET" && !wid && String(req.headers.accept ?? "").includes("text/html")) {
+        const nonce = randomBytes(16).toString("base64")
+        res.writeHead(200, {
+          "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        })
+        return res.end(workshopPage({ nonce }))
+      }
       if (req.method === "GET" && !wid) return send(200, workshops.summary())
       if (req.method === "GET" && wid && !act) { const w = workshops.view(wid); return w ? send(200, w) : send(404, { error: "No workshop under this link." }) }
       if (req.method !== "POST" || (wid && !["ask", "confirm", "found", "choose"].includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
