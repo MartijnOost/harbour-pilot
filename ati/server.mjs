@@ -38,7 +38,9 @@ import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
 import { makeOurTickets } from "./our-tickets.mjs"
-import { makeWorkshops, workshopPage } from "./workshop.mjs"
+import { makeWorkshops, workshopPage, ACTS as WORKSHOP_ACTS } from "./workshop.mjs"
+import { makeServiceAgent, pickParts, suggestTries } from "./service-agent.mjs"
+import { holdInShop } from "./shop-holds.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
@@ -122,22 +124,41 @@ const explorerModel = (size) => async ({ system, user }) => {
   if (!r.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
   return { text: json.text, model: json.model, tokens_in: json.usage?.inputTokens, tokens_out: json.usage?.outputTokens }
 }
+/** TypeSafe, asked several things at once: { id: { q, true, false } } gives { id: how likely, or null }. Throws when it cannot be reached. */
+async function typed({ state, questions }) {
+  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) throw new Error("TypeSafe is not connected")
+  const r = await fetch(process.env.JEV_URL, { method: "POST", headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
+    body: JSON.stringify({ state, questions: Object.fromEntries(Object.entries(questions).map(([id, x]) => [id, { type: "noul", instructions: x.q, criteria: { true: x.true, false: x.false } }])) }), signal: AbortSignal.timeout(20000) })
+  const json = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(json.error ?? `HTTP ${r.status}`)
+  const all = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }
+  return Object.fromEntries(Object.keys(questions).map((id) => { const v = all[id], p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value; return [id, typeof p === "number" ? p : null] }))
+}
 /** TypeSafe: does the evidence show what the finding says? */
 async function shownBy({ state, question }) {
   if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return null
-  const r = await fetch(process.env.JEV_URL, { method: "POST", headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
-    body: JSON.stringify({ state, questions: { shown: { type: "noul", instructions: question.q, criteria: { true: question.true, false: question.false } } } }), signal: AbortSignal.timeout(20000) })
-  const json = await r.json().catch(() => ({}))
-  if (!r.ok) throw new Error(json.error ?? `HTTP ${r.status}`)
-  const v = { ...(json.nouls ?? {}), ...(json.answers ?? {}) }.shown
-  const p = typeof v === "number" ? v : v?.noul ?? v?.probability ?? v?.value
-  return typeof p === "number" ? p : null
+  return (await typed({ state, questions: { shown: question } })).shown
 }
 
 // The workshop runs in a guest copy only (WORKSHOP=on). Elsewhere its addresses answer that there is none.
-const workshops = process.env.WORKSHOP === "on"
-  ? makeWorkshops({ file: new URL("./workshops.json", import.meta.url), service: JSON.parse(readFileSync(new URL("../services/catalogue-stock.json", import.meta.url), "utf8")) })
-  : null
+// Which model works where is a setting: "large" or "small", for the explorer and for the agent apart.
+const sizeOf = (v) => (v === "small" ? "small" : "large")
+const workshops = process.env.WORKSHOP === "on" ? (() => {
+  const system = JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8"))
+  const logins = explorerLogins(), ask = explorerModel(sizeOf(process.env.WORKSHOP_AGENT_MODEL))
+  const call = async (as, method, path, body) => {
+    const r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...(await logins[as].headers()) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) })
+    const json = await r.json().catch(() => null)
+    return { ok: r.ok, status: r.status, json, why: json?.message }
+  }
+  return makeWorkshops({
+    file: new URL("./workshops.json", import.meta.url), services: EXPLORED, explorations, askers: logins, model: sizeOf(process.env.WORKSHOP_EXPLORER_MODEL),
+    agent: makeServiceAgent({ contract: system, api: API, logins, ask, check: typed }),
+    hold: ({ service, rules }) => holdInShop({ service, rules, check: typed, call }),
+    parts: (service) => pickParts({ contract: system, service: { name: service.name, about: service.about }, ask }),
+    suggest: ({ service, rules, examples }) => suggestTries({ service: { name: service.name, about: service.about }, rules, examples, ask, askers: Object.fromEntries(Object.entries(logins).map(([id, l]) => [id, `${l.label}: ${l.about}`])) }),
+  })
+})() : null
 // The reads a translated call may use, taken from the published contract (translate.mjs).
 const READS = readsOf(JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url))), contract.operations)
 
@@ -1426,8 +1447,8 @@ createServer(async (req, res) => {
       }
       if (req.method === "GET" && !wid) return send(200, workshops.summary())
       if (req.method === "GET" && wid && !act) { const w = workshops.view(wid); return w ? send(200, w) : send(404, { error: "No workshop under this link." }) }
-      if (req.method !== "POST" || (wid && !["ask", "confirm", "found", "choose"].includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
-      if (limited(ip, wid ? "wsa" : "wss", wid ? 90 : 8, wid ? 10 * 60e3 : 60 * 60e3)) return send(429, { error: wid ? "Too many questions in a short time. Wait a few minutes." : "Too many workshops started from here. Try again in an hour." })
+      if (req.method !== "POST" || (wid && !WORKSHOP_ACTS.includes(act)) || (!wid && act)) return send(404, { error: "Not found" })
+      if (limited(ip, wid ? "wsa" : "wss", wid ? 90 : 8, wid ? 10 * 60e3 : 60 * 60e3)) return send(429, { error: wid ? "Too many clicks in a short time. Wait a few minutes." : "Too many workshops started from here. Try again in an hour." })
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
@@ -1435,8 +1456,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const [status, body] = !wid ? await workshops.start(input) : act === "ask" ? await workshops.ask(wid, input.text)
-        : act === "found" ? workshops.seen(wid) : act === "choose" ? workshops.choose(wid, input) : await workshops.confirm(wid, input.key)
+      const [status, body] = !wid ? await workshops.start(input) : await workshops.act(wid, act, input ?? {})
       return send(status, body)
     }
     // The trail of one request, by its reference: what was asked, what was decided, where it went, what became of it.
