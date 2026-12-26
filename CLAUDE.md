@@ -39,7 +39,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
 ## The cockpit (23 Dec 2026)
-- `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is a named person of `cockpit`, added with the team key. Anyone may look.
+- `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is a named person of `cockpit`, added with the team key. Looking takes a sign-in with a role.
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
 - A slider that only steers a language model says so on the screen. Hard limits stay in code.
 
@@ -55,6 +55,9 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - An account counts by its number, never by its name: a colleague with the same name gets nothing of it.
 - There is no switch to skip a check of Microsoft's statement, also not for a test: a test signs its own.
 - The sign-in is in a cookie a script cannot read. The pages keep only the word "cookie" in the browser's storage, to know that they should ask the server.
+- Reading the control room, the desk, the cockpit and the trails takes a sign-in with a role; the gate is one place in `ati/server.mjs`, and what it guards is listed in `ati/reading.mjs`. A new page there gets its line in that list and in `ati/reading.test.mjs`.
+- For anyone there is `/ati/public`. What it shows is built field by field, never by leaving fields out of a fuller record. The short reference opens no trail; the asker's own link carries a key.
+- The guest copy reads without a sign-in until its address stands in `ontology/sign-in.json` and is registered at Microsoft.
 - An admin may choose and approve the same rule, and the record says that one person did both. A team member may not.
 - The numbers in `ontology/sign-in.json` are no secret. There is no client secret; do not add one without need.
 

@@ -115,7 +115,7 @@ export function replay(entries, settings, { decide, contract, current = DEFAULTS
   return { looked, same, moved: [...moved.values()].sort((a, b) => b.count - a.count) }
 }
 
-/** The cockpit's page. Anyone may look; only an expert's sliders move. */
+/** The cockpit's page. Whoever may read may look; only an expert's sliders move. */
 export function cockpitPage({ settings, history = [], nonce = "", style = "", switcher = "" }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const slider = (id, label, help, min, max, step, value, stops = null) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
