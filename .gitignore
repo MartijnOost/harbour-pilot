@@ -28,6 +28,7 @@ ati/rule-proposals.json
 __pycache__/
 ati/workshops.json
 ati/explorations.json
+ati/our-tickets.json
 ati/people.json
 ati/sign-in.json
 ati/cockpit.json

@@ -1,0 +1,9 @@
+[
+  {
+    "id": "shop-team-rights-2026-12-26",
+    "product": "shop",
+    "summary": "Catalogue and stock may take products off sale; Orders and Customer accounts get a team login",
+    "description": "Asked by Martijn on 26 December 2026, for the workshop in which a guest wraps any service of Harbour.\nThe change is ready to review: https://github.com/MartijnOost/harbour-shop/pull/10\nCatalogue and stock may also take a product off sale and put it back, say per product whether it can still be ordered when none are left, and see the stock.\nOrders, picking and delivery gets a login. It sees orders, returns and payments, may cancel an order, record what was sent and take in a return. It cannot move money.\nCustomer accounts and loyalty gets a login. It may correct a name or phone number and decide who is a member. It cannot change an e-mail address or remove a customer.\nTo check before Validated: is this what each team should be able to do? If a team should do more or less, say so in a comment.",
+    "labels": ["workshop"]
+  }
+]

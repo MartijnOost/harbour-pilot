@@ -22,3 +22,7 @@ One light ontology per team: what the product's things are, how they relate, whi
 - A rule holds no number: the number is the setting. A rule that is kept as data shows the value from `promotions-pricing.rules.json`, whatever this file says.
 - A test fails when this file names a rule the shop does not check, misses one it does, or holds a number in a rule.
 - `promotions-pricing.questions.json` may carry `since` (a date) for a question: the day it was first put to the team. The desk shows the oldest first.
+
+## Tickets for our own changes
+
+`our-tickets.json` holds the tickets for changes we make ourselves in harbour-shop, where nothing is merged without one. After a merge here, the first Harbour puts each new ticket on its board once and shows the number at https://ati.harbour.transformaitive.nl/ati/our-tickets. A guest copy sends none. Changing the text of a ticket here does not change it on the board.

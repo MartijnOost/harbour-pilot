@@ -37,6 +37,7 @@ import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from 
 import { makeSignIn, signInPage } from "./sign-in.mjs"
 import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
+import { makeOurTickets } from "./our-tickets.mjs"
 import { makeWorkshops, workshopPage } from "./workshop.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
@@ -640,6 +641,9 @@ async function changeModel(system, user, { fixture, max_tokens = 3000 } = {}) {
   if (!response.ok || !json.text) throw new Error(json.error === "limit" ? "today's model limit is reached" : "the model did not answer")
   return json.text
 }
+/** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
+const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: openTicket })
+setTimeout(() => ourTickets.run().catch(() => {}), 20e3).unref()
 const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
@@ -1099,6 +1103,7 @@ createServer(async (req, res) => {
       if (after) Promise.resolve().then(after).catch((error) => console.warn(`teams: ${error.message}`))
       return
     }
+    if (req.method === "GET" && path === "/ati/our-tickets") return send(200, { tickets: ourTickets.show() })
     if (req.method === "GET" && path === "/ati/teams") return send(200, teams.summary())
     // The page behind a link in a triage mail, and the person's choice on it. The link carries its own key.
     // A reply by mail to a triage mail, handed on by the mail service. The key in the reply address is the proof,
