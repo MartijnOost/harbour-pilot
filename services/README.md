@@ -10,3 +10,5 @@ A file says what the service is about, in plain words, and holds what was prepar
 A finding goes in only after it was tried on a shop with the same software and the same starting data as a guest copy. What a guest decides is not kept here: it stays in the guest copy.
 
 - `catalogue-stock.json`: Catalogue and stock. Five choices, tried on 17 December 2026.
+
+The guest clicks through the workshop on a page of the guest copy itself: https://ati.guest.harbour.transformaitive.nl/ati/workshop. The page names no service; everything about the service comes from its file.

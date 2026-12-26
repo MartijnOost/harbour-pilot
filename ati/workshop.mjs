@@ -38,6 +38,9 @@ export const STEPS = [
 /** The steps that work today. The page shows the others as being built. */
 export const BUILT = 4
 
+/** The page a guest clicks through. It is served by the guest copy itself and knows no service by name: that comes from the server. */
+export const workshopPage = ({ nonce = "" } = {}) => readFileSync(new URL("./workshop-page.html", import.meta.url), "utf8").replace("__NONCE__", () => nonce)
+
 const newId = () => { let s = ""; while (s.length < 12) s += randomBytes(18).toString("base64").replace(/[^A-Za-z0-9]/g, ""); return s.slice(0, 12) }
 
 // ---- What TypeSafe is asked in step 2 -----------------------------------------------
