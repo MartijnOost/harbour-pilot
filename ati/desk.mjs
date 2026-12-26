@@ -178,8 +178,9 @@ input[type=text],input[type=password]{display:block;width:100%;min-height:44px;p
 const REVIEW_TEXT = `
   const others = (el) => { try { return JSON.parse(el.getAttribute('data-reviewers') || '[]'); } catch { return []; } };
   const list = (names) => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' or ' + names[names.length - 1];
-  const reviewText = (el, me) => {
+  const reviewText = (el, me, both) => {
     const by = el.getAttribute('data-by'), when = el.getAttribute('data-when'), on = when ? ' on ' + when : '';
+    if (me && both && me.toLowerCase() === by.toLowerCase()) return me + ', you chose this rule' + on + '. As an admin you may also approve it yourself; the record then says that one person did both.';
     if (me && me.toLowerCase() === by.toLowerCase()) { const r = others(el);
       return me + ', you chose this rule' + on + '. ' + (r.length ? 'It now waits for a review by ' + list(r) + '.' : 'No colleague is named yet who can review it.') + ' You cannot approve your own choice.'; }
     if (me) return me + ', ' + by + ' chose this rule' + on + '. Please review it: approve it, or send it back to ' + by + ' with a remark.';
@@ -208,7 +209,7 @@ ${REVIEW_TEXT}
     $('who').textContent = 'Signed in as ' + body.person.name;
     $('out').hidden = false;
     for (const el of document.querySelectorAll('[data-for]')) el.textContent = el.getAttribute('data-for');
-    for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name).replace(' Open your own link to review it.', '');
+    for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name, body.person.both).replace(' Open your own link to review it.', '');
   }).catch(() => signedOut('Could not check who you are just now.'));
   // Every click shows at once that it was taken: the button says what is happening.
   $('out').addEventListener('click', () => { $('out').disabled = true; $('out').textContent = 'Signing out…'; $('who').textContent = 'Ending the sign-in of this browser…';
@@ -380,8 +381,8 @@ const DECIDE = `
   const id = document.body.getAttribute('data-id');
 ${REVIEW_TEXT}
   const asked = $('asked');
-  const speak = (me) => { if (!asked) return; asked.textContent = reviewText(asked, me);
-    $('review').hidden = !me || me.toLowerCase() === asked.getAttribute('data-by').toLowerCase(); };
+  const speak = (me, both) => { if (!asked) return; asked.textContent = reviewText(asked, me, both);
+    $('review').hidden = !me || !both && me.toLowerCase() === asked.getAttribute('data-by').toLowerCase(); };
   const act = (path, body, b, doing) => { if (!key) return said('Sign in first (“Sign in or out” at the top). Only a named person can do this.', false);
     const was = b.textContent; b.disabled = true; b.textContent = doing;
     const free = () => { b.disabled = false; b.textContent = was; };
@@ -389,7 +390,7 @@ ${REVIEW_TEXT}
     post(path, { key, id, ...body }).then(({ status, body: r }) => { if (status === 200) { said('Recorded. Showing the decision as it is now…', true); location.reload(); } else { free(); said(r.error || 'That did not work.', false); } }).catch(() => { free(); said('The desk did not answer. Try again.', false); }); };
   if (!key) $('who').textContent = 'Not signed in. Choose “Sign in or out” above.';
   else post('/ati/desk/me', { key }).then(({ status, body }) => { const me = status === 200 && body.person ? body.person.name : '';
-    $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me); }).catch(() => {});
+    $('who').textContent = me ? 'Signed in as ' + me : 'Your link no longer works.'; speak(me, status === 200 && body.person && body.person.both); }).catch(() => {});
 
   // The rules agent: what each draft rule would change, and questions to it.
   const line = (ul, text, cls) => { const li = document.createElement('li'); li.textContent = text; if (cls) li.className = cls; ul.appendChild(li); return li; };
@@ -430,7 +431,7 @@ export function decisionPage(item, { done = null, nonce = "", people = [], read 
 </head>`
   const top = `<header class="top"><div><span class="brand">Rules desk</span><a class="btn plain" href="/ati/desk">Overview</a></div><div class="me"><span id="who" class="small soft"></span></div></header>`
   if (!item) {
-    return `${head("Decision")}<body><div class="page">${top}<section class="card"><h1>${done ? "This rule is in force" : "No decision waits under this address"}</h1>${done ? `<div class="rule"><p>${esc(done.statement)}</p></div><p class="soft">Chosen by ${esc(done.chosen_by)}${done.chosen_at ? ` on ${esc(stamp(done.chosen_at))}` : ""}. Approved by ${esc(done.reviewed_by)}${done.reviewed_at ? ` on ${esc(stamp(done.reviewed_at))}` : ""}.</p>` : ""}</section></div></body></html>`
+    return `${head("Decision")}<body><div class="page">${top}<section class="card"><h1>${done ? "This rule is in force" : "No decision waits under this address"}</h1>${done ? `<div class="rule"><p>${esc(done.statement)}</p></div><p class="soft">Chosen by ${esc(done.chosen_by)}${done.chosen_at ? ` on ${esc(stamp(done.chosen_at))}` : ""}. Approved by ${esc(done.reviewed_by)}${done.reviewed_at ? ` on ${esc(stamp(done.reviewed_at))}` : ""}.${done.one_person ? " One person did both." : ""}</p>` : ""}</section></div></body></html>`
   }
   // What the shop does today is known, so code says it, not the rules agent.
   const now = (value) => item.today === "unknown" ? `<p class="today-line">What the shop does today gives no clear answer.</p>`

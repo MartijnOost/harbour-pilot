@@ -92,13 +92,15 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
       if (!person || person.service !== rule.service) return { status: 403, message: `Only a named person of ${labelOf(rule.service)} can confirm this rule. Open your own link first.` }
       if (rule.state === "in force") return { status: 409, message: `This rule is in force already, confirmed by ${rule.confirmed_by}.` }
       if (rule.state !== "proposed") return { status: 409, message: "This proposal is not open any more." }
+      const both = !!rule.proposed_by && same(rule.proposed_by, person.name)
+      if (both && person.both === false) return { status: 403, message: "You proposed this rule yourself. A colleague has to confirm it." }
       const replaced = rule.replaces ? rules.find((r) => r.id === rule.replaces && r.state === "in force") ?? null : null
-      rule.state = "in force"; rule.confirmed_by = person.name; rule.confirmed_at = at()
+      rule.state = "in force"; rule.confirmed_by = person.name; rule.confirmed_at = at(); if (both) rule.one_person = true
       if (replaced) { replaced.state = "replaced"; replaced.replaced_by = rule.id; replaced.replaced_at = at() }
       save()
       log(`Rule ${rule.id} is in force, confirmed by a named person of ${labelOf(rule.service)}${replaced ? `; it replaces ${replaced.id}` : ""}.`)
       // What the person sees straight after the yes: what was done, and what now follows.
-      const done = [`The rule is in force since now, confirmed by ${person.name}.`]
+      const done = [`The rule is in force since now, confirmed by ${person.name}${both ? ", who also proposed it" : ""}.`]
       if (replaced) done.push(`It replaces: "${replaced.statement}"${replaced.ticket ? ` (${replaced.ticket})` : ""}. That rule stays readable as replaced.`)
       let moved = null
       if (rule.ticket && follow) {
@@ -177,7 +179,7 @@ ${r.why ? `<p><span class="muted">Why: </span>${esc(r.why)}</p>` : ""}
   const rows = inForce.map((r) => `<tr id="${esc(r.id)}">
 <th scope="row">${esc(r.statement)}<details><summary class="small">Change this rule</summary><label for="t-${esc(r.id)}">The rule as it should be, in one plain sentence</label><textarea id="t-${esc(r.id)}" rows="2" maxlength="400" data-for="${esc(r.id)}"></textarea><label for="w-${esc(r.id)}">Why (optional)</label><input id="w-${esc(r.id)}" type="text" maxlength="300" data-why="${esc(r.id)}"><div class="acts"><button class="btn plain" type="button" data-do="propose" data-id="${esc(r.id)}">Propose the change</button></div><p class="tiny muted">The change gets its own ticket and waits for a yes here. Until then this rule holds.</p></details></th>
 <td>${ticket(r)}</td>
-<td>${esc(day(r.confirmed_at))}, ${esc(r.confirmed_by)}</td>
+<td>${esc(day(r.confirmed_at))}, ${esc(r.confirmed_by)}${r.one_person ? " (proposed and confirmed by the same person)" : ""}</td>
 <td>${r.shop === "follows" ? '<span class="pill green">The shop</span>' : r.shop === "differs" ? '<span class="pill amber">The shop differs</span>' : '<span class="muted">Nothing yet</span>'}</td>
 </tr>`).join("\n")
   return `<!doctype html>
@@ -325,6 +327,10 @@ ${canName ? `<h3>Add a person</h3>
     if (j.link) {
       // Signed in at once in this browser. The link is only needed on another device or browser.
       const own = /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
+      if (key === "cookie") { // signed in with an account: this browser stays who it is, and the link is for the other person
+        out.textContent = (j.person ? j.person.name : "This person") + " is added. Their own link, shown only now: ";
+        const a = document.createElement("a"); a.href = j.link; a.textContent = "copy this link"; out.appendChild(a); return;
+      }
       if (own) { try { localStorage.setItem(STORE, own[1]); } catch {} key = own[1]; }
       out.textContent = "You are signed in here as " + (j.person ? j.person.name : "this person") + ", and stay signed in in this browser. For another device, keep this link (shown only now): ";
       const a = document.createElement("a"); a.href = j.link; a.textContent = "your own link"; out.appendChild(a);

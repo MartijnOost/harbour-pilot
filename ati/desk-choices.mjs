@@ -3,7 +3,8 @@
  *
  * A question to the team can become one of two rules. One named person chooses; the choice is then in review.
  * A second named person approves it or sends it back with a remark. Only an approved choice is in force.
- * Nobody approves their own choice. Who chose, who reviewed and when are kept with it.
+ * Nobody approves their own choice, except an admin (accounts.mjs): the record then says that one person did both
+ * (Martijn, 26 Dec 2026). Who chose, who reviewed and when are kept with it.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 
@@ -38,7 +39,7 @@ export function makeChoices({ file, now = () => new Date() } = {}) {
       if (!person) return { status: 403, message: "Only a named person of this service can review. Open your own link first." }
       const had = all[id]
       if (!had || had.state !== "in review") return { status: 409, message: "Nothing waits for a review here." }
-      if (same(had.chosen_by, person.name)) return { status: 403, message: "You chose this rule yourself. A colleague has to review it." }
+      if (same(had.chosen_by, person.name) && !person.both) return { status: 403, message: "You chose this rule yourself. A colleague has to review it." }
       if (action === "approve") return { status: 200, choice: had }
       if (action !== "back") return { status: 400, message: "Approve it, or send it back." }
       const why = clip(remark, 300)
@@ -50,7 +51,7 @@ export function makeChoices({ file, now = () => new Date() } = {}) {
 
     /** The approved choice is in force. */
     done(id, person) {
-      const choice = { ...all[id], state: "in force", reviewed_by: person.name, reviewed_at: now().toISOString() }
+      const choice = { ...all[id], state: "in force", reviewed_by: person.name, reviewed_at: now().toISOString(), ...(same(all[id].chosen_by, person.name) ? { one_person: true } : {}) }
       try { save({ ...all, [id]: choice }) } catch { /* the answer itself is kept; this is the record of who */ }
       return choice
     },

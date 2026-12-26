@@ -47,7 +47,16 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
 - The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.
 - The answer to "mail me a link" says plainly what happened: sent, nobody of that name, the limit, or why the mail could not be sent (Martijn, 24 Dec). A link whose mail was not sent is taken back.
-- "Owner sign-in" with the team key stays until Martijn says the mail link worked.
+- The mail link worked for Martijn on 26 Dec 2026. "Owner sign-in" with the team key goes when the Microsoft sign-in has worked for him too.
+
+## Accounts and roles (26 Dec 2026)
+- `ati/microsoft.mjs` says who somebody is, `ati/accounts.mjs` what they may do. Every page and button asks one place: `who(keyOf(req, input), service)` in `ati/server.mjs`. Do not ask `people.who` or `signIn` directly for a right.
+- Super admin is one account, by the fingerprint in `ontology/super-admin.sha256`. No screen gives it, and the mail link never does.
+- An account counts by its number, never by its name: a colleague with the same name gets nothing of it.
+- There is no switch to skip a check of Microsoft's statement, also not for a test: a test signs its own.
+- The sign-in is in a cookie a script cannot read. The pages keep only the word "cookie" in the browser's storage, to know that they should ask the server.
+- An admin may choose and approve the same rule, and the record says that one person did both. A team member may not.
+- The numbers in `ontology/sign-in.json` are no secret. There is no client secret; do not add one without need.
 
 ## Every click shows (24 Dec 2026)
 - A click changes the screen at once: the button says what is happening ("Sending…") and a box says what the server is asked. When the answer is there the screen changes again and says what was done, green, or why not, red. Never the same screen as before the click.

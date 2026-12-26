@@ -198,8 +198,8 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
     const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: $("pkey").value, name: $("pname").value, service: "cockpit", ...(key ? { me: key } : {}) }) }).catch(() => down);
     const j = await r.json().catch(() => ({})); $("pkey").value = ""; free();
     const own = j.link && /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
-    if (own) { try { localStorage.setItem(STORE, own[1]); } catch {} }
-    note($("plink"), r.ok ? "ok" : "no", r.ok ? (j.message || "Done.") + " You are signed in here. Showing the cockpit as it is now…" : (j.error || "That did not work."));
+    if (own && key !== "cookie") { try { localStorage.setItem(STORE, own[1]); } catch {} }
+    note($("plink"), r.ok ? "ok" : "no", r.ok ? (j.message || "Done.") + " Showing the cockpit as it is now…" : (j.error || "That did not work."));
     if (r.ok) setTimeout(() => location.reload(), 1200);
   });
   const busy = async (b, words, work) => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await work(); } finally { b.disabled = false; b.textContent = was; } };

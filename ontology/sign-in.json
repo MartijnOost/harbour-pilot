@@ -1,0 +1,10 @@
+{
+  "_": "How people sign in. These two numbers only say which organisation and which registration; they are no secret and give no access. Microsoft sends people back only to an address registered there.",
+  "microsoft": {
+    "tenant": "65eba619-ac8b-4073-8a61-a24e0bd1be5f",
+    "app": "1b9a5a67-87cd-42e0-be12-f5884c1ca0d0",
+    "addresses": [
+      "https://control.harbour.transformaitive.nl"
+    ]
+  }
+}
