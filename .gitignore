@@ -27,6 +27,7 @@ ati/spec-checks.json
 ati/rule-proposals.json
 __pycache__/
 ati/workshops.json
+ati/explorations.json
 ati/people.json
 ati/sign-in.json
 ati/cockpit.json
