@@ -95,3 +95,9 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The server looks for changes every minute. A change under `ati/` or `ontology/` alone restarts only the AI layer; a change to the relay's code, the GitHub jobs or the notes changes nothing on the server; anything else runs the whole deploy.
 - This repository is public: no key and no person's address in it. `node .github/scripts/public-check.mjs` checks that.
 - A test clears every setting its code reads before it sets its own: GitHub's runners set `GITHUB_WORKFLOW` and other `GITHUB_…` names, which the relay would take for its own settings.
+
+## Accounts on the server (27 Dec 2026)
+- `deploy/accounts.sh` says who owns and runs what: `harbour` the API, `harbour-web` the shop front, `harbour-ati` the AI layer and the QA agent. Root owns the code and the settings files.
+- The AI layer writes only files of its own, straight in `ati/`. A new file elsewhere, or a change to a file of the repository while it runs, is refused.
+- A mistake in `deploy/` is corrected with a new change, not by going back to a version from before these accounts: that version runs git as `harbour`, in a folder that is root's now.
+- A change in `deploy/` is tried on a full test server first: from the version that runs, cut off halfway, and on an empty server.
