@@ -39,7 +39,7 @@ if [ "$SHOP_CHANGED" = no ] && [ -f "$FULL_OK" ] && [[ "$WAS" =~ ^[0-9a-f]{7,64}
   if changed="$(as "cd $ROOT && git diff --name-only $WAS HEAD" 2>/dev/null)" && [ -n "$changed" ]; then
     if ! grep -qvE '^(lambdas/|\.github/|[^/]+\.md$)' <<<"$changed"; then
       how=nothing
-    elif ! grep -qvE '^(ati/|ontology/|lambdas/|\.github/|[^/]+\.md$)' <<<"$changed" && ! grep -qxF 'ontology/team-key.sha256' <<<"$changed"; then
+    elif ! grep -qvE '^(ati/|ontology/|lambdas/|\.github/|[^/]+\.md$)' <<<"$changed"; then
       how=ati
     fi
   fi
@@ -170,7 +170,6 @@ HARBOUR_PW_CATALOGUE=$HARBOUR_PW_CATALOGUE
 HARBOUR_PW_ORDERS=$HARBOUR_PW_ORDERS
 HARBOUR_PW_ACCOUNTS=$HARBOUR_PW_ACCOUNTS
 HARBOUR_PW_MEMBER=$HARBOUR_PW_MEMBER
-TEAM_KEY_SHA256=$(cat "$ROOT/ontology/team-key.sha256" 2>/dev/null | tr -d '[:space:]')
 ENV
 # The workshop runs in a guest copy only. Its mails go through the same mail service, which keeps the addresses.
 if [ "$HARBOUR_KIND" = guest ]; then
