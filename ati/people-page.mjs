@@ -38,7 +38,7 @@ ${byMail.map((p) => `<div class="who" data-named="${esc(p.name)}"><strong>${esc(
 <div class="set" id="newfor">${Object.entries(services).map(([id, label]) => `<label class="small"><input type="checkbox" value="${esc(id)}"> ${esc(label)}</label>`).join(" ")}</div>
 <div class="set"><button id="newadd" class="btn plain" type="button">Add this person</button></div><p id="newsaid" class="said" role="status" hidden></p></section>
 <section class="card"><h2>What a role may do</h2><ul class="notes"><li>Admin: everything in every service and the cockpit, and giving roles. May choose and approve the same rule; the record says so.</li><li>Team member: chooses and approves rules for their own service, never their own choice.</li><li>Reader: looks, and changes nothing.</li><li>Only the super admin names admins and switches the mail link.</li></ul></section>
-<section class="card"><h2>Signing in by mail</h2><p class="sub">${mail ? "On. The link goes to the team's mailbox and never gives the super admin role." : "Off. People sign in with Microsoft."}</p>
+<section class="card"><h2>The mail link</h2><p class="sub">${mail ? "On. The link goes to the team's mailbox and never gives the super admin role." : "Off. People sign in with Microsoft."}</p>
 ${me.super ? `<div class="set"><button id="mail" class="btn plain" type="button" data-on="${mail ? "no" : "yes"}">${mail ? "Switch it off" : "Switch it on"}</button></div><p id="mailsaid" class="said" role="status" hidden></p>` : ""}</section>
 <section class="card"><h2>Changes</h2>${log.length ? `<ul class="notes">${log.map((l) => `<li>${esc(String(l.at).slice(0, 16).replace("T", " "))} UTC · ${esc(l.by)}: ${esc(l.what)}</li>`).join("")}</ul>` : '<p class="muted">No change yet.</p>'}</section>
 </div>
