@@ -154,16 +154,12 @@ test("whatever a question or a name holds goes into the page as text", () => {
   assert.doesNotMatch(page, /f{64}/, "a fingerprint never reaches the page")
 })
 
-test("the people of the service are shown by name, and can only be named where a team key is set", () => {
+test("the people of the service are shown by name; adding them is done under People and roles", () => {
   const withPeople = deskPage(view({ people: [{ name: "Martijn" }, { name: "Reviewer" }] }))
   assert.match(withPeople, /<ul id="names" class="names"><li>Martijn<\/li><li>Reviewer<\/li><\/ul>/)
   assert.match(withPeople, /<p id="nobody" class="muted" hidden>Nobody is named yet\.<\/p>/)
-  assert.match(withPeople, /<input id="team" type="password" autocomplete="off">/)
-  const empty = deskPage(view())
-  assert.match(empty, /<p id="nobody" class="muted">Nobody is named yet\.<\/p>/)
-  const noKey = deskPage(view(), { canName: false })
-  assert.match(noKey, /No team key is set on this server, so nobody can be added here\./)
-  assert.doesNotMatch(noKey, /id="team"/)
+  assert.match(withPeople, /href="\/ati\/people"/)
+  assert.match(deskPage(view()), /<p id="nobody" class="muted">Nobody is named yet\.<\/p>/)
   assert.deepEqual(view({ people: [{ name: "Martijn", since: "2026-12-19T08:00:00Z", key_sha256: "x" }] }).people, [{ name: "Martijn" }], "the data holds a name and nothing else")
 })
 
@@ -251,7 +247,7 @@ test("a decision's page shows the two rules, then the review, then who put it in
   assert.match(first, /Your choice goes to a colleague for review\. It is in force only after that\./)
   assert.doesNotMatch(first, /id="approve"/)
   const review = decisionPage(view({ questions: [q()], choices: { q1: { state: "in review", value: "no", statement: "They may not.", chosen_by: "Martijn", chosen_at: "2026-12-19T09:00:00Z" } } }).waiting[0], { people: [{ name: "martijn" }, { name: "Evelyn" }, { name: "Sam" }] })
-  assert.match(review, /data-by="Martijn" data-when="19 December at 10:00" data-reviewers="\[&quot;Evelyn&quot;,&quot;Sam&quot;\]">Martijn chose this rule on 19 December at 10:00\. It waits for a colleague's review\. Open your own link to review it\./, "without a sign-in the text names who chose, and the page knows who else can review")
+  assert.match(review, /data-by="Martijn" data-when="19 December at 10:00" data-reviewers="\[&quot;Evelyn&quot;,&quot;Sam&quot;\]">Martijn chose this rule on 19 December at 10:00\. It waits for a colleague's review\. Sign in to review it\./, "without a sign-in the text names who chose, and the page knows who else can review")
   assert.match(review, /<div id="review" hidden>[^]*id="approve"[^]*send it back to Martijn, with a remark[^]*id="back"[^>]*>Send back to Martijn</, "the buttons show only once the page knows the reader is a colleague")
   assert.doesNotMatch(review, /data-choose="/)
   const done = decisionPage(null, { done: { statement: "They may not.", chosen_by: "Martijn", reviewed_by: "Reviewer", chosen_at: "2026-12-19T09:00:00Z", reviewed_at: "2026-12-19T09:30:00Z" } })

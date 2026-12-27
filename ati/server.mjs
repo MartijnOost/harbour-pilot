@@ -34,7 +34,7 @@ import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
-import { makeSignIn, signInPage, COOKIE, keepCookie, dropCookie, BY_COOKIE } from "./sign-in.mjs"
+import { makeSignIn, signInPage, COOKIE, keepCookie, dropCookie } from "./sign-in.mjs"
 import { makeMicrosoft, cookieOf, safeTo } from "./microsoft.mjs"
 import { makeAccounts, makeWho } from "./accounts.mjs"
 import { peoplePage } from "./people-page.mjs"
@@ -539,12 +539,9 @@ async function handleExecute(input) {
 
 // ---- The team answers the explorer's questions ---------------------------------
 
-const TEAM_KEY_SHA256 = (process.env.TEAM_KEY_SHA256 ?? "").trim()
-const isTeam = (key) => !!TEAM_KEY_SHA256 && typeof key === "string" && createHash("sha256").update(key).digest("hex") === TEAM_KEY_SHA256
-
 /**
- * An answer to one question. With the team's key it is recorded and confirmed at once; without it,
- * the visitor only sees what the answer would do (a sandbox: nothing is stored).
+ * An answer to one question. It is recorded when two named people settled it on the rules desk
+ * (`by`); a visitor only sees what the answer would do (a sandbox: nothing is stored).
  * An answer that says the API should behave differently from today goes through Promotions & Pricing
  * as a request to change the product.
  */
@@ -557,9 +554,7 @@ async function handleAnswer(input, ip, by = null) {
   const given = { value, letter: clip(input.letter, 300), intent: clip(input.intent, 300), matches_today: input.matches_today }
   if (value === "wording" && !given.letter) return [400, { error: "A wording is missing." }]
   const effect = effectOf(question, given)
-  // A yes or a no takes two named people on the rules desk (desk-choices.mjs): the team's key alone no longer does it.
-  if (!by && value !== "wording" && isTeam(input.key)) return [200, { mode: "desk", desk: `${CONTROL_URL}/ati/desk/decision/${question.id}` }]
-  const team = !!by || isTeam(input.key)
+  const team = !!by
   let ati = null
   if (effect.matches_today === false) {
     const [, result] = await handleRequest({
@@ -686,7 +681,7 @@ function rulesDesk(service, req, res, send) {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
     "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   })
-  return res.end(rulesPage({ ...view, nonce, canName: !!TEAM_KEY_SHA256, services: DESK_SERVICES, style: DESK_STYLE }))
+  return res.end(rulesPage({ ...view, nonce, services: DESK_SERVICES, style: DESK_STYLE }))
 }
 
 const changes = makeChangeRequests({
@@ -791,13 +786,12 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
 
 /**
  * A change to a rule the API enforces from the confirmed rules, asked for in plain language.
- * A model words it; code checks what must be exact. With the team's key the proposal is kept and
- * a workflow on GitHub turns it into a pull request; without it the visitor only sees what would
+ * A model words it; code checks what must be exact. From a person who signed in for this
+ * service the proposal is kept, and a workflow on GitHub turns it into a pull request; a visitor only sees what would
  * be proposed (a sandbox: nothing is stored). Either way the API changes only when a person on
  * the team merges that pull request.
  */
-async function handleRuleChange(input) {
-  const team = isTeam(input.key)
+async function handleRuleChange(input, team = false) {
   try {
     const result = await wordRuleChange(input.request)
     if (!result.proposal) return [200, { mode: team ? "team" : "sandbox", proposal: null, understood: result.understood, why_not: result.why_not }]
@@ -824,14 +818,13 @@ async function rulesView() {
     rules: rules.map((r) => ({ id: r.id, statement: r.statement, value: r.enforce.value })),
     proposals: openRuleProposals(rules),
     checks, problems,
-    team_can_change: !!TEAM_KEY_SHA256,
   }
 }
 
 // ---- The rules desk ---------------------------------------------------------------
 
 const DESK = deskRegister()
-// The named people of the service. Only names and the fingerprints of their keys are kept (people.mjs).
+// The people who sign in by mail, by name (people.mjs).
 // Signing in by mail (sign-in.mjs): a one-time link through the mail service, then thirty days for that browser.
 const signIn = makeSignIn({
   file: new URL("./sign-in.json", import.meta.url), knows: (name) => people.knows(name) || !!accounts.byName(name)?.role,
@@ -842,16 +835,18 @@ const people = makePeople({ file: new URL("./people.json", import.meta.url), ses
 // Signing in with a Microsoft work account (microsoft.mjs), and who may do what (accounts.mjs).
 const SIGN_IN = JSON.parse(readFileSync(new URL("../ontology/sign-in.json", import.meta.url), "utf8"))
 const microsoft = makeMicrosoft({ ...SIGN_IN.microsoft, base: CONTROL_URL, log: (line) => console.error(line) })
+// What a person can answer for: the services, and the cockpit.
+const ROLE_SERVICES = { ...DESK_SERVICES, cockpit: "Cockpit" }
 const accounts = makeAccounts({
-  file: new URL("./accounts.json", import.meta.url), services: DESK_SERVICES,
+  file: new URL("./accounts.json", import.meta.url), services: ROLE_SERVICES,
   superAdmin: readFileSync(new URL("../ontology/super-admin.sha256", import.meta.url), "utf8").trim(),
 })
-const who = makeWho({ people, signIn, accounts, all: [...Object.keys(DESK_SERVICES), "cockpit"] })
+const who = makeWho({ people, signIn, accounts, all: Object.keys(ROLE_SERVICES) })
 // Reading the side where Harbour is run takes a sign-in with a role (reading.mjs). A guest copy starts empty and has no
 // account sign-in until its address is registered at Microsoft (ontology/sign-in.json); until then it reads as before.
 const READING_OPEN = !!workshops && !microsoft.on
-/** The browser's key: from the cookie, or a person's own link of before, which the page sends along. */
-const keyOf = (req, input) => (typeof input?.key === "string" && input.key !== BY_COOKIE ? input.key : cookieOf(req.headers.cookie, COOKIE))
+/** The browser's key: the sign-in cookie, and nothing a page sends along. */
+const keyOf = (req) => cookieOf(req.headers.cookie, COOKIE)
 // Where the team answers a question today: the Ontology tab of the Harbour page.
 // What a named person chose and a colleague reviewed (desk-choices.mjs).
 const choices = makeChoices({ file: new URL("./desk-choices.json", import.meta.url) })
@@ -990,7 +985,7 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/ontology") {
       // The explorer's latest draft, and what the team has confirmed so far.
-      return send(200, { draft: currentDraft(), confirmed: confirmed(), in_force: teamRules(), team_can_answer: !!TEAM_KEY_SHA256 })
+      return send(200, { draft: currentDraft(), confirmed: confirmed(), in_force: teamRules() })
     }
     if (req.method === "GET" && path === "/ati/rules") {
       // The rules the API enforces as written, what the team has asked to change, and the share of checks on confirmed rules.
@@ -1003,7 +998,7 @@ createServer(async (req, res) => {
         raw += chunk
         if (raw.length > 4_000) return send(413, { error: "Request too large" })
       }
-      const [status, body] = await handleRuleChange(JSON.parse(raw || "{}"))
+      const [status, body] = await handleRuleChange(JSON.parse(raw || "{}"), !!who(keyOf(req), DESK.service.id))
       return send(status, body)
     }
     if (req.method === "GET" && path === "/ati/proposals") {
@@ -1165,8 +1160,7 @@ createServer(async (req, res) => {
       return res.end(publicPage(view, { style: DESK_STYLE }))
     }
     // The one gate for reading: the control room, the desk, the cockpit and the trails. An asker's link opens its own trail.
-    // Asking the rules agent sends a person's own link of before in its body, so that one is checked where it is read.
-    if (req.method === "GET" && needsSignIn(path) && !READING_OPEN && !mayRead(who(keyOf(req, null)))
+    if (req.method === "GET" && needsSignIn(path) && !READING_OPEN && !mayRead(who(keyOf(req)))
       && !(path.startsWith("/ati/ref/") && trails.opens(path.slice("/ati/ref/".length).toUpperCase(), new URL(req.url, "http://x").searchParams.get("k")))) {
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(401, { error: "Reading this takes a sign-in.", sign_in: `${CONTROL_URL}/ati/signin`, for_anyone: "/ati/public" })
       res.writeHead(302, { location: wayIn({ url: req.url, host: req.headers.host, control: CONTROL_URL }), "cache-control": "no-store", "referrer-policy": "no-referrer" })
@@ -1179,7 +1173,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1188,22 +1182,6 @@ createServer(async (req, res) => {
       })
       return res.end(controlPage(view, { style: DESK_STYLE, nonce, home: DESK_HOME }))
     }
-    // The owner signs in with the team key, on any device: named in every service and in the cockpit under one link.
-    // This stands in for a proper login until there is one.
-    if (req.method === "POST" && path === "/ati/desk/owner") {
-      if (limited(ip, "ow", 8, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
-      let raw = ""
-      for await (const chunk of req) {
-        raw += chunk
-        if (raw.length > 1000) return send(413, { error: "Request too large" })
-      }
-      let input
-      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server." })
-      if (!isTeam(input.key)) return send(403, { error: "That is not the team key." })
-      const result = people.owner([DESK.service.id, ...Object.keys(RULE_SERVICES), "cockpit"], input.name)
-      return send(result.status, result.status === 200 ? { message: result.message, person: { name: result.name }, me: result.key } : { error: result.message })
-    }
     // Signing in by mail: the page, asking for a link, handing it in, signing out.
     if (req.method === "GET" && path === "/ati/signin") {
       const nonce = randomBytes(16).toString("base64")
@@ -1211,7 +1189,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(signInPage({ nonce, style: DESK_STYLE, owner: READING_OPEN && !!TEAM_KEY_SHA256, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
+      return res.end(signInPage({ nonce, style: DESK_STYLE, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
     }
     // Signing in with Microsoft: going there, and coming back with Microsoft's signed statement.
     if (path === "/ati/signin/microsoft/start" || path === "/ati/signin/microsoft") {
@@ -1237,17 +1215,17 @@ createServer(async (req, res) => {
     }
     // People and roles: who signed in, and what each may do. For admins.
     if (req.method === "GET" && path === "/ati/people") {
-      const me = who(keyOf(req, null))
+      const me = who(keyOf(req))
       const html = String(req.headers.accept ?? "").includes("text/html")
-      if (!html) return me?.admin ? send(200, { people: accounts.all(), log: accounts.log(), mail: accounts.mail() }) : send(403, { error: "Only an admin sees this." })
+      if (!html) return me?.admin ? send(200, { people: accounts.all(), by_mail: people.everyone(), log: accounts.log(), mail: accounts.mail() }) : send(403, { error: "Only an admin sees this." })
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(me?.admin ? 200 : 403, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(peoplePage({ me, people: me?.admin ? accounts.all() : [], log: me?.admin ? accounts.log() : [], mail: accounts.mail(), services: DESK_SERVICES }, { style: DESK_STYLE, nonce }))
+      return res.end(peoplePage({ me, people: me?.admin ? accounts.all() : [], byMail: me?.admin ? people.everyone() : [], log: me?.admin ? accounts.log() : [], mail: accounts.mail(), services: ROLE_SERVICES }, { style: DESK_STYLE, nonce }))
     }
-    if (req.method === "POST" && ["/ati/people/role", "/ati/people/mail", "/ati/signin/as"].includes(path)) {
+    if (req.method === "POST" && ["/ati/people/role", "/ati/people/mail", "/ati/people/name", "/ati/people/unname", "/ati/signin/as"].includes(path)) {
       if (limited(ip, "pr", 60, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
       for await (const chunk of req) {
@@ -1256,7 +1234,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const key = keyOf(req, null)
+      const key = keyOf(req)
       const me = who(key)
       let r
       if (path === "/ati/signin/as") {
@@ -1265,7 +1243,8 @@ createServer(async (req, res) => {
         const as = role === "admin" || role === "reader" ? { role } : role === "member" && Object.hasOwn(DESK_SERVICES, service ?? "") ? { role, services: [service] } : null
         if (role && !as) return send(400, { error: "Choose one of the roles." })
         r = signIn.setAs(key, as)
-      } else r = path.endsWith("/mail") ? accounts.setMail(me, input?.on === true) : accounts.give(me, String(input?.id ?? ""), { role: input?.role || null, services: input?.services })
+      } else if (path.endsWith("name")) r = accounts.named(me, { people, name: input?.name, services: input?.services, remove: path.endsWith("/unname") })
+      else r = path.endsWith("/mail") ? accounts.setMail(me, input?.on === true) : accounts.give(me, String(input?.id ?? ""), { role: input?.role || null, services: input?.services })
       return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
     }
     if (req.method === "POST" && ["/ati/signin/ask", "/ati/signin/use", "/ati/signin/out"].includes(path)) {
@@ -1283,7 +1262,7 @@ createServer(async (req, res) => {
         return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
       }
       if (path.endsWith("/out")) {
-        const r = signIn.out(keyOf(req, input))
+        const r = signIn.out(keyOf(req))
         if (r.status === 200) res.setHeader("set-cookie", dropCookie)
         return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
       }
@@ -1312,7 +1291,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const known = who(keyOf(req, input), "cockpit")
+      const known = who(keyOf(req), "cockpit")
       const person = known ? { ...known, expert: true } : null
       if (!person) return send(403, { error: "Only an expert can use the cockpit's sliders. Others can look." })
       const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}) }
@@ -1344,7 +1323,7 @@ createServer(async (req, res) => {
         "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       // A guest copy has no Harbour page of its own to answer on, so its items carry no link.
-      return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, canName: !!TEAM_KEY_SHA256, nonce, services: deskSwitch(DESK_SERVICES, DESK_HOME) }))
+      return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, nonce, services: deskSwitch(DESK_SERVICES, DESK_HOME) }))
     }
     // One decision: the two rules it can become, and where it stands.
     if (req.method === "GET" && path.startsWith("/ati/desk/decision/")) {
@@ -1380,7 +1359,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      if (!READING_OPEN && !mayRead(who(keyOf(req, input)))) return send(401, { error: "Asking the rules agent takes a sign-in." })
+      if (!READING_OPEN && !mayRead(who(keyOf(req)))) return send(401, { error: "Asking the rules agent takes a sign-in." })
       const view = await withHistory()
       const item = view.waiting.find((w) => w.id === String(input?.id ?? "").slice(0, 40) && w.if_yes)
       if (!item) return send(404, { error: "No decision waits under this address." })
@@ -1397,7 +1376,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      const person = who(keyOf(req, input), DESK.service.id)
+      const person = who(keyOf(req), DESK.service.id)
       const id = String(input?.id ?? "").slice(0, 40)
       const question = (currentDraft()?.questions ?? []).find((q) => q.id === id && !q.answered && q.yes_no) ?? null
       if (path.endsWith("/choose")) {
@@ -1434,9 +1413,9 @@ createServer(async (req, res) => {
       const id = String(input?.id ?? "").slice(0, 12)
       // One link can count for several services: the person answers for the service of this rule.
       const about = rules.get(id)?.service ?? (typeof input?.service === "string" && RULE_SERVICES[input.service] ? input.service : null)
-      const person = (about && who(keyOf(req, input), about)) || (who(keyOf(req, input)) ? { ...who(keyOf(req, input)), service: null } : null)
-      if (!person) return send(403, { error: "Only a named person can do this. Open your own link first." })
-      if (!person.service) return send(403, { error: `You are signed in, but not named for ${RULE_SERVICES[about] ?? "this service"}. Under People, add yourself with the team key, or ask an admin for this role under “People and roles”.` })
+      const person = (about && who(keyOf(req), about)) || (who(keyOf(req)) ? { ...who(keyOf(req)), service: null } : null)
+      if (!person) return send(403, { error: "Only a named person can do this. Sign in first." })
+      if (!person.service) return send(403, { error: `You are signed in, but not named for ${RULE_SERVICES[about] ?? "this service"}. Ask an admin for this role under “People and roles”.` })
       if (path.endsWith("/propose")) {
         // A change to a rule in force, or a new rule, in the person's own words. It waits for a yes like any other.
         const earlier = id ? rules.get(id) : null
@@ -1447,10 +1426,9 @@ createServer(async (req, res) => {
       const result = path.endsWith("/confirm") ? await rules.confirm(id, person) : rules.withdraw(id, person)
       return send(result.status, result.status === 200 ? { message: result.message, done: result.done ?? [] } : { error: result.message })
     }
-    // Who is signed in on this browser, and the named people of the service: added and removed with the team's key.
-    if (req.method === "POST" && ["/ati/desk/me", "/ati/desk/people", "/ati/desk/people/remove"].includes(path)) {
-      const me = path === "/ati/desk/me"
-      if (limited(ip, me ? "dm" : "dp", me ? 60 : 10, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+    // Who is signed in on this browser.
+    if (req.method === "POST" && path === "/ati/desk/me") {
+      if (limited(ip, "dm", 60, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
@@ -1458,20 +1436,9 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      if (me) {
-        const asked = typeof input?.service === "string" ? input.service : null
-        const person = (asked && who(keyOf(req, input), asked)) || who(keyOf(req, input))
-        // A person's own link of before is kept as the cookie from here on: the pages are read by the cookie.
-        if (person && typeof input?.key === "string" && input.key !== BY_COOKIE) res.setHeader("set-cookie", keepCookie(input.key))
-        return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit") } }) : send(404, { error: "This link is not known here." })
-      }
-      if (!TEAM_KEY_SHA256) return send(503, { error: "No team key is set on this server, so nobody can be added or removed." })
-      if (!isTeam(input?.key)) return send(403, { error: "That is not the team key." })
-      const service = typeof input.service === "string" && (RULE_SERVICES[input.service] || input.service === "cockpit") ? input.service : DESK.service.id
-      const result = path.endsWith("/remove") ? people.remove(service, input.name) : people.add(service, input.name, { link: input.me })
-      if (result.status !== 200) return send(result.status, { error: result.message })
-      // The person's own link is in this answer and nowhere else: the key is not kept, only its fingerprint.
-      return send(200, { message: result.message, person: { name: result.name }, ...(result.key ? { link: `${CONTROL_URL}${service === DESK.service.id ? "/ati/desk" : service === "cockpit" ? "/ati/cockpit" : `/ati/desk?service=${service}`}#me=${result.key}` } : {}) })
+      const asked = typeof input?.service === "string" ? input.service : null
+      const person = (asked && who(keyOf(req), asked)) || who(keyOf(req))
+      return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit") } }) : send(404, { error: "You are not signed in on this browser." })
     }
     // The service explorer at work: its page, its runs, and starting one. Only in a guest copy.
     if (path === "/ati/explore" || path.startsWith("/ati/explore/")) {
@@ -1593,7 +1560,7 @@ createServer(async (req, res) => {
     if (req.method === "GET" && path === "/ati/log") {
       // Whoever signed in sees the whole entries; anyone else how each ended, and not what was asked.
       const log = auditTail(50).reverse()
-      return send(200, { log: mayRead(who(keyOf(req, null))) ? log : publicLog(log, Object.keys(ROLES)) })
+      return send(200, { log: mayRead(who(keyOf(req))) ? log : publicLog(log, Object.keys(ROLES)) })
     }
     if (req.method === "POST" && (path === "/ati/ontology/answer" || path === "/ati/ontology/talk")) {
       const talk = path.endsWith("/talk")
@@ -1735,17 +1702,6 @@ createServer(async (req, res) => {
         item.decided_at = new Date().toISOString()
       }
       return send(200, { handovers: inbox(who) })
-    }
-    if (req.method === "POST" && path === "/ati/agent/asked") {
-      // The roles visitors typed. For the team only: it shows the team's key.
-      if (limited(ip, "vr", 20, 10 * 60e3)) return send(429, { error: "Too many requests. Try again in a few minutes." })
-      let raw = ""
-      for await (const chunk of req) {
-        raw += chunk
-        if (raw.length > 1000) return send(413, { error: "Request too large" })
-      }
-      if (!isTeam(JSON.parse(raw || "{}").key)) return send(403, { error: "For the team only." })
-      return send(200, { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) })
     }
     if (req.method === "POST" && (path === "/ati/request" || path === "/ati/execute")) {
       const write = path === "/ati/execute"

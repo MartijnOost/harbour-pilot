@@ -150,20 +150,11 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
 </section>
 <section class="card people"><h2>Not a setting</h2><p class="sub">These hold whatever the sliders say.</p>
 <ul class="names">${FLOORS.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
-<h3>Experts</h3><p class="tiny muted">Making someone an expert takes the team key. Signed in already? Your link stays the same.</p>
-<label for="pname">Name</label><input id="pname" type="text" maxlength="40" autocomplete="off">
-<label for="pkey">Team key</label><input id="pkey" type="password" autocomplete="off">
-<div class="acts"><button id="padd" class="btn plain" type="button">Make this person an expert</button></div><p id="plink" class="small"></p>
-<h3>Owner sign-in</h3><p class="tiny muted">With the team key you are signed in for every service and the cockpit, on this device. Use it on any device where you are not signed in.</p>
-<label for="oname">Your name</label><input id="oname" type="text" maxlength="40" autocomplete="name">
-<label for="okey">Team key</label><input id="okey" type="password" autocomplete="off">
-<div class="acts"><button id="osign" class="btn" type="button">Sign in everywhere</button></div><p id="osaid" class="small"></p></section>
+<p class="tiny muted">An expert is an admin, or someone an admin gave the cockpit under <a href="/ati/people">People and roles</a>.</p></section>
 </div></div>
 <script nonce="${esc(nonce)}">
 (() => {
   const STORE = "harbour-desk-key", DOES = ${JSON.stringify(DOES)};
-  const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
-  if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
   const $ = (id) => document.getElementById(id), said = $("said");
   const tell = (t) => { said.hidden = false; said.textContent = t; };
@@ -175,32 +166,6 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }
     $("who").textContent = "You are here as " + j.person.name + ", expert.";
     ["does", "sure", "doubt", "look", "apply", "undo"].forEach((id) => { $(id).disabled = false; });
-  });
-  const osign = document.getElementById("osign");
-  // Every click shows at once that it was taken: the button says what is happening, a line says what is asked.
-  const press = (b, doing) => { const was = b.textContent; b.disabled = true; b.textContent = doing; return () => { b.disabled = false; b.textContent = was; }; };
-  const down = { ok: false, json: async () => ({ error: "The server did not answer. Try again." }) };
-  // A box that cannot be missed: blue while busy, green when done, red when not.
-  const note = (el, kind, text) => { el.className = "said " + kind; el.textContent = text; };
-  if (osign) osign.addEventListener("click", async () => {
-    const out = document.getElementById("osaid");
-    if (!document.getElementById("oname").value.trim() || !document.getElementById("okey").value) { note(out, "no", "Type your name and the team key first."); return; }
-    const free = press(osign, "Signing in…"); note(out, "busy", "Checking the team key…");
-    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) }).catch(() => down);
-    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = ""; free();
-    if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
-    note(out, r.ok ? "ok" : "no", r.ok ? j.message + " Showing the page as it is now…" : (j.error || "That did not work."));
-    if (r.ok) setTimeout(() => location.reload(), 1000);
-  });
-  $("padd").addEventListener("click", async () => {
-    if (!$("pname").value.trim() || !$("pkey").value) { note($("plink"), "no", "Type the name and the team key first."); return; }
-    const free = press($("padd"), "Adding…"); note($("plink"), "busy", "Checking the team key and adding the expert…");
-    const r = await fetch("/ati/desk/people", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: $("pkey").value, name: $("pname").value, service: "cockpit", ...(key ? { me: key } : {}) }) }).catch(() => down);
-    const j = await r.json().catch(() => ({})); $("pkey").value = ""; free();
-    const own = j.link && /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
-    if (own && key !== "cookie") { try { localStorage.setItem(STORE, own[1]); } catch {} }
-    note($("plink"), r.ok ? "ok" : "no", r.ok ? (j.message || "Done.") + " Showing the cockpit as it is now…" : (j.error || "That did not work."));
-    if (r.ok) setTimeout(() => location.reload(), 1200);
   });
   const busy = async (b, words, work) => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await work(); } finally { b.disabled = false; b.textContent = was; } };
   $("look").addEventListener("click", () => busy($("look"), "Looking…", async () => {

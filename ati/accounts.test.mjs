@@ -18,6 +18,8 @@ const T = "11111111-2222-3333-4444-555555555555", APP = "99999999-2222-3333-4444
 const OID = { boss: "aaaaaaaa-0000-0000-0000-000000000001", anna: "aaaaaaaa-0000-0000-0000-000000000002", bo: "aaaaaaaa-0000-0000-0000-000000000003", cas: "aaaaaaaa-0000-0000-0000-000000000004" }
 const SERVICES = { "promotions-pricing": "Promotions and Pricing", catalogue: "Catalogue and stock", orders: "Orders" }
 const ALL = [...Object.keys(SERVICES), "cockpit"]
+/** What a role can be given for: the services and the cockpit, as on the server. */
+const ROLES_FOR = { ...SERVICES, cockpit: "Cockpit" }
 const pair = generateKeyPairSync("rsa", { modulusLength: 2048 }), other = generateKeyPairSync("rsa", { modulusLength: 2048 })
 const jwk = (p, kid) => ({ ...p.publicKey.export({ format: "jwk" }), kid })
 const clock = () => { let at = Date.parse("2026-12-26T09:00:00Z"); return { now: () => new Date(at), on: (ms) => { at += ms } } }
@@ -110,7 +112,7 @@ function house() {
   const file = join(mkdtempSync(join(tmpdir(), "accounts-")), "accounts.json")
   const signIn = makeSignIn({ now: c.now, knows: (n) => people.knows(n) || !!accounts.byName(n)?.role, open: () => accounts.mail(), proper: (n) => accounts.byName(n)?.name ?? people.proper(n), mail: async (m) => { mails.push(m); return { sent: true } } })
   people = makePeople({ now: c.now, session: (k) => signIn.name(k) })
-  accounts = makeAccounts({ file, superAdmin: fingerprint(`${T}.${OID.boss}`), services: SERVICES, now: c.now })
+  accounts = makeAccounts({ file, superAdmin: fingerprint(`${T}.${OID.boss}`), services: ROLES_FOR, now: c.now })
   const who = makeWho({ people, signIn, accounts, all: ALL })
   const enter = (oid, name) => { const a = accounts.seen({ account: `${T}.${OID[oid]}`, name }); return { id: a.id, key: signIn.account(a).key } }
   const byMail = async (name) => { const r = await signIn.ask(name); return r.status === 200 ? signIn.use(mails.at(-1).text.match(/#t=([\w-]+)/)[1]) : r }
@@ -146,8 +148,8 @@ test("roles: who may give what, and it counts at the next click", () => {
   assert.equal(h.accounts.give(by(anna), bo.id, { role: "super" }).status, 400)
   assert.equal(h.accounts.give(by(anna), bo.id, { role: "member" }).status, 400, "a team member needs a service")
   assert.equal(h.accounts.give(by(anna), bo.id, { role: "member", services: ["catalogue", "cockpit", "constructor"] }).status, 200)
-  assert.deepEqual(h.who(bo.key).services, ["catalogue"])
-  assert.equal(h.who(bo.key, "cockpit"), null)
+  assert.deepEqual(h.who(bo.key).services, ["catalogue", "cockpit"])
+  assert.equal(h.who(bo.key, "orders"), null)
   assert.equal(h.accounts.give(by(anna), boss.id, { role: null }).status, 403)
   assert.equal(h.accounts.give(by(boss), boss.id, { role: "reader" }).status, 403)
   assert.equal(h.accounts.give(by(anna), anna.id, { role: null }).status, 403, "an admin is changed by the super admin only")
@@ -159,14 +161,14 @@ test("roles: who may give what, and it counts at the next click", () => {
   assert.deepEqual(h.accounts.log()[0], { at: "2026-12-26T09:00:00.000Z", by: "Boss", what: "Anna: no role any more" })
   // Kept over a restart, and the switch too.
   h.accounts.setMail(by(boss), false)
-  const again = makeAccounts({ file: h.file, services: SERVICES, now: h.c.now })
+  const again = makeAccounts({ file: h.file, services: ROLES_FOR, now: h.c.now })
   assert.equal(again.get(cas.id).role, "reader")
   assert.equal(again.mail(), false)
 })
 
 test("a name is given once, and an account with the name of a named person does not get that person's rights", () => {
   const h = house()
-  h.people.owner(ALL, "Martijn")
+  h.people.add(ALL, "Martijn")
   const copy = h.enter("anna", "Martijn"), second = h.enter("bo", "martijn")
   assert.deepEqual(h.who(copy.key).services, [])
   assert.equal(h.who(copy.key).admin, false)
@@ -190,14 +192,35 @@ test("by mail: at most admin, for a name with a role, and gone at once when the 
   assert.equal((await h.byMail("boss")).status, 403)
 })
 
-test("the ways in of before still count until the team key goes", async () => {
+test("someone named for the mail link: named for everything is an admin, and never the super admin", async () => {
   const h = house()
-  const owner = h.people.owner(ALL, "Martijn").key, one = h.people.add("catalogue", "Evelien").key
-  assert.deepEqual([h.who(owner).role, h.who(owner).super], ["admin", false])
-  assert.deepEqual([h.who(one).role, h.who(one).both, h.who(one).services], ["member", false, ["catalogue"]])
-  const mail = await h.byMail("martijn")
-  assert.equal(mail.name, "Martijn")
-  assert.equal(h.who(mail.key).role, "admin")
+  h.people.add(ALL, "Martijn"); h.people.add("catalogue", "Evelien")
+  const m = await h.byMail("martijn"), e = await h.byMail("evelien")
+  assert.deepEqual([m.name, h.who(m.key).role, h.who(m.key).super], ["Martijn", "admin", false])
+  assert.deepEqual([h.who(e.key).role, h.who(e.key).both, h.who(e.key).services], ["member", false, ["catalogue"]])
+})
+
+test("naming someone who signs in by mail: who may, and who may not", async () => {
+  const h = house()
+  const boss = h.who(h.enter("boss", "Boss").key), anna = h.enter("anna", "Anna")
+  h.accounts.give(boss, anna.id, { role: "admin" })
+  const admin = h.who(anna.key), name = (by, name, services, remove = false) => h.accounts.named(by, { people: h.people, name, services, remove }).status
+  assert.equal(name(null, "Guest", ["orders"]), 403)
+  assert.equal(name(admin, "Guest", ["orders", "constructor"]), 200)
+  assert.deepEqual(h.people.services("guest"), ["orders"])
+  assert.equal(h.accounts.log()[0].what, "Guest: signs in by mail for Orders")
+  assert.equal(name(admin, "Guest", []), 400)
+  assert.equal(name(admin, "anna", ["orders"]), 409, "the name of an account cannot be taken")
+  // Named for everything is an admin: also in two steps, only the super admin does that, or undoes it.
+  assert.equal(name(admin, "Second", Object.keys(ROLES_FOR)), 403)
+  assert.equal(name(admin, "Guest", Object.keys(ROLES_FOR).filter((s) => s !== "orders")), 403)
+  assert.equal(name(boss, "Second", Object.keys(ROLES_FOR)), 200)
+  assert.equal(name(admin, "Second", [], true), 403)
+  assert.equal(name(boss, "Second", [], true), 200)
+  const g = await h.byMail("guest")
+  assert.equal(name(h.who(g.key), "Friend", ["orders"]), 403)
+  assert.equal(name(admin, "Guest", [], true), 200)
+  assert.equal(h.who(g.key), null, "removed: nobody from the next click")
 })
 
 test("the super admin looks as another role, loses the rights with it, and comes back", () => {
@@ -296,5 +319,31 @@ test("the people page: only for an admin, names are text, and every button shows
     await page.settle()
     assert.deepEqual([b.textContent, b.disabled, out.className], [was, false, how === "ok" ? "said ok" : "said no"])
     assert.deepEqual(page.calls[0], which === "save" ? ["/ati/people/role", { id: "a".repeat(64), role: "member", services: ["catalogue"] }] : ["/ati/people/mail", { on: false }])
+  }
+})
+
+test("the people page: adding and removing someone who signs in by mail shows what happens", async () => {
+  const html = peoplePage({ me: { name: "Boss", admin: true, super: true }, byMail: [{ name: "<i>Eve</i>", services: ["catalogue"], since: "2026-12-26T09:00:00.000Z" }], services: ROLES_FOR }, { nonce: "n" })
+  assert.doesNotMatch(html, /<i>Eve/)
+  assert.match(html, /Team member for Catalogue and stock/)
+  const answers = { ok: { status: 200, body: { message: "Done." } }, refused: { status: 403, body: { error: "Only an admin can do this." } }, down: "down" }
+  for (const how of ["ok", "refused", "down"]) {
+    const maker = runPage(html)
+    const gone = maker.el("", { props: { textContent: "Remove" } }), said = maker.el()
+    const box = maker.el("", { props: { querySelector: (s) => ({ "[data-unname]": gone, "[data-said]": said })[s] } })
+    box.setAttribute("data-named", "Eve")
+    const page = runPage(html, { all: { "[data-named]": [box] }, answer: () => answers[how] })
+    page.$("newadd").textContent = "Add this person"
+    page.$("newfor").querySelectorAll = () => [{ checked: true, value: "orders" }, { checked: false, value: "catalogue" }]
+    page.$("newadd").click()
+    assert.deepEqual([page.$("newsaid").className, page.calls.length], ["said no", 0], "without a name it says so and asks nothing")
+    page.$("newname").value = "Guest"
+    for (const [b, out, doing, was] of [[page.$("newadd"), page.$("newsaid"), "Adding…", "Add this person"], [gone, said, "Removing…", "Remove"]]) {
+      b.click()
+      assert.deepEqual([b.textContent, b.disabled, out.className], [doing, true, "said busy"])
+      await page.settle()
+      assert.deepEqual([b.textContent, b.disabled, out.className], [was, false, how === "ok" ? "said ok" : "said no"])
+    }
+    assert.deepEqual(page.calls, [["/ati/people/name", { name: "Guest", services: ["orders"] }], ["/ati/people/unname", { name: "Eve" }]])
   }
 })

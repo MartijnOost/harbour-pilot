@@ -39,7 +39,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
 ## The cockpit (23 Dec 2026)
-- `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is a named person of `cockpit`, added with the team key. Looking takes a sign-in with a role.
+- `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is an admin, or somebody an admin gave the cockpit under `/ati/people`. Looking takes a sign-in with a role.
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
 - A slider that only steers a language model says so on the screen. Hard limits stay in code.
 
@@ -47,7 +47,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
 - The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.
 - The answer to "mail me a link" says plainly what happened: sent, nobody of that name, the limit, or why the mail could not be sent (Martijn, 24 Dec). A link whose mail was not sent is taken back.
-- The mail link worked for Martijn on 26 Dec 2026. "Owner sign-in" with the team key goes when the Microsoft sign-in has worked for him too.
+- There is no team key and there are no own links any more (27 Dec 2026). Somebody without a Microsoft account is named by an admin under `/ati/people` and signs in by mail (`ati/people.mjs` keeps the name and nothing else). Do not bring a shared key back.
 
 ## Accounts and roles (26 Dec 2026)
 - `ati/microsoft.mjs` says who somebody is, `ati/accounts.mjs` what they may do. Every page and button asks one place: `who(keyOf(req, input), service)` in `ati/server.mjs`. Do not ask `people.who` or `signIn` directly for a right.

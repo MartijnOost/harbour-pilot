@@ -23,7 +23,7 @@ export function makeChoices({ file, now = () => new Date() } = {}) {
 
     /** A named person chooses yes or no for a question. Resolves to { status, message }. */
     choose(question, value, person) {
-      if (!person) return { status: 403, message: "Only a named person of this service can choose. Open your own link first." }
+      if (!person) return { status: 403, message: "Only a named person of this service can choose. Sign in first." }
       if (!question) return { status: 404, message: "This decision is not open any more." }
       if (!["yes", "no"].includes(value)) return { status: 400, message: "Choose one of the two rules." }
       const had = all[question.id]
@@ -36,7 +36,7 @@ export function makeChoices({ file, now = () => new Date() } = {}) {
 
     /** A second named person approves or sends back. On "approve" the caller puts the rule in force and then calls done(). */
     review(id, action, remark, person) {
-      if (!person) return { status: 403, message: "Only a named person of this service can review. Open your own link first." }
+      if (!person) return { status: 403, message: "Only a named person of this service can review. Sign in first." }
       const had = all[id]
       if (!had || had.state !== "in review") return { status: 409, message: "Nothing waits for a review here." }
       if (same(had.chosen_by, person.name) && !person.both) return { status: 403, message: "You chose this rule yourself. A colleague has to review it." }

@@ -63,7 +63,7 @@ export function makeSignIn({
     async ask(name) {
       const who = lower(name)
       if (!who || who.length > 40) return { status: 400, message: "Give the name you are named under." }
-      if (!knows(who)) return { status: 404, message: `Nobody is named “${who}” here. Type the name as it stands under People on a rules desk.` }
+      if (!knows(who)) return { status: 404, message: `Nobody is named “${who}” here. Type the name as an admin added it under “People and roles”.` }
       if (!open()) return { status: 403, message: "Signing in by mail is switched off. Sign in with Microsoft." }
       const state = fresh()
       if (state.asked.filter((a) => a.name === who && a.at > t() - 3600e3).length >= perNameHour) return { status: 429, message: `${perNameHour} links were mailed for this name in the last hour. Use the newest mail, or try again later.` }
@@ -154,7 +154,7 @@ const NO = {
  * what was done: green when it worked, red when it did not. After asking for a link the form makes way for
  * what to do next, so the screen is never the same as before the click.
  */
-export function signInPage({ style = "", nonce = "", owner = true, microsoft = false, mail = true, services = {} } = {}) {
+export function signInPage({ style = "", nonce = "", microsoft = false, mail = true, services = {} } = {}) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Sign in · Harbour</title><style>${style}
@@ -172,7 +172,7 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
 <div class="row"><input id="name" autocomplete="off" maxlength="40"><button id="send" class="btn${microsoft ? " plain" : ""}">Mail me a sign-in link</button></div>
 <p class="tiny muted">The link goes to the team's mailbox. It works once, for 15 minutes, and keeps this browser signed in for 30 days.</p></div>` : ""}</div>
 <div id="sent" hidden><ol class="steps"><li>Open the mail “[Sign-in] A sign-in link for the control room” in the team's mailbox.</li><li>Open its link within 15 minutes, in this browser.</li></ol>
-<p class="tiny muted">No mail after a minute? Look in the spam folder of that mailbox.${owner ? " “Owner sign-in” at the bottom of a rules desk still works." : ""}</p>
+<p class="tiny muted">No mail after a minute? Look in the spam folder of that mailbox.</p>
 <div class="row"><button id="again" class="btn plain">Ask again</button></div></div>
 <div id="in" hidden><div class="row"><a id="go" class="btn" href="/ati/control">Go on</a><a id="people" class="btn plain" href="/ati/people" hidden>People and roles</a><button id="out" class="btn plain">Sign out</button></div>
 <div id="looking" class="part" hidden><label for="as" class="small">See Harbour as another role, on this browser</label>
@@ -208,16 +208,11 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
   const goOn = (p) => { if (next && p.role) { say("ok", "You are signed in. Opening the page you came for…"); location.href = next; return true; } return false; };
   const look = (after) => { const key = read();
     post("/ati/desk/me", { key }).then(({ status, body }) => {
-      if (status === 200 && body.person) { const link = key && key !== BY_COOKIE; if (key !== BY_COOKIE) mark(); inside(body.person);
-        // A person's own link of before is a cookie from now on, so the page they came for opens.
-        if (link && goOn(body.person)) return; return after && after(body.person); }
+      if (status === 200 && body.person) { if (key !== BY_COOKIE) mark(); inside(body.person); return after && after(body.person); }
       show("ask", "Sign in", key && status === 404 ? "The sign-in of this browser no longer works. Sign in again." : status === 0 ? "The server did not answer, so it is not known whether you are signed in." : "You are not signed in on this browser."); }); };
   const token = (location.hash.match(/^#t=([A-Za-z0-9_-]{24,80})$/) || [])[1];
   const no = (location.hash.match(/^#no=([a-z]{1,20})$/) || [])[1];
   const back = location.hash === "#in";
-  // A person's own link of before, brought along from the page it opened.
-  const own = (location.hash.match(/^#me=([A-Za-z0-9_-]{24,80})$/) || [])[1];
-  if (own) { try { localStorage.setItem(KEY, own); } catch {} }
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);
   if (token) {
     show("", "Signing in…", "Handing the link in.");
