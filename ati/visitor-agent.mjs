@@ -367,6 +367,9 @@ export function makeRelayLog({ send = (lines) => relay({ action: "log", lines })
   return { add, flush, queued: () => queue.length }
 }
 
+/** Puts lines in the log on AWS, which can be added to and not changed. True when they are there. */
+export const keepOnAws = async (lines) => Number.isInteger((await relay({ action: "log", lines }))?.kept)
+
 /** Marks on the boards that one ticket blocks another, through the relay. */
 export const blockTicket = (blocker, blocked) => relay({ action: "block", blocker, blocked })
 
@@ -516,7 +519,7 @@ async function takeTurn({ role, messages, product = null }, deps) {
   }
   // A role nobody confirmed: the proposal goes to the team's board, with what the role would need.
   if (front.proposal) {
-    const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(proposalTicket({ reference: deps.reference, represents: role.label, typed: !!role.typed, request, front }))
+    const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await (deps.openTicket ?? openTicket)(proposalTicket({ reference: deps.reference, represents: role.label, typed: !!role.typed, request, front }))
     const where = ticket.created ? `It is on the team's board as ${ticket.key}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
     return { ...out, proposal: true, ticket, say: `${lead} ${plain(front)} ${where} Nothing changes in the product until the team picks it up.` }
   }
@@ -526,7 +529,7 @@ async function takeTurn({ role, messages, product = null }, deps) {
   let note = null
   try { note = await feasibility({ request, reason: front.reason, operations: deps.operations }) } catch { note = null }
   if (!note) return { ...out, say: `${lead} ${plain(front)} I could not write a feasibility note for it just now.` }
-  const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await openTicket(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
+  const ticket = deps.tickets === false ? { created: false, why: "A QA run opens no ticket." } : await (deps.openTicket ?? openTicket)(ticketFor({ reference: deps.reference, represents: role.label, request, front_door: front.reason, note }))
   const where = ticket.created ? `It is on the team's board as ${ticket.key}${ticket.times > 1 ? `, asked ${ticket.times} times now` : ""}.` : `It is not on a board (${ticket.why.replace(/\.$/, "")}).`
   const how = note.way === "none" ? "I do not think this is something to do here." : `It could be done as ${note.way_means}.`
   return { ...out, feasibility: note, ticket, say: `${lead} ${plain(front)} My note for the team: ${how} ${note.why} ${where} Nothing changes in the product until the team picks it up.` }

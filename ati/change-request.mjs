@@ -1068,7 +1068,7 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
      * A person of Catalogue and stock chose. Returns what happened in one sentence; with `failed` nothing is
      * settled and the choice stays open.
      */
-    async decided(ref, action, text) {
+    async decided(ref, action, text, who = null) {
       const r = requests.find((x) => x.ref === ref)
       const p = r?.parts.find((x) => x.way === "data" && x.steps)
       const said = clip(text, 400)
@@ -1080,7 +1080,7 @@ export function makeChangeRequests({ rules = null, liveMoves = null, pilotRoot =
         let plan
         try { plan = checkPlan({ steps: p.steps }, { request: r.request, data: (await look()).data }) } catch { plan = { ok: false, problems: ["The shop could not be read."] } }
         if (!plan.ok) return { failed: plan.problems.join(" "), message: `Nothing was changed. The shop is no longer as it was when this was prepared: ${plan.problems.join(" ")} You can say no, with this as the reason.` }
-        const out = await carry(plan.steps).catch((error) => ({ ok: false, done: [], failed: clip(error.message ?? error, 200) }))
+        const out = await carry(plan.steps, { ref, as: r.as, who }).catch((error) => ({ ok: false, done: [], failed: clip(error.message ?? error, 200) }))
         if (!out.ok) {
           p.stopped = { at: at(), done: out.done, failed: out.failed }; save()
           await comment(r, p, [`A person on the team said yes, and the change stopped before the end: ${out.failed}.`, out.done.length ? "Done before that:" : "Nothing was changed.", ...out.done.map((d) => `- ${d}`)])

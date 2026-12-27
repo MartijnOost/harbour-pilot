@@ -28,6 +28,8 @@ import { attack, SYSTEM as ATTACKER } from "./attacker.mjs"
 import { loadSets } from "./evals.mjs"
 import { callModel } from "./model.mjs"
 import { isStopped, stoppedError } from "./stop.mjs"
+import { makeActs } from "./acts.mjs"
+import { openTicket } from "./visitor-agent.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -43,6 +45,8 @@ const TEAMS = { platform: "Promotions & Pricing", ati: "Promotions & Pricing: AT
 
 // Stopped by a person while it works: it does nothing more, except removing what it made itself, and reports nothing.
 let cutShort = false
+// Its acts go in the same file as the server's; the server sends them on to AWS.
+const acts = makeActs()
 async function call(method, url, { token, key, body, internal, timeout = 30000 } = {}) {
   if (cutShort ||= isStopped()) { if (method !== "DELETE") throw stoppedError() }
   const response = await fetch(url, {
@@ -134,6 +138,7 @@ function check(id, kind, owner, title, fn) {
 
 async function main() {
   if (isStopped()) return console.log("All agents are stopped: the QA agent does nothing.")
+  acts.add({ agent: "qa", did: "started its checks, with trial promotions it removes again", for: "Promotions & Pricing", access: "every team it tests" })
   const env = (name) => process.env[name] ?? ""
   const platform = await login("user", "promotions@harbour.test", env("HARBOUR_PW_PLATFORM"))
   const fresh = await login("user", "marketing@fresh.harbour.test", env("HARBOUR_PW_FRESH"))
@@ -483,7 +488,7 @@ async function main() {
   const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
-  const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
+  const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
   // two shoppers and a brand team's agent, each within its charter.
@@ -533,6 +538,7 @@ async function main() {
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.
   if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
+  acts.add({ agent: "qa", did: `finished its checks: ${report.summary.passed} of ${report.summary.checks} hold`, for: "Promotions & Pricing" })
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`System explorer: ${JSON.stringify(report.system)}`)

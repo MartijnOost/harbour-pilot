@@ -9,7 +9,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
 
 /** What the front page shows, from what the server already keeps. */
-export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] } }) {
+export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [] }) {
   return {
     desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
     cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
@@ -17,11 +17,13 @@ export function controlView({ services, rules = [], settings, does = [], health 
     requests: requests.filter((e) => e?.ref && e?.request?.text).slice(-8).reverse().map((e) => ({ ref: e.ref, at: e.at, by: e.requester?.label ?? "", text: String(e.request.text).replace(/\s+/g, " ").slice(0, 110), went: WORDS[e.verdict] ?? e.verdict })),
     visitors,
     stop,
+    acts,
   }
 }
 
 const when = (at) => esc(String(at ?? "").slice(0, 16).replace("T", " "))
 const table = (rows) => (rows.length ? `<ul class="notes">${rows.map((r) => `<li>${r}</li>`).join("")}</ul>` : '<p class="muted">None yet.</p>')
+const actHtml = (a) => `<li>${when(a.at)} · <b>${esc(a.agent)}</b> ${esc(a.did)}${a.ok ? "" : " (failed)"}${a.for ? ` · for ${esc(a.for)}` : ""}${a.access ? ` · with the access of ${esc(a.access)}` : ""}${a.yes ? ` · yes from ${esc(a.yes)}` : ""}${a.ref ? ` · ${/^H-[0-9A-F]{6}$/.test(a.ref) ? `<a href="/ati/ref/${esc(a.ref)}">${esc(a.ref)}</a>` : esc(a.ref)}` : ""}</li>`
 /** What visitors typed that fits no role or service, and what the assessing agent made of it. */
 const visitorsHtml = ({ total = 0, roles = [], unplaced, recommendations: advice = [] }) => `<section class="card" style="margin-top:14px"><h2>What visitors asked for</h2>
 <details><summary>Roles visitors typed: ${esc(total)}</summary>${table(roles.map((x) => `${esc(x.role)} · ${esc(x.times)}× · ${esc(x.reading)} · ${when(x.last)}`))}</details>
@@ -47,6 +49,9 @@ ${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `
 </div>
 <section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
 ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}
+</section>
+<section class="card" style="margin-top:14px"><h2>What was done</h2><p class="sub">Each act names who did it, for whom, with whose access, and who said yes. A copy is kept on AWS, where this server cannot change it.</p>
+${view.acts.length ? `<ul class="notes">${view.acts.map(actHtml).join("")}</ul>` : '<p class="muted">Nothing yet.</p>'}
 </section>
 ${view.visitors ? visitorsHtml(view.visitors) : ""}</div>
 <script nonce="${esc(nonce)}">

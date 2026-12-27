@@ -288,7 +288,7 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       if (working.has(key)) return { status: 409, message: "Someone is answering this right now. Look again in a moment." }
       working.add(key)
       let done
-      try { done = await act[action](item, words) } finally { working.delete(key) }
+      try { done = await act[action](item, words, who) } finally { working.delete(key) }
       if (action === "send-on" && done.again) { item.sent_on = true; item.doubt = clip(done.again, 300); save(); return { status: 200, again: true, message: `It came back in doubt: ${item.doubt} Answer the one who asked, or make it a ticket.` } }
       // A change that could not be carried out to the end stays open: the person can try again, or say no.
       if (action === "do-it" && done.failed) { item.tried = { at: now().toISOString(), failed: clip(done.failed, 300) }; save(); return { status: 200, again: true, message: clip(done.message, 600) } }
@@ -353,7 +353,7 @@ export function trailPage(t) {
   const steps = [{ at: t.asked_at, what: "Asked", more: t.asked_by ? `by ${t.asked_by}` : "" }]
   for (const s of t.steps ?? []) {
     const decided = /^decided: (\w+)$/.exec(s.what)
-    steps.push({ at: s.at, what: decided ? DECIDED[decided[1]] ?? s.what : s.what === "awaiting confirmation" ? "Prepared. It waits for the confirmation of the one who asked" : s.what === "confirmed and executed" ? "Confirmed, and the system carried it out" : s.what === "executed" ? "The system carried it out" : s.what, more: s.reason ?? "" })
+    steps.push({ at: s.at, what: decided ? DECIDED[decided[1]] ?? s.what : s.what === "awaiting confirmation" ? "Prepared. It waits for the confirmation of the one who asked" : s.what === "confirmed and executed" ? `Confirmed${s.confirmed ? ` by ${s.confirmed}` : ""}, and the system carried it out` : s.what === "executed" ? "The system carried it out" : s.what, more: [s.reason, s.agent ? `Done by: ${s.agent}${s.access ? `, with the access of ${s.access}` : ""}.` : ""].filter(Boolean).join(" ") })
   }
   if (t.person && t.person.state !== "waiting") steps.push({ at: t.person.chosen_at ?? t.person.at, what: STATE[t.person.state] ?? t.person.state, more: t.person.outcome ?? "" })
   const open = t.person?.state === "waiting" ? `<p class="open">It waits for a person since ${esc(when(t.person.at))}.</p>` : ""
