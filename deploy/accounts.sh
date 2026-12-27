@@ -34,7 +34,7 @@ own_code() {
   git -C "$ROOT" ls-files -z -- ati | (cd "$ROOT" && xargs -0 -r sh -c 'chown -h root:root "$@" && chmod go-w "$@"' _)
   # What is not in the repository was written by the AI layer, and is for its eyes only: names, requests, sign-ins.
   git -C "$ROOT" ls-files -z --others -- ati | (cd "$ROOT" && xargs -0 -r chown -h harbour-ati:harbour-ati)
-  sudo -u harbour-ati find "$ROOT/ati" -maxdepth 1 -type f -user harbour-ati -exec chmod go-rwx {} +
+  (cd "$ROOT" && sudo -u harbour-ati find "$ROOT/ati" -maxdepth 1 -type f -user harbour-ati -exec chmod go-rwx {} +)
 }
 
 own_settings() {
