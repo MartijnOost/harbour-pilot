@@ -1,6 +1,9 @@
 #!/bin/bash
 # Deploys what is on main. Run as root; bootstrap.sh and cron call it.
-set -euo pipefail
+# -E: a step that fails inside a function is said on the status page too.
+set -Eeuo pipefail
+# The timer starts this in /root, where the other accounts may not look; a command run as one of them would fail there.
+cd /
 ROOT=/opt/harbour
 STATUS=/var/www/harbour-status/status.txt
 step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
@@ -14,10 +17,10 @@ trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /v
 # so a server reads it without a key of its own: a copy of Harbour needs nothing added in GitHub.
 SHOP_URL="https://github.com/MartijnOost/harbour-shop.git"
 if [ "${1:-}" != "--deploy" ]; then
-  # A move to separate accounts that was cut off halfway is finished first, and the whole deploy follows: git reads
-  # only what is root's own, and the database and Redis have their part in the move too.
+  # Getting the newest code comes before anything that can fail: a mistake in these scripts can then always be
+  # corrected with a new change. After a move to separate accounts that was cut off halfway, the whole deploy runs again.
   cut_off=no
-  if [ ! -f "$MOVED" ]; then cut_off=yes; chown root:root "$ROOT" && chown -Rh root:root "$ROOT/.git"; separate; fi
+  if [ ! -f "$MOVED" ]; then cut_off=yes; chown root:root "$ROOT" && chown -Rh root:root "$ROOT/.git"; fi
   git -C "$ROOT" fetch -q origin main
   # A change in either repository is a reason to deploy: the wrap's in this one, the shop's in harbour-shop.
   shop_changed=no

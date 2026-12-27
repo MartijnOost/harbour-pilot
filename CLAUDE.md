@@ -101,3 +101,5 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The AI layer writes only files of its own, straight in `ati/`. A new file elsewhere, or a change to a file of the repository while it runs, is refused.
 - A mistake in `deploy/` is corrected with a new change, not by going back to a version from before these accounts: that version runs git as `harbour`, in a folder that is root's now.
 - A change in `deploy/` is tried on a full test server first: from the version that runs, cut off halfway, and on an empty server.
+- It is also tried the way the server starts it: by the timer, as root, in `/root`. On 27 Dec 2026 the move worked when started by hand and stopped halfway when the timer started it, on both servers.
+- `update.sh` gets the newest code before it does anything that can fail. Otherwise a mistake there cannot be corrected from here.

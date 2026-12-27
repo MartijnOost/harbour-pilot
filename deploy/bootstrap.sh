@@ -1,7 +1,8 @@
 #!/bin/bash
 # First boot of the Harbour pilot server (Ubuntu 24.04). Run once, as root.
 # Installs everything, generates secrets on the server, then hands over to update.sh.
-set -euo pipefail
+set -Eeuo pipefail
+cd /
 export DEBIAN_FRONTEND=noninteractive
 ROOT=/opt/harbour
 . "$ROOT/deploy/names.sh"
