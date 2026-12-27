@@ -89,7 +89,7 @@ export function makeRuleRegister({ file = null, services = {}, ticket = null, fo
     async confirm(id, person) {
       const rule = rules.find((r) => r.id === id)
       if (!rule) return { status: 404, message: "No rule waits under this address." }
-      if (!person || person.service !== rule.service) return { status: 403, message: `Only a named person of ${labelOf(rule.service)} can confirm this rule. Open your own link first.` }
+      if (!person || person.service !== rule.service) return { status: 403, message: `Only a named person of ${labelOf(rule.service)} can confirm this rule. Sign in first.` }
       if (rule.state === "in force") return { status: 409, message: `This rule is in force already, confirmed by ${rule.confirmed_by}.` }
       if (rule.state !== "proposed") return { status: 409, message: "This proposal is not open any more." }
       const both = !!rule.proposed_by && same(rule.proposed_by, person.name)
@@ -158,7 +158,7 @@ export function deskSwitch(services, current) {
  * The rules desk for one service: what waits for a yes, the rules in force, what was replaced, and the people.
  * It is the same desk as for every other service: same parts, same look (the desk's own style is passed in).
  */
-export function rulesPage({ service, label, rules, people = [], nonce = "", canName = false, services = null, style = "" }) {
+export function rulesPage({ service, label, rules, people = [], nonce = "", services = null, style = "" }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const day = (t) => (t ? String(t).slice(0, 10) : "")
   const byId = Object.fromEntries(rules.map((r) => [r.id, r]))
@@ -239,34 +239,21 @@ ${earlier.map((r) => `<li>Replaced on ${esc(day(r.replaced_at))}: "${esc(r.state
 <h2>People of ${esc(label)}</h2>
 <p class="sub">A rule is confirmed by a named person. That is why the desk knows people by name.</p>
 ${people.length ? `<ul class="names">${people.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ul>` : '<p class="muted">Nobody is named yet.</p>'}
-${canName ? `<h3>Add a person</h3>
-<label for="pname">Name of the person</label>
-<input id="pname" type="text" maxlength="40" autocomplete="off">
-<label for="pkey">Team key</label>
-<input id="pkey" type="password" autocomplete="off">
-<div class="acts"><button id="padd" class="btn" type="button">Add this person</button> <button id="pnew" class="btn plain" type="button">Give a new link</button></div>
-<p id="plink" class="small"></p>
-<p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding a person takes the team's key. The person's own link is shown once, here.</p>
-<h3>Owner sign-in</h3><p class="tiny muted">With the team key you are signed in for every service and the cockpit, on this device. Use it on any device where you are not signed in.</p>
-<label for="oname">Your name</label><input id="oname" type="text" maxlength="40" autocomplete="name">
-<label for="okey">Team key</label><input id="okey" type="password" autocomplete="off">
-<div class="acts"><button id="osign" class="btn" type="button">Sign in everywhere</button></div><p id="osaid" class="small"></p>` : '<p class="small muted">No team key is set on this server, so nobody can be added here.</p>'}
+<p class="tiny muted">An admin adds people and gives roles under <a href="/ati/people">People and roles</a>.</p>
 </section>
 </div>
 </div>
 <script nonce="${esc(nonce)}">
 (() => {
   const STORE = "harbour-desk-key";
-  const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
-  if (fromLink) { try { localStorage.setItem(STORE, fromLink[1]); } catch {} history.replaceState(null, "", location.pathname + location.search); }
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
   const said = document.getElementById("said"); const tell = (t) => { said.hidden = false; said.textContent = t; said.scrollIntoView({ block: "center" }); };
-  const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Choose 'Sign in or out' at the top for a sign-in link by mail, or open your own link."); };
+  const signedOut = () => { key = null; document.getElementById("who").textContent = "Not signed in."; tell("You are not signed in, so you cannot confirm yet. Choose 'Sign in or out' at the top ."); };
   if (!key && document.querySelector("button[data-do]")) signedOut();
   if (key) fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, service: ${JSON.stringify(service)} }) }).then((r) => r.ok ? r.json() : null).then((j) => {
     if (!(j && j.person)) return signedOut();
     document.getElementById("who").textContent = "You are here as " + j.person.name + ".";
-    if (!j.person.here && document.querySelector("button[data-do]")) tell("You are signed in as " + j.person.name + ", but not named for ${esc(label)} yet. Under People, type your name and the team key and choose 'Add this person'. Your link stays the same.");
+    if (!j.person.here && document.querySelector("button[data-do]")) tell("You are signed in as " + j.person.name + ", but not named for ${esc(label)} yet. An admin gives you this role under “People and roles”.");
   });
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
@@ -295,53 +282,6 @@ ${canName ? `<h3>Add a person</h3>
     const item = b.closest("article"); if (item) item.querySelectorAll("button").forEach((x) => { x.disabled = true; });
     said.scrollIntoView({ block: "center" });
   });
-  const osign = document.getElementById("osign");
-  // Every click shows at once that it was taken: the button says what is happening, a line says what is asked.
-  const press = (b, doing) => { const was = b.textContent; b.disabled = true; b.textContent = doing; return () => { b.disabled = false; b.textContent = was; }; };
-  const down = { ok: false, json: async () => ({ error: "The server did not answer. Try again." }) };
-  // A box that cannot be missed: blue while busy, green when done, red when not.
-  const note = (el, kind, text) => { el.className = "said " + kind; el.textContent = text; };
-  if (osign) osign.addEventListener("click", async () => {
-    const out = document.getElementById("osaid");
-    if (!document.getElementById("oname").value.trim() || !document.getElementById("okey").value) { note(out, "no", "Type your name and the team key first."); return; }
-    const free = press(osign, "Signing in…"); note(out, "busy", "Checking the team key…");
-    const r = await fetch("/ati/desk/owner", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: document.getElementById("okey").value, name: document.getElementById("oname").value }) }).catch(() => down);
-    const j = await r.json().catch(() => ({})); document.getElementById("okey").value = ""; free();
-    if (r.ok && j.me) { try { localStorage.setItem(STORE, j.me); } catch {} }
-    note(out, r.ok ? "ok" : "no", r.ok ? j.message + " Showing the page as it is now…" : (j.error || "That did not work."));
-    if (r.ok) setTimeout(() => location.reload(), 1000);
-  });
-  const add = document.getElementById("padd"), renew = document.getElementById("pnew");
-  const person = async (again) => {
-    const out0 = document.getElementById("plink");
-    if (!document.getElementById("pname").value.trim() || !document.getElementById("pkey").value) { note(out0, "no", "Type the name and the team key first."); return; }
-    const free = press(again ? renew : add, again ? "Making a new link…" : "Adding…"); note(out0, "busy", "Checking the team key…");
-    const body = { key: document.getElementById("pkey").value, name: document.getElementById("pname").value, service: ${JSON.stringify(service)}, ...(key && !again ? { me: key } : {}) };
-    const post = (path) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => down);
-    // A new link for someone who is named already: the old link stops working, the name stays.
-    if (again) await post("/ati/desk/people/remove");
-    const r = await post("/ati/desk/people");
-    const j = await r.json().catch(() => ({}));
-    document.getElementById("pkey").value = ""; free();
-    const out = document.getElementById("plink"); note(out, r.ok ? "ok" : "no", (j.message || j.error || "That did not work.") + " ");
-    if (j.link) {
-      // Signed in at once in this browser. The link is only needed on another device or browser.
-      const own = /#me=([A-Za-z0-9_-]{24,80})$/.exec(j.link);
-      if (key === "cookie") { // signed in with an account: this browser stays who it is, and the link is for the other person
-        out.textContent = (j.person ? j.person.name : "This person") + " is added. Their own link, shown only now: ";
-        const a = document.createElement("a"); a.href = j.link; a.textContent = "copy this link"; out.appendChild(a); return;
-      }
-      if (own) { try { localStorage.setItem(STORE, own[1]); } catch {} key = own[1]; }
-      out.textContent = "You are signed in here as " + (j.person ? j.person.name : "this person") + ", and stay signed in in this browser. For another device, keep this link (shown only now): ";
-      const a = document.createElement("a"); a.href = j.link; a.textContent = "your own link"; out.appendChild(a);
-      document.getElementById("who").textContent = "You are here as " + (j.person ? j.person.name : "this person") + ".";
-      said.hidden = true;
-    } else if (r.ok) { out.textContent = (j.message || "Done.") + " Your link stays the same."; setTimeout(() => location.reload(), 1200); }
-  };
-  if (add) add.addEventListener("click", () => person(false));
-  if (renew) renew.addEventListener("click", () => person(true));
-  // Opening one's own link on this same page changes only the part after #: sign in without a reload being needed.
-  window.addEventListener("hashchange", () => { if (/^#me=/.test(location.hash)) location.reload(); });
 })();
 </script></body></html>`
 }

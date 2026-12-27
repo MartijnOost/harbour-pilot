@@ -78,6 +78,19 @@ export function makeAccounts({ file, superAdmin = "", services = {}, now = () =>
       catch { return wrong(500, "The change could not be kept on this server, so nothing changed.") }
       return { status: 200, message: role ? `${a.name} is now ${ROLES[role].toLowerCase()}${list.length ? ` for ${list.map((s) => services[s]).join(", ")}` : ""}. It counts at once.` : `${a.name} has no role any more. It counts at once.` }
     },
+    /** Names somebody who signs in by mail, or removes that name (people.mjs). Naming an admin is for the super admin. */
+    named(by, { people, name, services: wanted, remove = false }) {
+      if (!by?.admin) return wrong(403, "Only an admin can add or remove a person.")
+      const list = Array.isArray(wanted) ? [...new Set(wanted)].filter((s) => Object.hasOwn(services, s)) : []
+      const everything = (own) => Object.keys(services).every((s) => own.includes(s))
+      const had = people.services(name)
+      if (!by.super && (everything(had) || (!remove && everything([...had, ...list])))) return wrong(403, "Someone named for everything is an admin. Only the super admin can name or remove an admin.")
+      if (!remove && kept.accounts.some((a) => same(a.name, tidy(name)))) return wrong(409, "Somebody of this name signed in with Microsoft. Give that account its role above.")
+      if (!remove && !list.length) return wrong(400, "Choose at least one service.")
+      const r = remove ? people.remove(name) : people.add(list, name)
+      if (r.status === 200) try { save({ ...kept, log: line(by, remove ? `${r.name}: may not sign in by mail any more` : `${r.name}: signs in by mail for ${list.map((s) => services[s]).join(", ")}`) }) } catch { /* the name itself is kept; only this line is not */ }
+      return r
+    },
     /** Switches signing in by mail on or off. */
     setMail(by, on) {
       if (!by?.super) return wrong(403, "Only the super admin can switch the mail link on or off.")
@@ -93,8 +106,8 @@ export function makeAccounts({ file, superAdmin = "", services = {}, now = () =>
  * person who has that service.
  *
  *   by account   What the role says, from this moment: a role that is taken away counts at the next click.
- *   by mail      Who that name is, but never the super admin: the mail goes to a mailbox more people may read.
- *   own link     The named people of before (people.mjs), until the team key goes. Named everywhere means admin.
+ *   by mail      Who that name is, but never the super admin: the mail goes to a mailbox more people may read. The name
+ *                is an account's with a role, or one an admin added (people.mjs); named for everything means admin.
  */
 export function makeWho({ people, signIn, accounts, all }) {
   const person = (name, role, own = [], more = {}) => {

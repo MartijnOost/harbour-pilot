@@ -19,7 +19,7 @@ function setUp(extra = {}) {
 
 test("a named person gets a link by mail, and opening it signs that browser in for every service of that name", async () => {
   const { mails, people, signIn, token } = setUp()
-  people.owner(["catalogue", "shop", "cockpit"], "Martijn")
+  people.add(["catalogue", "shop", "cockpit"], "Martijn")
   const asked = await signIn.ask("  martijn ")
   assert.deepEqual(asked, { status: 200, message: ASKED })
   assert.equal(mails.length, 1)
@@ -73,7 +73,7 @@ test("a sign-in lasts thirty days, ends at sign-out, and ends when the name is r
 
   await signIn.ask("Martijn")
   const d = signIn.use(token()).key
-  people.remove("catalogue", "Martijn")
+  people.remove("Martijn")
   assert.equal(people.who(d), null)
 })
 
@@ -81,7 +81,7 @@ test("a link asked for a name that was removed since does not sign anyone in", a
   const { people, signIn, token } = setUp()
   people.add("catalogue", "Martijn")
   await signIn.ask("Martijn")
-  people.remove("catalogue", "Martijn")
+  people.remove("Martijn")
   assert.equal(signIn.use(token()).status, 403)
 })
 
@@ -109,16 +109,6 @@ test("a mail that could not be sent is said with the reason, and its link does n
     assert.match(r.message, words)
     assert.equal(signIn.use(token).status, 403)
   }
-})
-
-test("a person's own link still works next to a sign-in by mail", async () => {
-  const { people, signIn, token } = setUp()
-  const own = people.add("catalogue", "Evelien").key
-  await signIn.ask("evelien")
-  const byMail = signIn.use(token()).key
-  assert.equal(people.who(own, "catalogue").name, "Evelien")
-  assert.equal(people.who(byMail, "catalogue").name, "Evelien")
-  assert.equal(people.who(byMail, "shop"), null)
 })
 
 test("the page's own script is sound, and the page holds no link token", () => {

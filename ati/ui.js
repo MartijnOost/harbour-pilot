@@ -36,14 +36,13 @@
   const section = Object.assign(document.createElement('section'), { className: 'health onto', id: 'onto', hidden: true });
   if (!STANDALONE) document.querySelector('footer').before(section);
 
-  // What this visitor answered, kept in this browser only (the sandbox). The team's key, if given, too.
+  // What this visitor answered, kept in this browser only (the sandbox).
   const store = {
     get(k, fallback) { try { return JSON.parse(localStorage.getItem('harbour-' + k)) ?? fallback; } catch { return fallback; } },
     set(k, v) { try { localStorage.setItem('harbour-' + k, JSON.stringify(v)); } catch { /* stays in memory */ } },
   };
   let mine = store.get('answers', {});
-  let key = store.get('team-key', '');
-  let teamOk = false;
+  try { localStorage.removeItem('harbour-team-key'); } catch { /* nothing was kept */ } // the team key of before 27 December 2026
   const chats = {};
   let data = null;
   let rules = null; // the rules the API enforces as written, and what the team asked to change
@@ -79,7 +78,7 @@
     let html = `<div class="q ${shown ? (shown.matches_today === false ? 'gap' : 'done') : ''}" data-q="${q.id}"><b>${esc(q.question)}</b><span class="why">${esc(q.about)}${q.why_it_matters ? ' · ' + esc(q.why_it_matters) : ''}</span>`;
     if (team) html += outcome(team, 'team');
     else if (own) html += outcome(own, 'you');
-    if (!team || teamOk) {
+    if (!team) {
       html += `<div class="row">${q.yes_no ? `<button class="btn" data-act="yes">Yes</button><button class="btn" data-act="no">No</button>` : ''}<button class="btn" data-act="talk">${chat ? 'Start over' : 'Talk it through'}</button>${own && !team ? '<button class="btn" data-act="clear">Clear my answer</button>' : ''}<span class="reading" data-busy></span></div>`;
     }
     if (chat) {
@@ -113,7 +112,7 @@
         <div class="reading">Now: ${esc(r.proposal.from.statement)}</div>
         <div class="reading" style="margin-top:6px">${r.mode === 'team'
           ? 'Recorded. A pull request follows within the hour. Merging it confirms the rule, and the API follows within five minutes.'
-          : 'Sandbox: nothing is stored. Asked with the team key, this becomes a pull request for the team to merge.'}</div></div>`;
+          : 'Sandbox: nothing is stored. Asked by the team on the rules desk, this becomes a pull request for them to merge.'}</div></div>`;
     } else if (r) {
       out = `<div class="prop">${r.understood ? `<div class="reading">Understood as: ${esc(r.understood)}</div>` : ''}<div>Nothing proposed. ${esc(r.why_not ?? '')}</div></div>`;
     }
@@ -132,8 +131,7 @@
     if (ruleAsk.text.length < 8) { ruleAsk.busy = 'Say which rule should change, and to what.'; ruleAsk.result = null; return paint(); }
     ruleAsk.busy = 'The AI is wording the rule…'; ruleAsk.result = null; paint();
     try {
-      const r = await post('/ati/rules/propose', { request: ruleAsk.text, key: teamOk ? key : undefined });
-      if (teamOk && r.mode !== 'team') { teamOk = false; key = ''; store.set('team-key', ''); ruleAsk.busy = 'That is not the team key. You are back in the sandbox.'; ruleAsk.result = r; return paint(); }
+      const r = await post('/ati/rules/propose', { request: ruleAsk.text });
       ruleAsk.busy = ''; ruleAsk.result = r;
       if (r.mode === 'team' && r.proposal) { try { rules = await (await fetch(ATI_URL + '/ati/rules')).json(); } catch { /* keep what is shown */ } }
     } catch (e) { ruleAsk.busy = e.message; }
@@ -141,7 +139,7 @@
   }
 
   function paint() {
-    const { draft, confirmed, team_can_answer, in_force } = data;
+    const { draft, confirmed, in_force } = data;
     const intro = `<div class="intro" style="padding:0 0 14px"><p>The explorer's first deliverable: what this service's things are, how they relate, and which rules the API enforces. Two explorers draft it: one reads the published contract and probes the behaviour, the other reads the code behind the API. It is redone when any of the three changes. The explorer cannot know what the team meant, so intent goes to the team as a decision on the rules desk. <a href="https://github.com/MartijnOost/harbour-pilot/pulls" target="_blank" rel="noopener">The record on GitHub</a></p></div>`;
     if (!draft && !confirmed) { section.innerHTML = intro + rulesHtml() + '<p class="reading">The explorer has not drafted an ontology yet.</p>'; return; }
     let html = intro + rulesHtml();
@@ -168,11 +166,8 @@
   async function answer(q, body, busy) {
     busy.textContent = 'One moment…';
     try {
-      const r = await post('/ati/ontology/answer', { question_id: q.id, key: teamOk ? key : undefined, ...body });
+      const r = await post('/ati/ontology/answer', { question_id: q.id, ...body });
       if (r.mode === 'team') { delete chats[q.id]; await load(); return; }
-      // A yes or a no now takes two named people, on the rules desk.
-      if (r.mode === 'desk') { busy.textContent = ''; const a = Object.assign(document.createElement('a'), { href: r.desk, textContent: 'A yes or a no now takes two named people. Choose it on the rules desk.' }); busy.appendChild(a); return; }
-      if (teamOk) { teamOk = false; key = ''; store.set('team-key', ''); busy.textContent = 'That is not the team key. You are back in the sandbox.'; setTimeout(paint, 2500); return; }
       mine[q.id] = { ...r.answer, ati: r.ati }; store.set('answers', mine); delete chats[q.id]; paint();
     } catch (e) { busy.textContent = e.message; }
   }
@@ -191,13 +186,6 @@
   section.addEventListener('click', async (event) => {
     const act = event.target.dataset?.act;
     if (!act) return;
-    if (act === 'key') {
-      const value = section.querySelector('[data-key]').value.trim();
-      const msg = section.querySelector('[data-keymsg]');
-      // The key is checked by the server when the first answer is sent; here it is only remembered.
-      if (value.length < 8) { msg.textContent = 'That does not look like the team key.'; return; }
-      key = value; teamOk = true; store.set('team-key', key); paint(); return;
-    }
     if (act === 'rule-ask') return askRule();
     const box = event.target.closest('.q');
     const q = data.draft.questions.find((x) => x.id === box.dataset.q);
@@ -226,7 +214,6 @@
     button.setAttribute('aria-pressed', 'true');
     $('cases').hidden = true; document.querySelector('main').hidden = true; document.querySelector('section.contract').hidden = true; $('health').hidden = true;
     section.hidden = false;
-    teamOk = !!key;
     load();
   }
   if (!STANDALONE) {
@@ -375,7 +362,7 @@
     let gateNote = '', left = null, askingMail = false;
     // "Your own role": the visitor types who they want to be; the server reads it and says how.
     const OWN = { id: 'typed', label: 'Your own role' };
-    let own = null, ownNote = '', asked = null;
+    let own = null, ownNote = '';
     // What this visitor's agents handed to another team, and what waits for the team they now play.
     let handovers = [];
     const offer_ = (u) => (u?.percentage != null ? `${u.percentage}% off for ${u.audience === 'Members' ? 'members' : 'everyone'}${u.period?.starts_at ? `, ${String(u.period.starts_at).slice(0, 10)} to ${String(u.period.ends_at).slice(0, 10)}` : ''}` : '');
@@ -422,7 +409,7 @@
       panel.classList.add('mine');
       panel.innerHTML = `<div class="intro" style="padding:0 0 14px"><p>Here you get an agent of your own. Pick whom it represents, then tell it in your own words what you want. Your agent takes it to the service it is about, by name: today that is Promotions &amp; Pricing. Catalogue, Orders and Accounts have no agent yet.</p><p>There are two checks. On your side, typed questions decide which service the request is for and whether it is yours to ask. Then Promotions &amp; Pricing holds it to its team's rules, the same as for everyone. When something is another team's call, it goes to that team's agent and waits in that team's inbox for a person: switch role to see it from their side. No agent ever carries out a change by itself. When no service can do what you ask, your agent writes a feasibility note for the team: an AI assessment of this system, not a quote.</p></div>
 <div data-chat><div class="roles" data-roles></div><div class="who" data-who></div><div class="inbox" data-inbox hidden></div><div data-room><div class="talk" data-talk></div>
-<div class="ask"><textarea rows="1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" spellcheck="true" data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"></textarea><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p data-seen style="margin:.45rem 0 0;font-size:.85rem;opacity:.8">What you ask here is shown with the other recent requests, without your name. Don’t type personal data or anything confidential.</p><p class="reading" data-busy></p></div><div class="gate" data-gate hidden></div><div data-asked></div></div>`;
+<div class="ask"><textarea rows="1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore data-protonpass-ignore="true" data-form-type="other" spellcheck="true" data-say maxlength="500" placeholder="For example: give our members 10% off next weekend" aria-label="Your message to your agent"></textarea><button class="btn pri" data-send>Send</button><button class="btn" data-again>Start again</button></div><p data-seen style="margin:.45rem 0 0;font-size:.85rem;opacity:.8">What you ask here is shown with the other recent requests, without your name. Don’t type personal data or anything confidential.</p><p class="reading" data-busy></p></div><div class="gate" data-gate hidden></div></div>`;
       const el = (k) => panel.querySelector(`[data-${k}]`);
       // The agent is there to try at once. The e-mail address is asked for only when the visitor first sends.
       const gate = () => {
@@ -506,12 +493,6 @@
         }
         busy = false; draw(); const again = el('play'); if (again) again.disabled = false;
       };
-      // For the team only (with the team's key in this browser): which roles visitors typed.
-      const showAsked = async () => {
-        if (!key || asked) return;
-        try { asked = await post('/ati/agent/asked', { key }); } catch { return; }
-        el('asked').innerHTML = `<details style="margin-top:14px"><summary>Roles visitors typed (team only): ${asked.total}</summary>${asked.roles.length ? `<table>${asked.roles.map((x) => `<tr><td>${esc(x.role)}</td><td>${x.times}×</td><td>${esc(x.reading)}</td><td>${esc(when(x.last))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>` + (asked.unplaced ? `<details style="margin-top:8px"><summary>Asked, but no service for it (team only): ${asked.unplaced.total}</summary>${asked.unplaced.total ? `<table>${asked.unplaced.themes.map((x) => `<tr><td><b>${esc(x.theme)}</b></td><td>${x.times}×</td></tr>`).join('')}</table><table>${asked.unplaced.recent.map((x) => `<tr><td>${esc(x.request)}</td><td>${esc(x.as)}</td><td>${esc(x.product_label ?? (x.kind === 'none' ? 'none' : 'unclear'))}</td><td>${esc(when(x.at))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet.</p>'}</details>` : '') + (asked.recommendations ? `<details style="margin-top:8px"><summary>Recommendations by the assessing agent (team only): ${asked.recommendations.length}</summary>${asked.recommendations.length ? `<table>${asked.recommendations.map((x) => `<tr><td><b>${esc(x.title)}</b></td><td>${esc(x.ticket)}</td><td>${x.requests + (x.later ?? 0)} requests</td><td>${esc(when(x.at))}</td></tr>`).join('')}</table>` : '<p class="reading">None yet. One is written when three ask for the same thing.</p>'}</details>` : '');
-      };
       // `pick` is set when the visitor chose the product themselves from the choices under an answer.
       const send = async (pick = null) => {
         const text = pick ? pick.label : el('say').value.trim();
@@ -592,7 +573,6 @@
       if (away) post('/ati/agent/draft', { id: away }).then((r) => { if (!here) putBack(r.draft); }).catch(() => { /* nothing kept: the box stays empty */ });
       draw();
       loadInbox();
-      showAsked();
     });
     if (location.hash === '#myagent') mine.chip.click();
   });

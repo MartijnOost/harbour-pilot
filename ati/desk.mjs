@@ -184,7 +184,7 @@ const REVIEW_TEXT = `
     if (me && me.toLowerCase() === by.toLowerCase()) { const r = others(el);
       return me + ', you chose this rule' + on + '. ' + (r.length ? 'It now waits for a review by ' + list(r) + '.' : 'No colleague is named yet who can review it.') + ' You cannot approve your own choice.'; }
     if (me) return me + ', ' + by + ' chose this rule' + on + '. Please review it: approve it, or send it back to ' + by + ' with a remark.';
-    return by + ' chose this rule' + on + ". It waits for a colleague's review. Open your own link to review it.";
+    return by + ' chose this rule' + on + ". It waits for a colleague's review. Sign in to review it.";
   };
 `
 
@@ -196,65 +196,45 @@ const SCRIPT = `
     .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }));
   const keep = { get: () => { try { return localStorage.getItem(STORE); } catch { return null; } }, set: (v) => { try { localStorage.setItem(STORE, v); } catch {} }, drop: () => { try { localStorage.removeItem(STORE); } catch {} } };
 
-  // A person's own link carries their key after the # sign, where no server and no log sees it.
-  const fromLink = /^#me=([A-Za-z0-9_-]{24,80})$/.exec(location.hash);
-  if (fromLink) { keep.set(fromLink[1]); try { history.replaceState(null, '', location.pathname); } catch { location.hash = ''; } }
-
 ${REVIEW_TEXT}
   const signedOut = (text) => { $('who').textContent = text; $('out').hidden = true; };
   const key = keep.get();
   if (!key) signedOut('Not signed in. Choose “Sign in or out” above.');
   else post('/ati/desk/me', { key }).then(({ status, body }) => {
-    if (status !== 200 || !body.person) { if (status === 404) keep.drop(); return signedOut(status === 404 ? 'Your link no longer works. Ask a colleague who holds the team key for a new one.' : 'Could not check who you are just now.'); }
+    if (status !== 200 || !body.person) { if (status === 404) keep.drop(); return signedOut(status === 404 ? 'Your sign-in no longer works. Choose “Sign in or out” above.' : 'Could not check who you are just now.'); }
     $('who').textContent = 'Signed in as ' + body.person.name;
     $('out').hidden = false;
     for (const el of document.querySelectorAll('[data-for]')) el.textContent = el.getAttribute('data-for');
-    for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name, body.person.both).replace(' Open your own link to review it.', '');
+    for (const el of document.querySelectorAll('[data-by]')) el.textContent = reviewText(el, body.person.name, body.person.both).replace(' Sign in to review it.', '');
   }).catch(() => signedOut('Could not check who you are just now.'));
   // Every click shows at once that it was taken: the button says what is happening.
   $('out').addEventListener('click', () => { $('out').disabled = true; $('out').textContent = 'Signing out…'; $('who').textContent = 'Ending the sign-in of this browser…';
     const done = () => { keep.drop(); location.reload(); }; post('/ati/signin/out', { key }).then(done, done); });
 
-  const said = (text, ok) => { const el = $('said'); el.textContent = text; el.className = 'said ' + (ok ? 'ok' : 'no'); el.hidden = false; };
-  const change = (path, b, doing) => {
-    const name = $('name').value.trim(), team = $('team').value;
-    $('link').hidden = true;
-    if (!name) return said('Give the name first.', false);
-    if (!team) return said('Give the team key first.', false);
-    const was = b.textContent; b.disabled = true; b.textContent = doing;
+  // A change to a rule that is kept as data, in the person's own words. It becomes a pull request; merging it is the yes.
+  const say = (kind, text) => { const el = $('rsaid'); el.textContent = text; el.className = 'said ' + kind; el.hidden = false; };
+  $('rask').addEventListener('click', () => {
+    const request = $('rtext').value.trim(), b = $('rask');
+    if (request.length < 8) return say('no', 'Say which rule should change, and to what.');
+    const was = b.textContent; b.disabled = true; b.textContent = 'Wording it…';
     const free = () => { b.disabled = false; b.textContent = was; };
-    said('Asking the desk: ' + doing.toLowerCase() + ' “' + name + '”', true);
-    post(path, { name, key: team }).then(({ status, body }) => {
+    say('busy', 'The AI is wording the rule, and code checks the number…');
+    post('/ati/rules/propose', { request }).then(({ status, body }) => {
       free();
-      if (status !== 200) return said(body.error || 'That did not work.', false);
-      said(body.message, true);
-      $('name').value = '';
-      const list = $('names');
-      $('nobody').hidden = true;
-      if (body.link) {
-        const li = document.createElement('li'); li.textContent = body.person.name; list.appendChild(li);
-        $('link-for').textContent = 'This is the own link of ' + body.person.name + '. It is shown once: copy it now, and open it on the device where ' + body.person.name + ' works.';
-        $('link-value').value = body.link;
-        $('link').hidden = false;
-      } else {
-        for (const li of [...list.children]) if (li.textContent.toLowerCase() === body.person.name.toLowerCase()) li.remove();
-        if (!list.children.length) $('nobody').hidden = false;
-      }
-    }).catch(() => { free(); said('The desk did not answer. Try again.', false); });
-  };
-  if (!$('add')) return;
-  $('add').addEventListener('click', () => change('/ati/desk/people', $('add'), 'Adding…'));
-  $('remove').addEventListener('click', () => change('/ati/desk/people/remove', $('remove'), 'Removing…'));
-  $('copy').addEventListener('click', () => { const v = $('link-value'); v.select(); $('copy').textContent = 'Copying…';
-    (navigator.clipboard ? navigator.clipboard.writeText(v.value) : Promise.reject()).then(() => { $('copy').textContent = 'Copied'; }).catch(() => { $('copy').textContent = 'Not copied: it is selected, copy it by hand'; }); });
+      if (status !== 200) return say('no', body.error || 'That did not work.');
+      if (!body.proposal) return say('no', 'Nothing proposed. ' + (body.why_not || ''));
+      if (body.mode !== 'team') return say('no', 'Not kept: you are not signed in for this service. It would be: “' + body.proposal.to.statement + '”');
+      say('ok', 'Kept: “' + body.proposal.to.statement + '” A pull request follows within the hour. Merging it changes the rule.');
+      $('rtext').value = '';
+    }).catch(() => { free(); say('no', 'The desk did not answer. Nothing was kept. Try again.'); });
+  });
 })();
 `
 
 /**
  * The desk as a page. `answerUrl` is where the team answers a question today; without it the items carry no link.
- * `canName` says whether this server has a team key, so that people can be added at all.
  */
-export function deskPage(view, { answerUrl = "", canName = true, nonce = "", services = "" } = {}) {
+export function deskPage(view, { answerUrl = "", nonce = "", services = "" } = {}) {
   const n = view.waiting.length
   const head = n === 0 ? "Nothing waits" : n === 1 ? "1 decision waits" : `${n} decisions wait`
   const oldest = view.waiting.find((w) => w.since)
@@ -336,6 +316,11 @@ ${answers ? "<li>Kept as an answer: the team confirmed it in answer to a questio
 <li>The shop enforces these rules. The names and the wording here are written for people, and are kept apart from the code.</li>
 ${view.other_services.length ? `<li>Harbour's other services are not on the desk yet: ${esc(view.other_services.join("; "))}.</li>` : ""}
 </ul>
+<h3>Change a rule that is kept as data</h3>
+<label for="rtext">In your own words, for example: lower the highest discount to 25%</label>
+<input id="rtext" type="text" maxlength="400" autocomplete="off">
+<div class="acts"><button id="rask" class="btn plain" type="button">Word this change</button></div>
+<p id="rsaid" class="said" role="status" hidden></p>
 </section>
 
 <section class="card people">
@@ -343,20 +328,7 @@ ${view.other_services.length ? `<li>Harbour's other services are not on the desk
 <p class="sub">A rule will take two people: one who chooses it, and a colleague who reviews it. That is why the desk knows people by name.</p>
 <p id="nobody" class="muted"${view.people.length ? " hidden" : ""}>Nobody is named yet.</p>
 <ul id="names" class="names">${view.people.map((p) => `<li>${esc(p.name)}</li>`).join("")}</ul>
-${canName ? `<h3>Add or remove a person</h3>
-<label for="name">Name of the person</label>
-<input id="name" type="text" maxlength="40" autocomplete="off">
-<label for="team">Team key</label>
-<input id="team" type="password" autocomplete="off">
-<div class="acts"><button id="add" class="btn" type="button">Add this person</button><button id="remove" class="btn plain" type="button">Remove this person</button></div>
-<p class="tiny muted" style="margin-top:10px">The name is shown on this page. Adding or removing a person takes the team's key. No address and no password is kept.</p>` : `<p class="small muted">No team key is set on this server, so nobody can be added here.</p>`}
-<p id="said" class="said" role="status" hidden></p>
-<div id="link" class="link" hidden>
-<p id="link-for" class="small"></p>
-<label for="link-value">The link</label>
-<input id="link-value" type="text" readonly>
-<div class="acts"><button id="copy" class="btn plain" type="button">Copy the link</button></div>
-</div>
+<p class="tiny muted">An admin adds people and gives roles under <a href="/ati/people">People and roles</a>.</p>
 </section>
 </div>
 
@@ -443,7 +415,7 @@ export function decisionPage(item, { done = null, nonce = "", people = [], read 
   const body = item.chosen
     ? `<div class="rule"><p class="tiny green-t">In review</p><p class="big" style="font-size:17px;font-weight:500">${esc(item.chosen.statement)}</p>${now(item.chosen.value)}<p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${item.chosen.value}"><li class="muted">The rules agent is working this out…</li></ul></div>
 <div class="rule plainrule"><p class="tiny muted">The draft rule that was not chosen</p><p>${esc(other === "yes" ? item.if_yes : item.if_no)}</p>${now(other)}<p class="tiny muted" style="margin-top:4px">What this rule would change</p><ul class="cons" data-cons="${other}"><li class="muted">The rules agent is working this out…</li></ul></div>
-<p id="asked" class="sub" style="margin-top:14px" data-by="${esc(item.chosen.by)}" data-when="${esc(stamp(item.chosen.at))}" data-reviewers="${esc(JSON.stringify(people.map((p) => p.name).filter((n) => n.toLowerCase() !== item.chosen.by.toLowerCase())))}">${esc(item.chosen.by)} chose this rule on ${esc(stamp(item.chosen.at))}. It waits for a colleague's review. Open your own link to review it.</p>
+<p id="asked" class="sub" style="margin-top:14px" data-by="${esc(item.chosen.by)}" data-when="${esc(stamp(item.chosen.at))}" data-reviewers="${esc(JSON.stringify(people.map((p) => p.name).filter((n) => n.toLowerCase() !== item.chosen.by.toLowerCase())))}">${esc(item.chosen.by)} chose this rule on ${esc(stamp(item.chosen.at))}. It waits for a colleague's review. Sign in to review it.</p>
 <div id="review" hidden>
 <div class="acts"><button id="approve" class="btn" type="button">Approve this rule</button></div>
 <label for="remark">Or send it back to ${esc(item.chosen.by)}, with a remark</label>

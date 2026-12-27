@@ -108,15 +108,6 @@ test("someone already signed in who opens the sign-in page stays there, to sign 
   assert.equal(p.$("in").hidden, false)
 })
 
-test("a person's own link of before is handed in once and opens the page", async () => {
-  const key = "k".repeat(32)
-  const p = page({ search: "?to=/ati/desk?service=catalogue", hash: `#me=${key}`, answer: me({ name: "Evelien", role: "member" }) })
-  await p.settle()
-  assert.deepEqual(p.calls[0], ["/ati/desk/me", { key }])
-  assert.equal(p.store.get("harbour-desk-key"), "cookie", "from now on the cookie does the work")
-  assert.equal(p.world.location.href, "/ati/desk?service=catalogue")
-})
-
 const free = () => new Promise((r) => { const s = createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)) }) })
 
 test("the server itself: closed without a sign-in, open for anyone where it should be", async () => {
@@ -137,6 +128,11 @@ test("the server itself: closed without a sign-in, open for anyone where it shou
     }
     const ask = await fetch(`http://127.0.0.1:${port}/ati/desk/ask`, { method: "POST", body: JSON.stringify({ id: "x", question: "why?" }) })
     assert.equal(ask.status, 401)
+    const post = (path, body) => fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", body: JSON.stringify(body) })
+    // The team key is gone: its addresses do not exist, and a key sent along makes nobody a member of the team.
+    for (const path of ["/ati/desk/owner", "/ati/desk/people", "/ati/desk/people/remove", "/ati/agent/asked"]) assert.equal((await post(path, { key: "x".repeat(32), name: "Bo" })).status, 404, path)
+    assert.equal((await post("/ati/desk/me", { key: "x".repeat(32) })).status, 404)
+    for (const path of ["/ati/people/name", "/ati/people/unname"]) assert.equal((await post(path, { name: "Bo", services: ["shop"] })).status, 403, path)
     const own = new URL(makeTrailKeys({ secret: "a-test-secret" }).link("H-ABCDEF"), "http://x")
     assert.equal((await get(own.pathname + own.search)).status, 404, "the asker's link gets past the gate; this reference does not exist")
     for (const path of ["/ati/public", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/log", "/ati/roles", "/ati/signin"]) assert.equal((await get(path)).status, 200, path)
