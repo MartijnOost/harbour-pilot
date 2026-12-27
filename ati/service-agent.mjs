@@ -111,7 +111,7 @@ export async function pickParts({ contract, service, ask }) {
  * @param check  async ({ state, questions: { id: { q, true, false } } }) => { id: probability | null }; throws when it cannot be reached
  * @param logins { name: { label, about, headers } }
  */
-export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = fetch, rounds = ROUNDS }) {
+export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = fetch, rounds = ROUNDS, changed = null }) {
   const checked = async (t, when, state, questions, rules) => {
     let p
     try { p = await check({ state, questions }) } catch { p = null }
@@ -135,6 +135,7 @@ export function makeServiceAgent({ contract, api, logins, ask, check, fetchFn = 
       const json = await r.json().catch(() => null)
       Object.assign(step, { status: r.status, ok: r.ok, raw: `answer ${r.status}: ${JSON.stringify(short(json)).slice(0, 5000)}`, ...(r.ok ? {} : { why: clip(json?.message, 200) }) })
     } catch (error) { Object.assign(step, { status: 0, ok: false, raw: `no answer: ${clip(error.message, 100)}`, why: "The shop did not answer." }) }
+    if (step.change) changed?.({ call: `${method} ${path}`, as: logins[t.as].label, ok: step.ok })
     return step
   }
 

@@ -49,6 +49,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A new timer in `ati/server.mjs` goes through `round(…)` (left out while stopped) or `stop.whenRunning(…)` (done after the start).
 - Admins and team members may stop; admins and experts of the cockpit may start again. A state that cannot be read counts as stopped. The guest copy follows the first Harbour's button.
 
+## The log of acts (27 Dec 2026)
+- `ati/acts.mjs` keeps one line for each act: which agent, for whom, with whose access, and who said yes. An act changes something or takes something out of the shop. A new agent gets a name in `AGENTS`; a new way to act gets its `acts.add` (tickets go through `ticketBy`).
+- No line holds what was asked, only its reference. A name stands there only for a yes: from a sign-in or from Teams. A mail or its link proves the mailbox, not the person, and the line says so.
+- The server copies the lines to the log of `harbour-ticket-relay` on AWS every minute; it can add there and change nothing. That log takes 2,000 lines a day for both servers together (`LOG_LINES_PER_DAY`), so the QA agent's own looks are left out of it.
+
 ## Signing in (24 Dec 2026)
 - A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
 - The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.

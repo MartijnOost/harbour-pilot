@@ -36,6 +36,8 @@ ati/sign-in.json
 ati/accounts.json
 ati/cockpit.json
 ati/stop.json
+ati/acts.jsonl
+ati/acts.jsonl.sent
 ati/rules-register.json
 ati/desk-choices.json
 ati/rules-agent.json

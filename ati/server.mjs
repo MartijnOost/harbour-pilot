@@ -38,7 +38,7 @@ import { makeSignIn, signInPage, COOKIE, keepCookie, dropCookie } from "./sign-i
 import { makeMicrosoft, cookieOf, safeTo } from "./microsoft.mjs"
 import { makeAccounts, makeWho } from "./accounts.mjs"
 import { peoplePage } from "./people-page.mjs"
-import { makeTriage, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
+import { makeTriage, LABELS, needsPerson, page as triagePage, sendMail, readReply, trailPage } from "./triage.mjs"
 import { makeTeams } from "./teams.mjs"
 import { makeOurTickets } from "./our-tickets.mjs"
 import { makeWorkshops, workshopPage, ACTS as WORKSHOP_ACTS } from "./workshop.mjs"
@@ -47,7 +47,7 @@ import { holdInShop } from "./shop-holds.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
-import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket } from "./visitor-agent.mjs"
+import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket, keepOnAws } from "./visitor-agent.mjs"
 
 // Warnings and errors also go to the relay's log in AWS, so they can be read without a way into this machine.
 const relayLog = makeRelayLog()
@@ -66,6 +66,7 @@ import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-regis
 import { productDetails } from "./shop-rights.mjs"
 import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
 import { callModel } from "./model.mjs"
+import { makeActs, shownAct, answered, AGENTS as ACTORS } from "./acts.mjs"
 import { makeStop, goOn, closed, followedBy, mayStop, mayStart, STOPPED } from "./stop.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
@@ -77,6 +78,18 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 // Where people run the system: the control room's own address. Links to the rules desk and the cockpit in tickets,
 // mails and answers point there. Without a setting of its own it follows the naming of the addresses: ati. becomes control.
 const CONTROL_URL = (process.env.CONTROL_PUBLIC_URL ?? (process.env.ATI_PUBLIC_URL ?? "").replace("://ati.", "://control.")).replace(/\/+$/, "")
+// What was done: which agent, for whom, with whose access, and who said yes (acts.mjs). With a copy on AWS.
+const acts = makeActs({ send: process.env.TICKET_URL ? keepOnAws : null, log: (line) => { console.error(line); relayLog.add(line) } })
+/** A ticket, written by a named agent. */
+const ticketBy = (agent, more = {}) => async (t) => {
+  const sent = await openTicket(t)
+  if (sent?.created) acts.add({ agent, did: `${sent.times > 1 ? "added to" : "wrote"} ticket ${sent.key}`, ...more })
+  return sent
+}
+/** What the developer agent does on the boards and at GitHub, when it did something. */
+const developed = (fn, did) => async (...args) => { const r = await fn(...args); const what = did(r, ...args); if (what) acts.add({ agent: "developer", did: what }); return r }
+/** What a named person did on one of the pages. */
+const byPerson = (did, person, more = {}) => acts.add({ agent: "person", did, confirmed: { who: person?.name, how: "signed in" }, ...more })
 // One button stops every agent (stop.mjs). Every place where an agent starts something looks at it.
 const stop = makeStop({ follow: followedBy(process.env.ATI_PUBLIC_URL), log: (line) => { console.log(line); relayLog.add(line) } })
 setTimeout(() => stop.look(), 1000).unref()
@@ -101,7 +114,7 @@ const EXPLORED = [
   { id: "accounts", name: "Customer accounts and loyalty", about: "It holds who the customers are, what they may see and change, and which customers are members." },
 ]
 const explorations = process.env.WORKSHOP === "on"
-  ? makeExplorations({ file: new URL("./explorations.json", import.meta.url), services: EXPLORED, start: ({ run, service }) => explore({
+  ? makeExplorations({ file: new URL("./explorations.json", import.meta.url), services: EXPLORED, start: ({ run, service }) => (acts.add({ agent: "explorer", did: `started a look at ${service.name}, trying things on this copy of the shop`, access: "visitors and every team" }), explore)({
       run, service, api: API, contract: JSON.parse(readFileSync(new URL("./system-contract.json", import.meta.url), "utf8")), logins: explorerLogins(),
       code: [{ dir: new URL("../backend/apps/backend/src", import.meta.url).pathname, by: "text" }, { dir: new URL("../backend/node_modules/@medusajs/medusa/dist/api", import.meta.url).pathname, by: "folder" }],
       ask: orSmaller(explorerModel, run.model), judge: shownBy }) })
@@ -160,11 +173,12 @@ const workshops = process.env.WORKSHOP === "on" ? (() => {
   const call = async (as, method, path, body) => {
     const r = await fetch(API + path, { method, headers: { "content-type": "application/json", ...(await logins[as].headers()) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: AbortSignal.timeout(20000) })
     const json = await r.json().catch(() => null)
+    if (method !== "GET") acts.add({ agent: "workshop", did: `put a rule in the shop: ${method} ${path}`, access: logins[as].label, confirmed: { how: "the guest who switched the agent on" }, ok: r.ok })
     return { ok: r.ok, status: r.status, json, why: json?.message }
   }
   return makeWorkshops({
     file: new URL("./workshops.json", import.meta.url), services: EXPLORED, explorations, askers: logins, model: sizeOf(process.env.WORKSHOP_EXPLORER_MODEL),
-    agent: makeServiceAgent({ contract: system, api: API, logins, ask, check: typed }),
+    agent: makeServiceAgent({ contract: system, api: API, logins, ask, check: typed, changed: ({ call, as, ok }) => acts.add({ agent: "workshop", did: call, for: `${as} (a guest of the workshop)`, access: as, confirmed: { how: "the guest, not signed in" }, ok }) }),
     hold: ({ service, rules }) => holdInShop({ service, rules, check: typed, call }),
     parts: (service) => pickParts({ contract: system, service: { name: service.name, about: service.about }, ask }),
     suggest: ({ service, rules, examples }) => suggestTries({ service: { name: service.name, about: service.about }, rules, examples, ask, askers: Object.fromEntries(Object.entries(logins).map(([id, l]) => [id, `${l.label}: ${l.about}`])) }),
@@ -348,7 +362,7 @@ async function draftProduct(title, ref) {
   return { id: (await r.json()).product?.id ?? "made" }
 }
 
-const TRIAGE_ACTS = {
+const CHOICES = {
   // Back into the service as the same requester, through every check again. It opens no second wait.
   "send-on": async (item, text) => {
     const [, r] = await handleRequest({ role: item.role, text, source: "team" }, "triage", { person: false })
@@ -360,23 +374,30 @@ const TRIAGE_ACTS = {
   // The catalogue team's three. Each is a message to the one who asked; nothing in the shop changes here.
   // "We will add it" is a message to the one who asked and, when the request names the product, a draft product
   // in the shop, made with the catalogue team's own rights. A draft is not for sale: the team completes and publishes it.
-  "will-add": async (item, text) => {
+  "will-add": async (item, text, who) => {
     const said = `Catalogue and stock will add it: ${text}`
     const name = item.drafts?.product
     if (!name) return { message: said }
     const made = await draftProduct(name, item.ref).catch((e) => ({ why: e.message }))
+    if (made.id) acts.add({ agent: "code", did: "made a draft product: POST /admin/products", for: item.asked_by, access: ROLES["catalogue-team"].label, ref: item.ref, confirmed: answered(who) })
     return { message: `${said} ${made.id ? `A draft product "${name}" now stands in the shop's admin. It is not for sale until the team completes and publishes it.` : made.exists ? `The shop already has a product "${name}", so no draft was made.` : `No draft product was made (${made.why}). The team adds it by hand.`}` }
   },
-  "will-not": async (item, text) => item.kind === "change" ? changes.decided(item.ref, "will-not", text) : ({ message: `Catalogue and stock will not add it: ${text}` }),
-  ask: async (item, text) => item.kind === "change" ? changes.decided(item.ref, "ask", text) : ({ message: `Catalogue and stock asks: ${text}` }),
+  "will-not": async (item, text, who) => item.kind === "change" ? changes.decided(item.ref, "will-not", text, who) : ({ message: `Catalogue and stock will not add it: ${text}` }),
+  ask: async (item, text, who) => item.kind === "change" ? changes.decided(item.ref, "ask", text, who) : ({ message: `Catalogue and stock asks: ${text}` }),
   // A prepared change to the shop's data: checked again against the shop as it is now, then carried out with the
   // Catalogue team's own rights. Only this choice changes anything, and only what the mail showed.
-  "do-it": async (item, text) => changes.decided(item.ref, "do-it", text),
-  ticket: async (item, text) => {
-    const t = await openTicket({ summary: `From a person's triage: ${text}`.slice(0, 120), description: [`${item.asked_by} asked: ${item.request}`, `It was in doubt: ${item.doubt}`, "", `The person who looked at it made it a ticket: ${text}`].join("\n"), labels: ["playground", "triage"], product: "promotions-pricing" })
+  "do-it": async (item, text, who) => changes.decided(item.ref, "do-it", text, who),
+  ticket: async (item, text, who) => {
+    const t = await ticketBy("code", { for: item.asked_by, ref: item.ref, confirmed: answered(who) })({ summary: `From a person's triage: ${text}`.slice(0, 120), description: [`${item.asked_by} asked: ${item.request}`, `It was in doubt: ${item.doubt}`, "", `The person who looked at it made it a ticket: ${text}`].join("\n"), labels: ["playground", "triage"], product: "promotions-pricing" })
     return { message: t.created ? `On the team's board as ${t.key}.` : `Marked for the backlog. It is not on a board (${t.why.replace(/\.$/, "")}).` }
   },
 }
+
+/** Every choice of a person is an act, written down before it is carried out: the yes was given, also when the work then fails. */
+const TRIAGE_ACTS = Object.fromEntries(Object.entries(CHOICES).map(([action, carryItOut]) => [action, (item, text, who) => {
+  acts.add({ agent: "person", did: `chose "${LABELS[action]}" on an open question`, for: item.asked_by, ref: item.ref, confirmed: answered(who) })
+  return carryItOut(item, text, who)
+}]))
 
 // The same questions in Microsoft Teams, when its three settings are there (teams.mjs). Otherwise nothing changes.
 const teams = makeTeams({ file: new URL("./teams.json", import.meta.url), triage, acts: TRIAGE_ACTS, appId: process.env.TEAMS_APP_ID, tenant: process.env.TEAMS_TENANT_ID, secret: process.env.TEAMS_APP_SECRET, base: process.env.ATI_PUBLIC_URL ?? "" })
@@ -428,7 +449,13 @@ async function catalogue(token) {
   } catch { return [] }
 }
 
-async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10 } = {}) {
+/** For whom an agent works, and how that request came in. */
+const ASKED = { visitor: "on the page", mcp: "over MCP", agent: "a simulated client", tester: "the QA agent", team: "sent on by a person of the team", sandbox: "trying out" }
+const askerOf = (base) => `${base.requester.label} (${base.through ?? ASKED[base.source] ?? base.source})`
+/** The calls that ran, for the log: the method and the address, without what stands in the query. */
+const callsOf = (steps) => [...new Set(steps.map((s) => `${s.method} ${String(s.path).split("?")[0]}`))].join(", ")
+
+async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10, through = null } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -477,6 +504,8 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     request: agent ? { agent } : { text },
     // Who sent it: a visitor on the page, or the tester. Kept apart so test traffic never counts as demand.
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
+    // Which agent handles it, with whose access; and the asker's own agent, when it came through that.
+    agent: ACTORS.service, access: role.label, ...(through ? { through } : {}),
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers, ...(unchecked ? { unreachable: true } : {}) },
     gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on, answers: guard.answers } : null,
     verdict: decision.verdict,
@@ -525,26 +554,35 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     }
   }
   if (writes) {
-    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3, asked: agent ? "" : text, source: base.source })
+    pending.set(id, { decision, role: input.role, expires: Date.now() + holdMinutes * 60e3, asked: agent ? "" : text, source: base.source, ref: base.ref, asker: askerOf(base), handled: !!handedBy })
     audit({ ...base, state: "awaiting confirmation" })
     return [200, { ...base, needs_confirmation: true }]
   }
   const result = await run(decision.plan, token)
   const summary = summarise(decision, result, role)
   audit({ ...base, state: "executed", statuses: result.steps.map((s) => s.status) })
+  // The QA agent's own looks are in the log of requests; its rounds are in the log of acts.
+  if (base.source !== "tester") acts.add({ agent: "service", did: `looked: ${callsOf(result.steps)}`, for: askerOf(base), access: role.label, ref: base.ref, ok: result.ok })
   return [200, { ...base, executed: true, ok: result.ok, steps: result.steps, summary }]
 }
 
-async function handleExecute(input) {
+/** Who confirmed a prepared change. The simulated clients and the QA agent do it themselves; nobody else is known without a sign-in. */
+const CONFIRMS = { agent: "the simulated client itself, after its own check", tester: "the QA agent itself" }
+
+async function handleExecute(input, confirmed = { how: "a visitor, not signed in" }) {
   if (stop.on()) return [503, { error: STOPPED, stopped: true }]
   const entry = pending.get(input.id)
   pending.delete(input.id)
   if (!entry || entry.expires < Date.now()) return [404, { error: "Nothing waiting under this id (plans expire after 10 minutes)." }]
   const role = ROLES[entry.role]
   const { token } = await session(entry.role)
-  const result = await run(entry.decision.plan, token)
+  const yes = CONFIRMS[entry.source] ? { how: CONFIRMS[entry.source] } : confirmed
+  const about = { agent: "service", for: entry.asker, access: role.label, ref: entry.ref, confirmed: yes }
+  // Cut off halfway, something may have been done: that is an act too.
+  const result = await run(entry.decision.plan, token).catch((error) => { acts.add({ ...about, did: `cut off: ${callsOf(entry.decision.plan)}`, ok: false }); throw error })
   const summary = summarise(entry.decision, result, role)
-  audit({ id: input.id, requester: { id: entry.role }, state: "confirmed and executed", statuses: result.steps.map((s) => s.status), ok: result.ok })
+  audit({ id: input.id, requester: { id: entry.role }, agent: ACTORS.service, access: role.label, confirmed: yes, state: "confirmed and executed", statuses: result.steps.map((s) => s.status), ok: result.ok })
+  acts.add({ ...about, did: callsOf(result.steps), ok: result.ok })
   const done = { id: input.id, executed: true, ok: result.ok, steps: result.steps, summary }
   // What the system did, in words: the same two checks as for any other answer.
   const told = await inWords({ ...done, verdict: "accept", request: { text: entry.asked ?? "" }, requester: { label: role.label }, source: entry.source, understood: entry.decision.understood })
@@ -637,7 +675,7 @@ async function assessModel(user) {
 function assessSoon() {
   setTimeout(() => {
     if (stop.on()) return
-    assess({ logFile: UNPLACED_FILE, stateFile: ASSESSED_FILE, products: NODES, model: assessModel, ticket: openTicket })
+    assess({ logFile: UNPLACED_FILE, stateFile: ASSESSED_FILE, products: NODES, model: assessModel, ticket: ticketBy("assessor") })
       .then((r) => { if (r.written?.length || r.dropped?.length) console.log(`Assessing agent: ${JSON.stringify({ written: r.written?.map((w) => w.ticket), added: r.added, dropped: r.dropped })}`) })
       .catch((error) => console.log(`Assessing agent could not run: ${String(error.message ?? error).slice(0, 160)}`))
   }, 50)
@@ -652,7 +690,7 @@ async function changeModel(system, user, { fixture, max_tokens = 3000, land = fa
   return (await callModel({ agent: "developer-change", large: true, system, user, max_tokens })).text
 }
 /** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
-const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: openTicket })
+const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: ticketBy("code") })
 setTimeout(() => stop.whenRunning(() => ourTickets.run().catch(() => {})), 20e3).unref()
 const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
 /**
@@ -668,8 +706,8 @@ const rules = makeRuleRegister({
   file: new URL("./rules-register.json", import.meta.url),
   services: RULE_SERVICES,
   base: CONTROL_URL,
-  ticket: async (t) => { const sent = await openTicket(t); return sent?.created ? { key: sent.key } : null },
-  follow: followRule,
+  ticket: async (t) => { const sent = await ticketBy("code", { for: RULE_SERVICES[t.product] })(t); return sent?.created ? { key: sent.key } : null },
+  follow: async (key, confirmed) => { const r = await followRule(key, confirmed); if (r?.moved) acts.add({ agent: "code", did: `moved ticket ${key} to ${r.status}, as the rules desk says` }); return r },
   log: (line) => { console.log(line); relayLog.add(line) },
 })
 // What the shop lets Catalogue and stock change of a product is a rule too. It is read from the shop's own code and
@@ -704,23 +742,28 @@ const changes = makeChangeRequests({
   file: new URL("./change-requests.json", import.meta.url),
   // Stopped halfway a request, the developer agent waits before its next question, ticket or comment, and nothing is lost.
   model: waits(changeModel),
-  ticket: waits(openTicket),
+  ticket: waits(ticketBy("developer")),
   look: lookNow,
   open: (prepared) => triage.openPrepared(prepared),
-  carry: async (steps) => carryOut(steps, { api: API, token: (await session("catalogue-team")).token, fetchFn: (...args) => { goOn(stop.on); return fetch(...args) } }),
+  carry: async (steps, { ref, as, who: yes }) => {
+    const about = { agent: "developer", for: as, access: ROLES["catalogue-team"].label, ref, confirmed: answered(yes) }
+    const out = await carryOut(steps, { api: API, token: (await session("catalogue-team")).token, fetchFn: (...args) => { goOn(stop.on); return fetch(...args) } })
+    acts.add({ ...about, did: `changed the shop's data: ${out.done.length} of ${steps.length} step(s)`, ok: out.ok })
+    return out
+  },
   // The draft pull request follows its ticket at once: the relay starts the job, and says when the pull request is
   // there. The drafts are in harbour-shop, which is private, so only the relay (with its GitHub key) can look.
-  start: waits(startPullRequests),
+  start: waits(developed(startPullRequests, (r) => r?.started && "asked GitHub to open its draft pull requests")),
   pulls: waits(findPullRequest),
   // The review: In Review when the draft is open, the check "Ticket validated" on the draft, Done after the deploy.
-  move: waits(moveTicket),
+  move: waits(developed(moveTicket, (r, key, to) => r?.moved && `moved ticket ${key} to ${to}`)),
   review: waits(reviewPull),
   // A pull request in the shop's repository that is not the agent's own gets the same check, from its ticket.
   others: waits(reviewOthers),
   // When the agent cannot prepare a team's part, it asks that team on the ticket and reads the answers there.
   comments: waits(readComments),
   // When two parts are stuck, the second waits for the first, and the boards show it as blocked.
-  link: waits(blockTicket),
+  link: waits(developed(blockTicket, (r, first, second) => r?.linked && `marked that ticket ${first} blocks ${second}`)),
   log: (line) => { console.log(line); relayLog.add(line) },
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.
@@ -765,11 +808,12 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     const out = await visitorTurn({ role, messages: input.messages, product: PRODUCT_CHOICES.includes(input.product) ? input.product : null }, {
       unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, entry); if (entry.kind !== "unclear") assessSoon() },
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { playing: played ? { label: played.label } : null }))[1],
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { through: "through their own agent", playing: played ? { label: played.label } : null }))[1],
+      openTicket: ticketBy("asker", { for: role.label }),
       // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
       // inside its own rights and rules, and it waits in that team's inbox for a person there.
       handOver: async ({ to, from, request }) => {
-        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, holdMinutes: HANDOVER_MINUTES, words: false })
+        const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, through: `handed over by ${from}`, holdMinutes: HANDOVER_MINUTES, words: false })
         const item = {
           id: randomUUID().slice(0, 8), who, to, to_label: ROLES[to].label, from, request, at: new Date().toISOString(),
           state: front.needs_confirmation ? "waiting" : "answered", verdict: front.verdict, plan_id: front.needs_confirmation ? front.id : null,
@@ -965,7 +1009,7 @@ async function handleMcp(message, ip) {
   if (params?.name === "confirm") {
     if (typeof args.id !== "string") return content({ error: "Send the `id` that `ask` returned." }, true)
     if (limited(ip, "w", 5, 10 * 60e3)) return content({ error: "Too many requests. Try again in a few minutes." }, true)
-    const [status, body] = await handleExecute({ id: args.id })
+    const [status, body] = await handleExecute({ id: args.id }, { how: "an outside agent over MCP, not signed in" })
     return content(body, status !== 200)
   }
   return error(-32602, "Unknown tool")
@@ -1001,6 +1045,7 @@ createServer(async (req, res) => {
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       const r = stop.set(input?.stop, who(keyOf(req)), input?.why)
+      if (r.status === 200) byPerson(input.stop ? "pressed: stop all agents" : "pressed: start all agents", who(keyOf(req)))
       return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
     }
     if (stop.on() && closed(req.method, path)) return send(503, { error: STOPPED, stopped: true })
@@ -1162,7 +1207,7 @@ createServer(async (req, res) => {
       if (item.state !== "waiting") { back(`This was already handled: ${item.outcome ?? item.state}`); return send(200, { handled: false }) }
       const read = await readReply(item, words)
       if (read.unclear) { back(`Nothing was done, because ${read.unclear}. Reply again, or use a link.`); return send(200, { handled: false, why: read.unclear }) }
-      const result = await triage.choose(key, read.action, read.text, TRIAGE_ACTS)
+      const result = await triage.choose(key, read.action, read.text, TRIAGE_ACTS, { how: "a reply from the team's mailbox" })
       back(result.status === 200 ? `Done. ${result.message}` : `Nothing was done. ${result.message}`)
       return send(200, { handled: result.status === 200, action: read.action })
     }
@@ -1180,7 +1225,7 @@ createServer(async (req, res) => {
         if (raw.length > 4000) return send(413, { error: "Request too large" })
       }
       const form = new URLSearchParams(raw)
-      const result = await triage.choose(key, form.get("do"), form.get("text"), TRIAGE_ACTS)
+      const result = await triage.choose(key, form.get("do"), form.get("text"), TRIAGE_ACTS, { how: "through the link in the mail to the team" })
       return html(result.status, triagePage(triage.find(key), { message: result.message, nonce }))
     }
     if (req.method === "GET" && path === "/ati/triage") return send(200, triage.summary())
@@ -1209,7 +1254,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, stop: stop.view(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1281,6 +1326,7 @@ createServer(async (req, res) => {
         r = signIn.setAs(key, as)
       } else if (path.endsWith("name")) r = accounts.named(me, { people, name: input?.name, services: input?.services, remove: path.endsWith("/unname") })
       else r = path.endsWith("/mail") ? accounts.setMail(me, input?.on === true) : accounts.give(me, String(input?.id ?? ""), { role: input?.role || null, services: input?.services })
+      if (r.status === 200) byPerson({ as: "looked as another role", name: "added a person who signs in by mail", unname: "removed a person who signs in by mail", mail: "changed whether signing in by mail is open", role: "changed what an account may do" }[path.split("/").pop()], me)
       return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
     }
     if (req.method === "POST" && ["/ati/signin/ask", "/ati/signin/use", "/ati/signin/out"].includes(path)) {
@@ -1339,6 +1385,7 @@ createServer(async (req, res) => {
         return send(200, replay(entries, next.settings, { decide, contract, current: cockpit.get(), changes: (answers, bands) => (answers?.asks_discount ?? 0) >= bands.high }))
       }
       const result = path.endsWith("/set") ? cockpit.set(asked, person) : cockpit.undo(person)
+      if (result.status === 200) byPerson(path.endsWith("/set") ? "changed a setting in the cockpit" : "took a cockpit setting one step back", person)
       return send(result.status, result.status === 200 ? { message: result.message, settings: result.settings } : { error: result.message })
     }
     // One desk for every service: the service is picked at the top. The earlier separate pages lead here.
@@ -1417,10 +1464,12 @@ createServer(async (req, res) => {
       const question = (currentDraft()?.questions ?? []).find((q) => q.id === id && !q.answered && q.yes_no) ?? null
       if (path.endsWith("/choose")) {
         const result = choices.choose(question, input?.value, person)
+        if (result.status === 200) byPerson("chose on the rules desk; a colleague reviews it", person, { for: DESK_SERVICES[DESK_HOME] })
         return send(result.status, result.status === 200 ? { message: result.message } : { error: result.message })
       }
       const result = choices.review(id, input?.do, input?.remark, person)
       if (result.status !== 200) return send(result.status, { error: result.message })
+      byPerson(input.do === "approve" ? "approved a choice on the rules desk" : "sent a choice back on the rules desk", person, { for: DESK_SERVICES[DESK_HOME] })
       if (input.do !== "approve") return send(200, { message: result.message })
       if (!question) return send(409, { error: "This decision is not open any more." })
       // Approved: from here it goes the way an answer of the team always went, with who chose and who approved.
@@ -1457,9 +1506,11 @@ createServer(async (req, res) => {
         const earlier = id ? rules.get(id) : null
         if (id && (!earlier || earlier.service !== person.service || earlier.state !== "in force")) return send(409, { error: "That rule is not in force, so it cannot be changed." })
         const rule = await rules.propose({ service: person.service, statement: input?.statement, why: input?.why, by: person.name, replaces: earlier?.id ?? null })
+        if (rule) byPerson(`proposed rule ${rule.id}`, person, { for: RULE_SERVICES[person.service] })
         return rule ? send(200, { message: rule.ticket ? `Proposed. Its ticket is ${rule.ticket}; it waits for a yes here.` : "Proposed. It waits for a yes here; its ticket follows.", rule: { id: rule.id, ticket: rule.ticket ?? null } }) : send(400, { error: "Write the rule as one plain sentence." })
       }
       const result = path.endsWith("/confirm") ? await rules.confirm(id, person) : rules.withdraw(id, person)
+      if (result.status === 200) byPerson(`${path.endsWith("/confirm") ? "confirmed" : "set aside"} rule ${id}`, person, { for: RULE_SERVICES[person.service] })
       return send(result.status, result.status === 200 ? { message: result.message, done: result.done ?? [] } : { error: result.message })
     }
     // Who is signed in on this browser.
@@ -1544,7 +1595,7 @@ createServer(async (req, res) => {
       const lines = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : []
       const first = lines.find((l) => l.ref === ref)
       if (!first) return asPage ? page(404, null) : send(404, { error: "No such reference." })
-      const steps = lines.filter((l) => l.id === first.id).map((l) => ({ at: l.at, what: l.state ?? `decided: ${l.verdict}`, ...(l.reason ? { reason: l.reason } : {}) }))
+      const steps = lines.filter((l) => l.id === first.id).map((l) => ({ at: l.at, what: l.state ?? `decided: ${l.verdict}`, ...(l.reason ? { reason: l.reason } : {}), ...(l.statuses && l.agent ? { agent: l.agent, access: l.access } : {}), ...(l.confirmed ? { confirmed: l.confirmed.how } : {}) }))
       const trail = { ref, asked_at: first.at, asked_by: first.requester?.label ?? null, request: first.request?.text ?? null, verdict: first.verdict, steps, person: triage.byRef(ref) }
       return asPage ? page(200, trail) : send(200, trail)
     }
@@ -1728,7 +1779,7 @@ createServer(async (req, res) => {
         if (item.state !== "waiting") return send(409, { error: `This was already ${item.state}.` })
         if (input.yes === true) {
           // The receiving team's person says yes: the plan is carried out with that team's own rights.
-          const [status, done] = await handleExecute({ id: item.plan_id })
+          const [status, done] = await handleExecute({ id: item.plan_id }, { how: `a visitor, as the person of ${item.to_label}` })
           item.state = status === 200 && done.ok ? "confirmed" : status === 404 ? "expired" : "refused by the API"
           item.outcome = done.said ?? done.summary ?? done.error ?? null
         } else {
@@ -1757,7 +1808,8 @@ createServer(async (req, res) => {
         if (!PUBLIC_ROLES.includes(input.role) && !AGENT_ROLES.includes(input.role)) return send(400, { error: "Unknown requester" })
         if (!(own && ["tester", "agent"].includes(input.source))) input.source = "visitor"
       }
-      const [status, body] = write ? await handleExecute(input) : await handleRequest(input, ip)
+      const by = write ? who(keyOf(req)) : null
+      const [status, body] = write ? await handleExecute(input, by ? { who: by.name, how: "signed in, on the page" } : undefined) : await handleRequest(input, ip)
       return send(status, body)
     }
     send(404, { error: "Not found" })
