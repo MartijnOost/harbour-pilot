@@ -4,7 +4,7 @@ Source of the Lambda functions behind the transformAItive demos (AWS eu-west-1).
 This folder is the source of truth: change the code here, then deploy it to the function of the same name.
 Settings such as API keys live in each function's configuration, never in this folder.
 
-- `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps.
+- `evalution-jev-relay` — relays typed questions to TypeSafe Jev, with usage caps. `PER_DAY` (5000) is what the sites and the first Harbour may ask in a day together: `PER_DAY_SITE` (1000 when it is not set) is the sites' part, the rest is the first Harbour's. A copy has `PER_DAY` for itself. An origin can be made up, so the sites' day can be used up by a stranger; Harbour's cannot.
 - `evalution-brief` — writes a sample brief for the first demo (Bedrock), with usage caps.
 - `evalution-phrase` — rewrites the intake's drafted questions for the first demo (Bedrock), with usage caps.
 - `harbour-agent-relay` — model relay (Bedrock) for the Harbour agents; only a Harbour server gets in; daily cap per server. `PER_DAY` is the cap for background work, `PER_DAY_TALK` for the larger model; `PER_DAY_TALK_COPY` gives a guest copy its own cap for the larger model (without it: the same). A conversation sent with `"size": "small"` counts on the budget for conversations and is answered by the smaller model.

@@ -52,6 +52,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## The log of acts (27 Dec 2026)
 - `ati/acts.mjs` keeps one line for each act: which agent, for whom, with whose access, and who said yes. An act changes something or takes something out of the shop. A new agent gets a name in `AGENTS`; a new way to act gets its `acts.add` (tickets go through `ticketBy`).
 - No line holds what was asked, only its reference. A name stands there only for a yes: from a sign-in or from Teams. A mail or its link proves the mailbox, not the person, and the line says so.
+- The guest copy has no way in to that log (the ticket relay knows only the first Harbour), so its lines stay on that server and its page says so.
 - The server copies the lines to the log of `harbour-ticket-relay` on AWS every minute; it can add there and change nothing. That log takes 2,000 lines a day for both servers together (`LOG_LINES_PER_DAY`), so the QA agent's own looks are left out of it.
 
 ## Signing in (24 Dec 2026)

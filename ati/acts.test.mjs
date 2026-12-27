@@ -40,12 +40,14 @@ test("every line goes to AWS in order, also after a cut, a restart, and from ano
   assert.equal(await acts.flush(), 0); await acts.flush()
   assert.equal(said.length, 1, "said once")
   assert.ok(acts.behind() > 0)
+  assert.equal(acts.copied(), false)
   up = true
   makeActs({ file, now }).add({ agent: "qa", did: "from the QA agent" }) // it has no way to AWS of its own
   const again = make() // a restart
   assert.equal(await again.flush(), 121)
   assert.equal(await again.flush(), 0)
   assert.equal(again.behind(), 0)
+  assert.equal(again.copied(), true)
   assert.deepEqual(got.map((l) => l.split(" | ")[2]), [...Array.from({ length: 120 }, (_, i) => `looked ${i} é`), "from the QA agent"])
   // Half a line waits for its other half; a line nobody can read is passed on as such.
   appendFileSync(file, '{"agent":"qa","did":"ha'); assert.equal(await again.flush(), 0)
@@ -71,6 +73,8 @@ test("the control room shows the acts, with names only where people sign in; the
   const page = (names) => controlPage(controlView({ services: {}, settings: { sure: 0.7, doubt: 0.3, does: 2 }, acts: [shownAct({ at: now().toISOString(), ...full }, { names })] }), { nonce: "n" })
   assert.match(page(true), /<b>Developer agent<\/b> changed the shop&#39;s data.*for Purchasing team.*access of Catalogue and stock team.*yes from Bo &lt;b&gt;, in Teams.*href="\/ati\/ref\/H-ABC123"/)
   assert.ok(!page(false).includes("Bo &lt;") && page(false).includes("yes from in Teams") === true)
+  const copy = (copied) => controlPage(controlView({ services: {}, settings: { sure: 0.7, doubt: 0.3, does: 2 }, copied }), { nonce: "n" })
+  assert.match(copy(true), /A copy is kept on AWS/); assert.match(copy(false), /on this server only/)
   const trail = trailPage({ ref: "H-ABC123", asked_at: now().toISOString(), request: "r", steps: [{ at: now().toISOString(), what: "confirmed and executed", agent: AGENTS.service, access: "Harbour Fresh marketing team", confirmed: "a visitor, not signed in" }] })
   assert.match(trail, /Confirmed by a visitor, not signed in, and the system carried it out/)
   assert.match(trail, /Done by: Promotions &amp; Pricing agent, with the access of Harbour Fresh marketing team\./)

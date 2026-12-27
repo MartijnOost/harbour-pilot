@@ -27,10 +27,12 @@ def handler(e,ctx):
  except Exception:return out(400,{'error':'bad request'})
  ip=hashlib.sha256((e['requestContext']['http']['sourceIp']+os.environ['TABLE']).encode()).hexdigest()[:16];hr=int(time.time()//3600);day=time.strftime('%Y-%m-%d')
  # An ATI server is one address for all its visitors and limits them itself, so only a daily cap applies to it.
- # The first Harbour shares the day's total with the sites, as before. A copy has a total of its own,
- # so a guest's hour cannot use up the first Harbour's day.
- dk='day#'+day+('' if srv<1 else '#'+ATI[srv][:8])
- if (srv<0 and bump('ip#%s#%d'%(ip,hr),7200)>int(os.environ['PER_IP_HOUR'])) or bump(dk,172800)>int(os.environ['PER_DAY']):return out(429,{'error':'limit'})
+ # The sites, the first Harbour and each copy have a total of their own. A page is recognised by its origin, which a
+ # caller can make up, so whoever uses up the sites' day leaves every Harbour as it was. The sites' part is taken out of
+ # what the first Harbour and the sites had together (PER_DAY), so together they still cost no more than before.
+ most=int(os.environ['PER_DAY']);site=min(most,int(os.environ.get('PER_DAY_SITE','1000')))
+ dk='day#'+day+('#site' if srv<0 else '' if srv==0 else '#'+ATI[srv][:8]);cap=site if srv<0 else most-site if srv==0 else most
+ if (srv<0 and bump('ip#%s#%d'%(ip,hr),7200)>int(os.environ['PER_IP_HOUR'])) or bump(dk,172800)>cap:return out(429,{'error':'limit'})
  body=json.dumps({'model':os.environ['MODEL'],'state':st if isinstance(st,str) else json.dumps(st),'questions':qs}).encode()
  r=urllib.request.Request(os.environ['URL'],data=body,headers={'Authorization':'Bearer '+key,'Content-Type':'application/json'})
  try:
