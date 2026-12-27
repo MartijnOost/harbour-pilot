@@ -9,13 +9,14 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
 
 /** What the front page shows, from what the server already keeps. */
-export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false }) {
+export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false, explorer = null }) {
   return {
     desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
     cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
     qa: health?.summary ? { passed: health.summary.passed, checks: health.summary.checks, run_at: health.run_at ?? null } : null,
     requests: requests.filter((e) => e?.ref && e?.request?.text).slice(-8).reverse().map((e) => ({ ref: e.ref, at: e.at, by: e.requester?.label ?? "", text: String(e.request.text).replace(/\s+/g, " ").slice(0, 110), went: WORDS[e.verdict] ?? e.verdict })),
     visitors,
+    explorer: explorer && { runs: explorer.length, findings: explorer.reduce((n, r) => n + r.findings, 0), working: explorer.some((r) => r.state === "running") },
     stop,
     acts,
     copied,
@@ -47,7 +48,7 @@ ${view.stop.stopped ? "" : stopHtml(view.stop)}<div class="tiles">
 ${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `?service=${esc(d.id)}`}"><p class="label">Rules desk</p><h2>${esc(d.label)}</h2><p class="sub">${d.id === home ? "Decisions, rules and their examples." : `${d.waiting} waiting for a yes · ${d.in_force} in force`}</p></a>`).join("\n")}
 <a class="card" href="/ati/cockpit"><p class="label">Cockpit</p><h2>How much the AI does by itself</h2><p class="sub">Goes ahead from ${view.cockpit.sure.toFixed(2)}, counts as no below ${view.cockpit.doubt.toFixed(2)}.</p></a>
 <a class="card" href="https://github.com/MartijnOost/harbour-pilot/issues?q=is%3Aissue+is%3Aopen+label%3Atester" rel="noopener"><p class="label">QA agent</p><h2>${view.qa ? `${esc(view.qa.checks - view.qa.passed)} open findings` : "Findings"}</h2><p class="sub">${view.qa ? `${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold${view.qa.run_at ? `, last run ${esc(String(view.qa.run_at).slice(0, 16).replace("T", " "))} UTC` : ""}.` : "Not run yet on this server."}</p></a>
-</div>
+${view.explorer ? `<a class="card" href="/ati/explore"><p class="label">Explorer</p><h2>Two other systems</h2><p class="sub">${view.explorer.working ? "At work now." : view.explorer.runs ? `${view.explorer.findings} ${view.explorer.findings === 1 ? "finding" : "findings"} in ${view.explorer.runs} ${view.explorer.runs === 1 ? "run" : "runs"}.` : "A made-up lender and a made-up courier company. Not run yet."}</p></a>\n` : ""}</div>
 <section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
 ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}
 </section>

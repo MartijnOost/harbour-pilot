@@ -1,0 +1,233 @@
+{
+ "source": "Apache Fineract 1.16.1 (Apache 2.0), customers, loans and loan products only, shortened by code",
+ "depth": 1,
+ "ids": "answer",
+ "made": "resourceId",
+ "kinds": {
+  "productId": "loanproducts"
+ },
+ "closed": [
+  "^/loanproducts/",
+  "^/charges/"
+ ],
+ "notes": "Every POST and PUT with a date or an amount needs \"dateFormat\": \"yyyy-MM-dd\" and \"locale\": \"en\" in the body; dates are \"2026-12-27\", amounts are numbers in euros. A step on a loan is POST /loans/{loanId} with query command = approve {approvedOnDate, approvedLoanAmount}, disburse (pay out) {actualDisbursementDate, transactionAmount}, reject {rejectedOnDate}, withdrawnByApplicant {withdrawnOnDate}, undoapproval, undodisbursal {}. Money on a loan is POST /loans/{loanId}/transactions with query command = repayment, waiveinterest or writeoff {transactionDate, transactionAmount}. A new customer: POST /clients {officeId: 1, legalFormId: 2, fullname, active: true, activationDate, submittedOnDate}. A new loan, POST /loans, needs all of: clientId, productId, principal, loanType \"individual\", submittedOnDate, expectedDisbursementDate, loanTermFrequency, loanTermFrequencyType, numberOfRepayments, repaymentEvery, repaymentFrequencyType (0 days, 2 months), interestRatePerPeriod, amortizationType 1, interestType 0, interestCalculationPeriodType 1, transactionProcessingStrategyCode \"mifos-standard-strategy\". Pay later: loanTermFrequency 30, type 0, 1 repayment every 30, rate 0. Van loan: 36, type 2, 36 repayments every 1, rate 6.5. GET /loans/{loanId} with query associations = \"all\" shows the schedule and the payments. Money owed after the end date is \"overdue\".",
+ "answers": "fineract",
+ "operations": {
+  "/charges": {
+   "get": {
+    "does": "Retrieve Charges. Returns the list of defined charges. Example Requests: charges"
+   },
+   "post": {
+    "does": "Create/Define a Charge. Define a new charge that can later be associated with loans and savings through their respective product definitions or directly on each account instance.",
+    "body": "{active, amount, chargeAppliesTo, chargeCalculationType, chargePaymentMode, chargeTimeType, currencyCode, enablePaymentType, feeFrequency, feeInterval, feeOnMonthDay, incomeAccountId, locale, maxCap, minCap, monthDayFormat, name, paymentTypeId, penalty, taxGroupId}"
+   }
+  },
+  "/clients": {
+   "get": {
+    "does": "List Clients. The list capability of clients can support pagination and sorting. Example Requests: clients clients?fields=displayName,officeName,timeline clients?offset=10&limit=50 clients?orderBy=displayName&sortOrder=DESC",
+    "query": [
+     "officeId",
+     "externalId",
+     "displayName",
+     "firstName",
+     "lastName",
+     "status",
+     "underHierarchy",
+     "offset",
+     "limit",
+     "orderBy",
+     "sortOrder",
+     "orphansOnly",
+     "legalForm",
+     "staffId"
+    ]
+   },
+   "post": {
+    "does": "Create a Client. Note: 1. You can enter either:firstname/middlename/lastname - for a person (middlename is optional) OR fullname - for a business or organisation (or person known by one name). 2.If address is enable(enable-address=true), then additional field…",
+    "body": "{activationDate, active, address: [{…}], clientNonPersonDetails: {constitutionId}, clientTypeId, datatables: [{…}], dateFormat, dateOfBirth, emailAddress, externalId, firstname, fullname, groupId, lastname, legalFormId, locale, middlename, mobileNo, officeId, submittedOnDate}"
+   }
+  },
+  "/clients/{clientId}": {
+   "get": {
+    "does": "Retrieve a Client. Example Requests: clients/1 clients/1?template=true clients/1?fields=id,displayName,officeName",
+    "query": [
+     "staffInSelectedOfficeOnly"
+    ]
+   },
+   "post": {
+    "does": "Activate a Client | Close a Client | Reject a Client | Withdraw a Client | Reactivate a Client | UndoReject a Client | UndoWithdraw a Client | Assign a Staff | Unassign a Staff | Update Default Savings Account | Propose a Client Transfer | Withdraw a Client T…",
+    "query": [
+     "command"
+    ],
+    "body": "{activationDate, closureDate, closureReasonId, dateFormat, locale, reactivationDate, rejectionDate, rejectionReasonId, reopenedDate, staffId, withdrawalDate, withdrawalReasonId}"
+   },
+   "put": {
+    "does": "Update a Client. Note: You can update any of the basic attributes of a client (but not its associations) using this API. Changing the relationship between a client and its office is not supported through this API. An API specific to handling transfers of clie…",
+    "body": "{externalId, firstname, lastname, mobileNo, resourceExternalId}"
+   },
+   "delete": {
+    "does": "Delete a Client. If a client is in Pending state, you are allowed to Delete it. The delete is a 'hard delete' and cannot be recovered from. Once clients become active or have loans or savings associated with them, you cannot delete the client but you may Clos…"
+   }
+  },
+  "/clients/{clientId}/accounts": {
+   "get": {
+    "does": "Retrieve client accounts overview. An example of how a loan portfolio summary can be provided. This is requested in a specific use case of the community application. It is quite reasonable to add resources like this to simplify User Interface development. Exa…"
+   }
+  },
+  "/loanproducts": {
+   "get": {
+    "does": "List Loan Products. Lists Loan Products Example Requests: loanproducts loanproducts?fields=name,description,interestRateFrequencyType,amortizationType"
+   },
+   "post": {
+    "does": "Create a Loan Product. Depending of the Accounting Rule (accountingRule) selected, additional fields with details of the appropriate Ledger Account identifiers would need to be passed in. Refer MifosX Accounting Specs Draft for more details regarding the sign…",
+    "body": "{accountMovesOutOfNPAOnlyOnArrearsCompletion, accountingRule, allowApprovedDisbursedAmountsOverApplied, allowAttributeOverrides: {amortizationType, graceOnArrearsAgeing, graceOnPrincipalAndInterestPayment, inArrearsTolerance, interestCalculationPeriodType, interestType, repaymentEvery, transactionProcessingStrategyCode}, allowCompoundingOnEod, allowFullTermForTranche, allowPartialPeriodInterestCalculation, allowVariableInstallments, amortizationType, buyDownExpenseAccountId, buyDownFeeCalculationType: FLAT, buyDownFeeIncomeType: FEE|INTEREST, buyDownFeeStrategy: EQUAL_AMORTIZATION, buydownfeeClassificationToIncomeAccountMappings: [{…}], canDefineInstallmentAmount, canUseForTopup, capitalize…"
+   }
+  },
+  "/loanproducts/{productId}": {
+   "get": {
+    "does": "Retrieve a Loan Product. Retrieves a Loan Product Example Requests: loanproducts/1 loanproducts/1?template=true loanproducts/1?fields=name,description,numberOfRepayments"
+   },
+   "put": {
+    "does": "Update a Loan Product. Updates a Loan Product",
+    "body": "{accountMovesOutOfNPAOnlyOnArrearsCompletion, accountingRule, allowApprovedDisbursedAmountsOverApplied, allowAttributeOverrides: {amortizationType, graceOnArrearsAgeing, graceOnPrincipalAndInterestPayment, inArrearsTolerance, interestCalculationPeriodType, interestType, repaymentEvery, transactionProcessingStrategyCode}, allowCompoundingOnEod, allowFullTermForTranche, allowPartialPeriodInterestCalculation, allowVariableInstallments, amortizationType, buyDownExpenseAccountId, buyDownFeeCalculationType: FLAT, buyDownFeeIncomeType: FEE|INTEREST, buyDownFeeStrategy: EQUAL_AMORTIZATION, buydownfeeClassificationToIncomeAccountMappings: [{…}], canDefineInstallmentAmount, canUseForTopup, capitalize…"
+   }
+  },
+  "/loans": {
+   "get": {
+    "does": "List Loans. The list capability of loans can support pagination and sorting. Example Requests: loans loans?fields=accountNo loans?offset=10&limit=50 loans?orderBy=accountNo&sortOrder=DESC",
+    "query": [
+     "externalId",
+     "offset",
+     "limit",
+     "orderBy",
+     "sortOrder",
+     "accountNo",
+     "associations",
+     "clientId",
+     "status"
+    ]
+   },
+   "post": {
+    "does": "Ask for a new loan",
+    "query": [
+     "command"
+    ],
+    "body": "see what any caller must know"
+   }
+  },
+  "/loans/{loanId}": {
+   "get": {
+    "does": "Retrieve a Loan. Note: template=true parameter doesn't apply to this resource.Example Requests: loans/1 loans/1?fields=id,principal,annualInterestRate loans/1?associations=all loans/1?associations=all&exclude=guarantors loans/1?fields=id,principal,annualInter…",
+    "query": [
+     "staffInSelectedOfficeOnly",
+     "associations",
+     "exclude",
+     "fields"
+    ]
+   },
+   "post": {
+    "does": "A step on a loan: approve, pay out, reject, withdraw (query command)",
+    "query": [
+     "command"
+    ],
+    "body": "{actualDisbursementDate, adjustRepaymentDate, approvalFormData: [{…}], approvedLoanAmount, approvedOnDate, assignmentDate, dateFormat, disbursementData: [{…}], expectedDisbursementDate, externalId, fixedEmiAmount, fromLoanOfficerId, glimPrincipal, locale, netDisbursalAmount, note, originators: [{…}], paymentTypeId, postDatedChecks: [{…}], rejectedOnDate, toLoanOfficerId, transactionAmount, transactionDate, unassignedDate, withdrawnOnDate}"
+   },
+   "put": {
+    "does": "Modify a loan application. Loan application can only be modified when in 'Submitted and pending approval' state. Once the application is approved, the details cannot be changed using this method.",
+    "query": [
+     "command"
+    ],
+    "body": "{allowFullTermForTranche, amortizationType, charges: [{…}], clientId, collateral: [{…}], createStandingInstructionAtDisbursement, dateFormat, disbursedAmountPercentageForDownPayment, disbursementData: [{…}], enableAutoRepaymentForDownPayment, enableDownPayment, enableInstallmentLevelDelinquency, expectedDisbursementDate, fixedLength, fixedPrincipalPercentagePerInstallment, fraud, graceOnArrearsAgeing, interestCalculationPeriodType, interestChargedFromDate, interestRateFrequencyType, interestRatePerPeriod, interestRecognitionOnDisbursementDate, interestType, isEqualAmortization, isTopup, linkAccountId, loanIdToClose, loanScheduleProcessingType, loanTermFrequency, loanTermFrequencyType, loanT…"
+   },
+   "delete": {
+    "does": "Delete a Loan Application. Note: Only loans in \"Submitted and awaiting approval\" status can be deleted."
+   }
+  },
+  "/loans/{loanId}/approved-amount": {
+   "get": {
+    "does": "Collects and returns the approved amount modification history for a given loan"
+   },
+   "put": {
+    "does": "Modifies the approved amount of the loan",
+    "body": "{amount, locale}"
+   }
+  },
+  "/loans/{loanId}/charges": {
+   "get": {
+    "does": "List Loan Charges. It lists all the Loan Charges specific to a Loan Example Requests: loans/1/charges loans/1/charges?fields=name,amountOrPercentage"
+   },
+   "post": {
+    "does": "Create a Loan Charge (no command provided) or Pay a charge (command=pay). Creates a Loan Charge | Pay a Loan Charge",
+    "query": [
+     "command"
+    ],
+    "body": "{amount, chargeId, dateFormat, dueDate, externalId, locale}"
+   }
+  },
+  "/loans/{loanId}/charges/{loanChargeId}": {
+   "get": {
+    "does": "Retrieve a Loan Charge. Retrieves Loan Charge according to the Loan ID and Loan Charge IDExample Requests: /loans/1/charges/1 /loans/1/charges/1?fields=name,amountOrPercentage"
+   },
+   "post": {
+    "does": "Pay / Waive / Adjustment for Loan Charge. Loan Charge will be paid if the loan is linked with a savings account | Waive Loan Charge | Add Charge Adjustment",
+    "query": [
+     "command"
+    ],
+    "body": "{accountNumber, amount, bankNumber, chargeId, checkNumber, dateFormat, dueDate, externalId, installmentNumber, locale, note, paymentTypeId, receiptNumber, routingCode, transactionDate}"
+   },
+   "put": {
+    "does": "Update a Loan Charge. Currently Loan Charges may be updated only if the Loan is not yet approved",
+    "body": "{amount, dateFormat, dueDate, locale}"
+   },
+   "delete": {
+    "does": "Delete a Loan Charge. Note: Currently, A Loan Charge may only be removed from Loans that are not yet approved."
+   }
+  },
+  "/loans/{loanId}/guarantors": {
+   "get": {
+    "does": "get /loans/{loanId}/guarantors"
+   },
+   "post": {
+    "does": "post /loans/{loanId}/guarantors",
+    "body": "{addressLine1, addressLine2, amount, city, clientRelationshipTypeId, comment, country, dateFormat, dob, entityId, firstname, guarantorTypeId, housePhoneNumber, lastname, locale, mobileNumber, savingsId, state, zip}"
+   }
+  },
+  "/loans/{loanId}/transactions": {
+   "get": {
+    "does": "Retrieve Transactions. Retrieves transactions of a loan",
+    "query": [
+     "excludedTypes",
+     "page",
+     "size",
+     "sort"
+    ]
+   },
+   "post": {
+    "does": "Money on a loan: repayment, waive interest, write off (query command)",
+    "query": [
+     "command"
+    ],
+    "body": "{accountNumber, bankNumber, chargeOffReasonId, checkNumber, classificationId, dateFormat, dueDate, externalId, frequencyNumber, frequencyType, interestRefundCalculation, loanChargeId, locale, note, numberOfInstallments, paymentTypeId, reAgeInterestHandling, reAmortizationInterestHandling, reasonCodeValueId, receiptNumber, reversalExternalId, routingCode, startDate, transactionAmount, transactionDate, writeoffReasonId}"
+   }
+  },
+  "/loans/{loanId}/transactions/{transactionId}": {
+   "get": {
+    "does": "Retrieve a Transaction Details. Retrieves a Transaction Details Example Request: loans/5/transactions/3",
+    "query": [
+     "fields"
+    ]
+   },
+   "post": {
+    "does": "Adjust a Transaction. Note: there is no need to specify command={transactionType} parameter. Mandatory Fields: transactionDate, transactionAmount",
+    "query": [
+     "command"
+    ],
+    "body": "{dateFormat, externalId, locale, note, paymentTypeId, reversalExternalId, transactionAmount, transactionDate}"
+   },
+   "put": {
+    "does": "Undo a Waive Charge Transaction",
+    "body": "{id, loanId}"
+   }
+  }
+ }
+}
