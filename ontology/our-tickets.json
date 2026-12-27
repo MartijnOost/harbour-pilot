@@ -4,6 +4,17 @@
     "product": "shop",
     "summary": "Catalogue and stock may take products off sale; Orders and Customer accounts get a team login",
     "description": "Asked by Martijn on 26 December 2026, for the workshop in which a guest wraps any service of Harbour.\nThe change is ready to review: https://github.com/MartijnOost/harbour-shop/pull/10\nCatalogue and stock may also take a product off sale and put it back, say per product whether it can still be ordered when none are left, and see the stock.\nOrders, picking and delivery gets a login. It sees orders, returns and payments, may cancel an order, record what was sent and take in a return. It cannot move money.\nCustomer accounts and loyalty gets a login. It may correct a name or phone number and decide who is a member. It cannot change an e-mail address or remove a customer.\nTo check before Validated: is this what each team should be able to do? If a team should do more or less, say so in a comment.",
-    "labels": ["workshop"]
+    "labels": [
+      "workshop"
+    ]
+  },
+  {
+    "id": "shop-admin-microsoft-2026-12-27",
+    "product": "shop",
+    "summary": "Sign in to the shop's admin screen with a Microsoft work account",
+    "description": "Asked by Martijn on 26 and 27 December 2026, as the last piece of the sign-in for Harbour.\nThe change is ready to review: https://github.com/MartijnOost/harbour-shop/pull/11\nThe admin screen gets a button \"Continue with Microsoft\" next to the password form, which stays.\nSomebody first signs in with the password, opens the profile and connects the Microsoft account. After that the button signs them in, and they can disconnect it on the same page.\nAn account that is not connected stays outside, and signing in never makes a new user. The logins of the teams, which the agents use, cannot connect an account. The guest copy keeps the password alone.\nTo do before the merge: add https://api.harbour.transformaitive.nl/app/login as a second address to the registration \"Harbour sign-in\" at Microsoft.\nTo check before Validated: is it right that each person connects their own account once, with their password?",
+    "labels": [
+      "sign-in"
+    ]
   }
 ]
