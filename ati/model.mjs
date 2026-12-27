@@ -8,6 +8,8 @@
  * The log names the agent and the sizes, never what was asked or answered.
  */
 
+import { isStopped, goOn } from "./stop.mjs"
+
 /**
  * How long each agent thinks: low, medium or high.
  * Set on the results of the comparison of models of 26 December 2026 for the first two lines; the others were not
@@ -44,9 +46,11 @@ export const LEAST = 2000
  * @param max_tokens the most the answer may be, thinking included; never under LEAST
  * @param room       the most characters of `fixed` and `user` together
  * @returns { text, model, usage, tokens_in, tokens_out, tokens_cached, cut, input_cut }
- * Throws with `.unavailable` when no model is connected and with `.limit` when today's calls are used up.
+ * Throws with `.unavailable` when no model is connected, with `.limit` when today's calls are used up,
+ * and with `.stopped` while a person has stopped all agents (stop.mjs).
  */
-export async function callModel({ agent, system, user, fixed = "", large = false, max_tokens = 3000, room = ROOM, timeout = 80000 }, { url = process.env.AGENT_URL, key = process.env.JEV_KEY, fetchFn = fetch, warn = console.warn } = {}) {
+export async function callModel({ agent, system, user, fixed = "", large = false, max_tokens = 3000, room = ROOM, timeout = 80000 }, { url = process.env.AGENT_URL, key = process.env.JEV_KEY, fetchFn = fetch, warn = console.warn, stopped = isStopped } = {}) {
+  goOn(stopped)
   if (!url) throw Object.assign(new Error("no model connected"), { unavailable: true })
   const effort = effortOf(agent, large)
   if (!effort) throw new Error(`no thinking time is set for "${agent}" in model.mjs`)

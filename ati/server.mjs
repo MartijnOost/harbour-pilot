@@ -66,6 +66,7 @@ import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-regis
 import { productDetails } from "./shop-rights.mjs"
 import { SERVICES as RULE_SERVICES } from "./change-request.mjs"
 import { callModel } from "./model.mjs"
+import { makeStop, goOn, closed, followedBy, mayStop, mayStart, STOPPED } from "./stop.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const PORT = Number(process.env.ATI_PORT ?? 9100)
@@ -76,6 +77,14 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 // Where people run the system: the control room's own address. Links to the rules desk and the cockpit in tickets,
 // mails and answers point there. Without a setting of its own it follows the naming of the addresses: ati. becomes control.
 const CONTROL_URL = (process.env.CONTROL_PUBLIC_URL ?? (process.env.ATI_PUBLIC_URL ?? "").replace("://ati.", "://control.")).replace(/\/+$/, "")
+// One button stops every agent (stop.mjs). Every place where an agent starts something looks at it.
+const stop = makeStop({ follow: followedBy(process.env.ATI_PUBLIC_URL), log: (line) => { console.log(line); relayLog.add(line) } })
+setTimeout(() => stop.look(), 1000).unref()
+setInterval(() => stop.look(), 20e3).unref()
+/** Work that goes on by itself: while the agents are stopped it waits where it is, and goes on when they start. */
+const waits = (fn) => async (...args) => { await stop.running(); return fn(...args) }
+/** A round that comes back by itself is left out while the agents are stopped. */
+const round = (fn) => () => { if (!stop.on()) fn().catch(() => {}) }
 // The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
 const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
 useBands(cockpit.bands)
@@ -83,7 +92,7 @@ useBands(cockpit.bands)
 const trails = makeTrailKeys({ secret: process.env.JEV_KEY || randomBytes(32), base: process.env.ATI_PUBLIC_URL ?? "" })
 const TRANSLATION_FILE = new URL("./translation.jsonl", import.meta.url)
 // Requests in doubt wait here for a person, who gets a mail with three choices (triage.mjs).
-const triage = makeTriage({ file: new URL("./triage.json", import.meta.url) })
+const triage = makeTriage({ file: new URL("./triage.json", import.meta.url), stopped: stop.on })
 // The service explorer looks at any service of the shop with nothing prepared: a name, one sentence, the contract, the
 // code and the logins there are. It tries things on the running shop, so it runs in a guest copy only.
 const EXPLORED = [
@@ -105,6 +114,7 @@ function explorerLogins() {
   const team = (id) => async () => ({ authorization: `Bearer ${(await session(id)).token}` })
   let member = null
   const asMember = async () => {
+    goOn(stop.on)
     if (!member || member.until < Date.now()) {
       const r = await fetch(`${API}/auth/customer/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "member@harbour.test", password: process.env.HARBOUR_PW_MEMBER }), signal: AbortSignal.timeout(10000) })
       if (!r.ok) throw new Error("the member could not sign in")
@@ -204,6 +214,7 @@ const AGENT_ROLES = ["fresh-marketing", "purchasing", "partner-agent"]
 const sessions = new Map()
 
 async function session(roleId) {
+  goOn(stop.on)
   const cached = sessions.get(roleId)
   if (cached && cached.expires > Date.now()) return cached
   const role = ROLES[roleId]
@@ -240,6 +251,7 @@ async function run(plan, token) {
   const saved = {}
   const steps = []
   for (const call of plan) {
+    goOn(stop.on)
     if (!inContract(call)) throw new Error(`Not in the contract: ${call.method} ${call.path}`)
     const url = new URL(API + call.path)
     for (const [k, v] of Object.entries(call.query ?? {})) url.searchParams.set(k, v)
@@ -312,6 +324,7 @@ const pending = new Map()
  *   words       false where nobody reads the answer as it is (a hand-over tells it in its own way).
  */
 async function handleRequest(input, ip, { words = true, person = true, ...options } = {}) {
+  if (stop.on()) return [503, { error: STOPPED, stopped: true }]
   const [status, body] = await decideAndCarryOut(input, ip, options)
   if (status !== 200) return [status, body]
   // Doubt goes to a person. The drafts and the mail follow; the one who asked does not wait for them.
@@ -523,6 +536,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
 }
 
 async function handleExecute(input) {
+  if (stop.on()) return [503, { error: STOPPED, stopped: true }]
   const entry = pending.get(input.id)
   pending.delete(input.id)
   if (!entry || entry.expires < Date.now()) return [404, { error: "Nothing waiting under this id (plans expire after 10 minutes)." }]
@@ -622,6 +636,7 @@ async function assessModel(user) {
 /** After a request found no agent: look whether three now ask for the same thing. Never in the visitor's way. */
 function assessSoon() {
   setTimeout(() => {
+    if (stop.on()) return
     assess({ logFile: UNPLACED_FILE, stateFile: ASSESSED_FILE, products: NODES, model: assessModel, ticket: openTicket })
       .then((r) => { if (r.written?.length || r.dropped?.length) console.log(`Assessing agent: ${JSON.stringify({ written: r.written?.map((w) => w.ticket), added: r.added, dropped: r.dropped })}`) })
       .catch((error) => console.log(`Assessing agent could not run: ${String(error.message ?? error).slice(0, 160)}`))
@@ -638,7 +653,7 @@ async function changeModel(system, user, { fixture, max_tokens = 3000, land = fa
 }
 /** Tickets for our own changes in the shop (our-tickets.mjs): written in this repository, put on the board once by this server. */
 const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: openTicket })
-setTimeout(() => ourTickets.run().catch(() => {}), 20e3).unref()
+setTimeout(() => stop.whenRunning(() => ourTickets.run().catch(() => {})), 20e3).unref()
 const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
@@ -661,15 +676,15 @@ const rules = makeRuleRegister({
 // proposed once; the desk then shows whether the shop still follows the confirmed rule.
 const DETAIL_WORDS = { material: "material", origin_country: "country of origin", weight: "weight", length: "length", width: "width", height: "height", thumbnail: "main picture", images: "pictures" }
 const shopDetails = () => { try { return productDetails(new URL("..", import.meta.url).pathname) } catch { return [] } }
-setTimeout(() => {
+setTimeout(() => stop.whenRunning(() => {
   const details = shopDetails()
   if (details.length && !rules.all("catalogue").some((r) => r.details && ["proposed", "in force"].includes(r.state))) {
     rules.propose({ service: "catalogue", statement: `Catalogue and stock may change these details of a product: ${details.map((d) => DETAIL_WORDS[d] ?? d).join(", ")}. Nothing else of a product.`, by: "the developer agent, from the shop's code", why: "This is what the shop allows the team today.", details }).catch(() => {})
   }
-}, 90e3).unref()
+}), 90e3).unref()
 const DESK_SERVICES = { [DESK_HOME]: "Promotions and Pricing", ...RULE_SERVICES }
-setTimeout(() => rules.watch().catch(() => {}), 3 * 60e3).unref()
-setInterval(() => rules.watch().catch(() => {}), 5 * 60e3).unref()
+setTimeout(round(() => rules.watch()), 3 * 60e3).unref()
+setInterval(round(() => rules.watch()), 5 * 60e3).unref()
 /** The rules desk for one service: what waits for a yes, what is in force, what was replaced. */
 function rulesDesk(service, req, res, send) {
   const inShop = shopDetails().slice().sort().join(",")
@@ -687,36 +702,37 @@ function rulesDesk(service, req, res, send) {
 const changes = makeChangeRequests({
   rules,
   file: new URL("./change-requests.json", import.meta.url),
-  model: changeModel,
-  ticket: openTicket,
+  // Stopped halfway a request, the developer agent waits before its next question, ticket or comment, and nothing is lost.
+  model: waits(changeModel),
+  ticket: waits(openTicket),
   look: lookNow,
   open: (prepared) => triage.openPrepared(prepared),
-  carry: async (steps) => carryOut(steps, { api: API, token: (await session("catalogue-team")).token }),
+  carry: async (steps) => carryOut(steps, { api: API, token: (await session("catalogue-team")).token, fetchFn: (...args) => { goOn(stop.on); return fetch(...args) } }),
   // The draft pull request follows its ticket at once: the relay starts the job, and says when the pull request is
   // there. The drafts are in harbour-shop, which is private, so only the relay (with its GitHub key) can look.
-  start: startPullRequests,
-  pulls: findPullRequest,
+  start: waits(startPullRequests),
+  pulls: waits(findPullRequest),
   // The review: In Review when the draft is open, the check "Ticket validated" on the draft, Done after the deploy.
-  move: moveTicket,
-  review: reviewPull,
+  move: waits(moveTicket),
+  review: waits(reviewPull),
   // A pull request in the shop's repository that is not the agent's own gets the same check, from its ticket.
-  others: reviewOthers,
+  others: waits(reviewOthers),
   // When the agent cannot prepare a team's part, it asks that team on the ticket and reads the answers there.
-  comments: readComments,
+  comments: waits(readComments),
   // When two parts are stuck, the second waits for the first, and the boards show it as blocked.
-  link: blockTicket,
+  link: waits(blockTicket),
   log: (line) => { console.log(line); relayLog.add(line) },
 })
 // What a restart cut off, and tickets the board did not take the first time, are tried again.
-setTimeout(() => changes.retry().catch(() => {}), 60e3).unref()
-setInterval(() => changes.retry().catch(() => {}), 10 * 60e3).unref()
+setTimeout(round(() => changes.retry()), 60e3).unref()
+setInterval(round(() => changes.retry()), 10 * 60e3).unref()
 // The drafts that are open: their check, their merge, and the check of the shop after the deploy.
-setTimeout(() => changes.watch().catch(() => {}), 2 * 60e3).unref()
-setInterval(() => changes.watch().catch(() => {}), 5 * 60e3).unref()
-setTimeout(() => changes.listen().catch(() => {}), 2 * 60e3).unref()
-setInterval(() => changes.listen().catch(() => {}), 5 * 60e3).unref()
+setTimeout(round(() => changes.watch()), 2 * 60e3).unref()
+setInterval(round(() => changes.watch()), 5 * 60e3).unref()
+setTimeout(round(() => changes.listen()), 2 * 60e3).unref()
+setInterval(round(() => changes.listen()), 5 * 60e3).unref()
 // A kind of step that went live with this start: the requests that waited for it are worked out again.
-setTimeout(() => changes.revisit().catch(() => {}), 90e3).unref()
+setTimeout(() => stop.whenRunning(() => changes.revisit().catch(() => {})), 90e3).unref()
 
 /**
  * What one team's agent handed to another team. It waits in that team's inbox until a person there confirms
@@ -775,6 +791,7 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     })
     return [200, { represents: { id: played ? "typed" : role.id, label: role.label, ...(played ? { typed: true, borrows: ROLES[played.base].label } : {}) }, ...out }]
   } catch (error) {
+    if (error.stopped) return [503, { error: STOPPED, stopped: true }]
     if (error.limit) return [429, { error: "Today's limit for the model is reached. Try again tomorrow." }]
     if (error.unavailable) return [503, { error: "The agent's model is not connected here." }]
     if (error.unreadable) return [502, { error: "The agent answered in a form that could not be read. Try again." }]
@@ -868,11 +885,11 @@ async function heldAgainstOpen(rule) {
   if (found?.length) await sendMail(answeredMail({ ...rule, service: view.service.label }, found, CONTROL_URL)).catch(() => {})
 }
 // A rule in force from an answer that was never held against the open decisions is held once, a minute after the start.
-setTimeout(async () => {
+setTimeout(() => stop.whenRunning(async () => {
   try {
     for (const r of (await deskData()).rules.filter((r) => r.kept_as === "answer" && !rulesAgent.checked(r.rule))) await heldAgainstOpen({ name: r.name, statement: r.rule })
   } catch { /* tried again at the next start */ }
-}, 60e3).unref()
+}), 60e3).unref()
 const DESK_ANSWER_URL = process.env.DESK_ANSWER_URL ?? "https://transformaitive.com/harbour-under-the-hood#ontology"
 
 /** What the desk shows: the open questions, the rules in force with their counts, and the named people. */
@@ -937,6 +954,7 @@ async function handleMcp(message, ip) {
   if (method !== "tools/call") return error(-32601, "Method not found")
   const args = params?.arguments && typeof params.arguments === "object" ? params.arguments : {}
   if (params?.name === "list_requesters") return content({ requesters: PUBLIC_ROLES.map((r) => ({ id: r, label: ROLES[r].label, kind: ROLES[r].kind })) })
+  if (stop.on() && ["ask", "confirm"].includes(params?.name)) return content({ error: STOPPED, stopped: true }, true)
   if (params?.name === "ask") {
     if (!PUBLIC_ROLES.includes(args.requester) || typeof args.request !== "string" || !args.request.trim()) return content({ error: "Send `requester` (see list_requesters) and `request`." }, true)
     if (limited(ip, "r", 30, 10 * 60e3)) return content({ error: "Too many requests. Try again in a few minutes." }, true)
@@ -970,6 +988,22 @@ createServer(async (req, res) => {
     const ip = /^(::1|127\.|::ffff:127\.)/.test(direct) && forwarded ? forwarded : direct
     const path = new URL(req.url, "http://x").pathname
 
+    // The stop button of all agents. For anyone: whether they are stopped. Pressing it takes a role.
+    if (path === "/ati/stop") {
+      if (req.method === "GET") return send(200, stop.shown())
+      if (req.method !== "POST") return send(405, { error: "Not allowed" })
+      if (limited(ip, "st", 20, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const r = stop.set(input?.stop, who(keyOf(req)), input?.why)
+      return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
+    }
+    if (stop.on() && closed(req.method, path)) return send(503, { error: STOPPED, stopped: true })
     if (req.method === "GET" && path === "/ati/roles") {
       return send(200, { roles: PUBLIC_ROLES.map((id) => ({ id, label: ROLES[id].label, kind: ROLES[id].kind })) })
     }
@@ -1005,6 +1039,7 @@ createServer(async (req, res) => {
       // What the developer agent drafted. A workflow on GitHub turns each into a pull request for the team.
       // For findings (developer.mjs) and for the code's part of change requests (change-request.mjs).
       const state = proposals()
+      if (stop.on()) return send(200, { based_on: state.based_on, stopped: true, proposals: [], steps: [], declined: state.declined ?? {} })
       return send(200, { based_on: state.based_on, proposals: [...(state.proposals ?? []), ...changes.forPullRequests()], steps: changes.forKinds(), declined: state.declined ?? {} })
     }
     if (req.method === "GET" && path === "/ati/picture") {
@@ -1123,6 +1158,7 @@ createServer(async (req, res) => {
       }
       const words = String(JSON.parse(raw || "{}").text ?? "").slice(0, 1000)
       const back = (line) => sendMail({ kind: "triage", subject: `[${item.ref}] ${line}`.slice(0, 110), text: [`Reference ${item.ref}`, "", `You replied: "${words}"`, "", line, "", triage.find(key)?.state === "waiting" ? `The choices are still open here: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/triage/${key}` : `The whole trail: ${process.env.ATI_PUBLIC_URL ?? ""}/ati/ref/${item.ref}`].join("\n"), reply_to: process.env.TRIAGE_REPLY_DOMAIN ? `reply+${key}@${process.env.TRIAGE_REPLY_DOMAIN}` : undefined }).catch(() => {})
+      if (stop.on()) { back("Nothing was done: all agents are stopped at the moment. Your question stays open; reply again when they work."); return send(200, { handled: false, stopped: true }) }
       if (item.state !== "waiting") { back(`This was already handled: ${item.outcome ?? item.state}`); return send(200, { handled: false }) }
       const read = await readReply(item, words)
       if (read.unclear) { back(`Nothing was done, because ${read.unclear}. Reply again, or use a link.`); return send(200, { handled: false, why: read.unclear }) }
@@ -1151,7 +1187,7 @@ createServer(async (req, res) => {
     // For anyone: the rules in force and recent requests, without names, references or trails.
     if (req.method === "GET" && path === "/ati/public") {
       const { rules: desk } = await deskData()
-      const view = { services: publicRules({ services: DESK_SERVICES, home: DESK_HOME, desk, register: rules.all() }), requests: publicRequests(auditTail(1000), { roles: Object.keys(ROLES) }) }
+      const view = { services: publicRules({ services: DESK_SERVICES, home: DESK_HOME, desk, register: rules.all() }), requests: publicRequests(auditTail(1000), { roles: Object.keys(ROLES) }), stop: stop.shown() }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
@@ -1173,7 +1209,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, stop: stop.view(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1438,7 +1474,7 @@ createServer(async (req, res) => {
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       const asked = typeof input?.service === "string" ? input.service : null
       const person = (asked && who(keyOf(req), asked)) || who(keyOf(req))
-      return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit") } }) : send(404, { error: "You are not signed in on this browser." })
+      return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit"), may_stop: mayStop(person), may_start: mayStart(person) } }) : send(404, { error: "You are not signed in on this browser." })
     }
     // The service explorer at work: its page, its runs, and starting one. Only in a guest copy.
     if (path === "/ati/explore" || path.startsWith("/ati/explore/")) {
@@ -1726,6 +1762,7 @@ createServer(async (req, res) => {
     }
     send(404, { error: "Not found" })
   } catch (error) {
+    if (error?.stopped) return send(503, { error: STOPPED, stopped: true })
     console.error(error)
     send(500, { error: "ATI could not handle this request." })
   }

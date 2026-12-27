@@ -10,6 +10,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { callModel } from "./model.mjs"
+import { goOn } from "./stop.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -34,6 +35,7 @@ export function clients() {
 }
 
 async function call(method, url, { token, key, body, internal } = {}) {
+  goOn()
   const response = await fetch(url, {
     method,
     headers: {
