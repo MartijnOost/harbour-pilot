@@ -5,6 +5,7 @@ set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 ROOT=/opt/harbour
 . "$ROOT/deploy/names.sh"
+. "$ROOT/deploy/accounts.sh"
 STATUS=/var/www/harbour-status/status.txt
 mkdir -p /var/www/harbour-status /etc/harbour
 step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
@@ -20,8 +21,8 @@ apt-get install -y curl ca-certificates gnupg jq postgresql redis-server caddy c
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -y nodejs
 
-id harbour >/dev/null 2>&1 || useradd --system --create-home --shell /bin/bash harbour
-chown -R harbour:harbour "$ROOT"
+make_accounts
+own_code
 
 # Secrets are made here and stay here.
 if [ ! -f /etc/harbour/secrets.env ]; then
@@ -40,13 +41,13 @@ HARBOUR_PW_CATALOGUE=$(rnd 16)
 HARBOUR_PW_ORDERS=$(rnd 16)
 HARBOUR_PW_ACCOUNTS=$(rnd 16)
 SECRETS
-  chown root:harbour /etc/harbour/secrets.env && chmod 640 /etc/harbour/secrets.env
+  chmod 600 /etc/harbour/secrets.env
 fi
 . /etc/harbour/secrets.env
 
 step "setting up the database"
 systemctl enable --now postgresql redis-server
-sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='harbour'" | grep -q 1 || sudo -u postgres psql -c "CREATE ROLE harbour LOGIN SUPERUSER PASSWORD '$PG_PASSWORD'" >/dev/null
+sudo -u postgres psql -tc "SELECT 1 FROM pg_roles WHERE rolname='harbour'" | grep -q 1 || sudo -u postgres psql -c "CREATE ROLE harbour LOGIN PASSWORD '$PG_PASSWORD'" >/dev/null
 sudo -u postgres psql -tc "SELECT 1 FROM pg_database WHERE datname='harbour'" | grep -q 1 || sudo -u postgres createdb -O harbour harbour
 
 cat > /etc/harbour/backend.env <<ENV
@@ -69,33 +70,15 @@ HARBOUR_PW_CATALOGUE=$HARBOUR_PW_CATALOGUE
 HARBOUR_PW_ORDERS=$HARBOUR_PW_ORDERS
 HARBOUR_PW_ACCOUNTS=$HARBOUR_PW_ACCOUNTS
 ENV
-chown root:harbour /etc/harbour/backend.env && chmod 640 /etc/harbour/backend.env
+own_redis
 
 # The shop talks to the API by its public name; keep that traffic on the server.
 grep -q "api.$HARBOUR_HOST" /etc/hosts || echo "127.0.0.1 api.$HARBOUR_HOST" >> /etc/hosts
 
-unit() { # name, working dir, command, env file
-  cat > "/etc/systemd/system/$1.service" <<UNIT
-[Unit]
-Description=$1
-After=network.target postgresql.service redis-server.service
-[Service]
-User=harbour
-WorkingDirectory=$2
-EnvironmentFile=$4
-ExecStart=$3
-Restart=always
-RestartSec=5
-[Install]
-WantedBy=multi-user.target
-UNIT
-}
-unit harbour-api "$ROOT/backend/apps/backend/.medusa/server" "/usr/bin/npx medusa start" /etc/harbour/backend.env
-unit harbour-shop "$ROOT/backend/apps/storefront" "/usr/bin/npx next start -p 8000" /etc/harbour/shop.env
-unit harbour-ati "$ROOT/ati" "/usr/bin/node server.mjs" /etc/harbour/ati.env
 echo "NODE_ENV=production" > /etc/harbour/shop.env
 touch /etc/harbour/ati.env
-systemctl daemon-reload
+own_settings
+write_units
 systemctl enable harbour-api harbour-shop harbour-ati >/dev/null
 
 step "starting the web server"

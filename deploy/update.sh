@@ -7,26 +7,34 @@ step() { echo "$(date -u +%H:%M:%S) $1" >> "$STATUS"; }
 # The status page is public: no key, not even a public half, is shown on it. Lines an older version wrote are removed.
 [ -f "$STATUS" ] && sed -i '/ssh-ed25519/d' "$STATUS"
 as() { sudo -u harbour -H bash -lc "$1"; }
+. "$ROOT/deploy/accounts.sh"
 trap 'step "FAILED during deploy (line $LINENO). Last log lines:"; tail -n 25 /var/log/harbour-deploy.log 2>/dev/null | grep -viE "password|secret|postgres://|_PW_" >> "$STATUS" || true' ERR
 
 # The shop's code lives in its own repository, harbour-shop, checked out under backend/. It is public (21 Dec 2026),
 # so a server reads it without a key of its own: a copy of Harbour needs nothing added in GitHub.
 SHOP_URL="https://github.com/MartijnOost/harbour-shop.git"
 if [ "${1:-}" != "--deploy" ]; then
-  as "cd $ROOT && git fetch -q origin main"
+  # A move to separate accounts that was cut off halfway is finished first, and the whole deploy follows: git reads
+  # only what is root's own, and the database and Redis have their part in the move too.
+  cut_off=no
+  if [ ! -f "$MOVED" ]; then cut_off=yes; chown root:root "$ROOT" && chown -Rh root:root "$ROOT/.git"; separate; fi
+  git -C "$ROOT" fetch -q origin main
   # A change in either repository is a reason to deploy: the wrap's in this one, the shop's in harbour-shop.
   shop_changed=no
   if [ -d "$ROOT/backend/.git" ] && as "cd $ROOT/backend && git fetch -q --depth 20 $SHOP_URL main:refs/remotes/origin/main" 2>/dev/null; then
     [ "$(as "cd $ROOT/backend && git rev-parse HEAD")" = "$(as "cd $ROOT/backend && git rev-parse origin/main")" ] || shop_changed=yes
   fi
-  was="$(as "cd $ROOT && git rev-parse HEAD")"
-  if [ "${1:-}" = "--if-changed" ] && [ "$shop_changed" = no ] && [ "$was" = "$(as "cd $ROOT && git rev-parse origin/main")" ]; then exit 0; fi
-  as "cd $ROOT && git reset -q --hard origin/main"
+  was="$(git -C "$ROOT" rev-parse HEAD)"
+  if [ "$cut_off" = yes ]; then was=""; fi
+  if [ "${1:-}" = "--if-changed" ] && [ "$cut_off" = no ] && [ "$shop_changed" = no ] && [ "$was" = "$(git -C "$ROOT" rev-parse origin/main)" ]; then exit 0; fi
+  git -C "$ROOT" reset -q --hard origin/main
   # Continue with the version of this script that was just fetched. It is told what this server ran until now and
   # whether the shop's code changed, so it can leave alone what did not change.
   exec bash "$ROOT/deploy/update.sh" --deploy "$was" "$shop_changed"
 fi
 . "$ROOT/deploy/names.sh"
+# Each part of Harbour runs under an account of its own (accounts.sh). The first time this moves the server over.
+separate
 
 # How much is done depends on what changed. The whole deploy rebuilds the API and the shop, which takes minutes.
 # A change to the AI layer alone needs only that layer's restart. A change to the relay's code, the GitHub jobs or
@@ -36,7 +44,7 @@ WAS="${2:-}"; SHOP_CHANGED="${3:-yes}"
 FULL_OK=/var/lib/harbour/full-deploy-ok
 how=all
 if [ "$SHOP_CHANGED" = no ] && [ -f "$FULL_OK" ] && [[ "$WAS" =~ ^[0-9a-f]{7,64}$ ]]; then
-  if changed="$(as "cd $ROOT && git diff --name-only $WAS HEAD" 2>/dev/null)" && [ -n "$changed" ]; then
+  if changed="$(git -C "$ROOT" diff --name-only "$WAS" HEAD 2>/dev/null)" && [ -n "$changed" ]; then
     if ! grep -qvE '^(lambdas/|\.github/|[^/]+\.md$)' <<<"$changed"; then
       how=nothing
     elif ! grep -qvE '^(ati/|ontology/|lambdas/|\.github/|[^/]+\.md$)' <<<"$changed"; then
@@ -46,7 +54,7 @@ if [ "$SHOP_CHANGED" = no ] && [ -f "$FULL_OK" ] && [[ "$WAS" =~ ^[0-9a-f]{7,64}
 fi
 # The AI layer answers on its own port once it has started.
 ati_up() { for i in $(seq 1 30); do curl -fs http://127.0.0.1:9100/ati/health >/dev/null && return 0; sleep 2; done; return 1; }
-NOW="$(as "cd $ROOT && git rev-parse --short HEAD")"
+NOW="$(git -C "$ROOT" rev-parse --short HEAD)"
 if [ "$how" = nothing ]; then
   step "deploying $NOW: nothing on this server changes (the relay's code, GitHub jobs or notes only)"
   exit 0
@@ -70,13 +78,16 @@ if ! as "git ls-remote -q $SHOP_URL main" >/dev/null 2>&1; then
   exit 1
 fi
 if [ ! -d "$ROOT/backend/.git" ]; then
-  as "mkdir -p $ROOT/backend && cd $ROOT/backend && git init -q -b main && git remote add origin $SHOP_URL"
+  install -d -o harbour -g harbour "$ROOT/backend"
+  as "cd $ROOT/backend && git init -q -b main && git remote add origin $SHOP_URL"
 fi
 as "cd $ROOT/backend && git remote set-url origin $SHOP_URL && git fetch -q --depth 20 origin main && git reset -q --hard origin/main"
 step "the shop's code: harbour-shop $(as "cd $ROOT/backend && git rev-parse --short HEAD")"
 # The Caddyfile is written for the first Harbour; a copy gets its own address in it.
 sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile && systemctl reload caddy
 
+own_database
+own_redis
 ENVB="set -a && . /etc/harbour/backend.env && set +a"
 # The admin screen is on (15 Dec): a person logs in there to show the backend. It has its own login.
 sed -i 's/^DISABLE_MEDUSA_ADMIN=.*/DISABLE_MEDUSA_ADMIN=false/' /etc/harbour/backend.env
@@ -104,7 +115,7 @@ if [ "$HARBOUR_KIND" = guest ] && [ "$(cat "$ROOT/deploy/guest-reset.txt" 2>/dev
   systemctl stop harbour-tester.timer harbour-tester.service harbour-ati harbour-api 2>/dev/null || true
   sudo -u postgres dropdb --force --if-exists harbour
   sudo -u postgres createdb -O harbour harbour
-  redis-cli flushall >/dev/null 2>&1 || true
+  REDISCLI_AUTH="$(sed -n 's/^REDIS_PASSWORD=//p' /etc/harbour/secrets.env)" redis-cli flushall >/dev/null 2>&1 || true
   # What the wrap wrote on this server (its log, what waits for a person, its findings; the list is the one in .gitignore)
   # is set aside, not thrown away: what a guest tried may become a test case. It stays on this server for 90 days.
   KEPT="/var/lib/harbour/kept/$(date -u +%Y%m%d-%H%M%S)"
@@ -126,8 +137,10 @@ fi
 # The seed is told which Harbour this is: a guest copy counts stock and starts with one promotion.
 SEED=$(as "cd $ROOT/backend/apps/backend && $ENVB && HARBOUR_KIND=$HARBOUR_KIND npx medusa exec ./src/scripts/seed-harbour.ts" | grep "^HARBOUR_SEED " | sed 's/^HARBOUR_SEED //')
 SHOP_KEY=$(echo "$SEED" | jq -r .publishable_keys.fresh)
-[ -n "$SHOP_KEY" ] && [ "$SHOP_KEY" != "null" ]
-echo "$SEED" > "$ROOT/ati/seed.json" && chown harbour:harbour "$ROOT/ati/seed.json"
+# It goes into the settings of the AI layer, so it is a key and nothing else.
+[[ "$SHOP_KEY" =~ ^pk_[0-9a-f]+$ ]]
+as_ati() { sudo -u harbour-ati -H bash -c "umask 077; cd $ROOT/ati && $1"; }
+as_ati "cat > seed.json" <<<"$SEED"
 
 step "building the API"
 as "cd $ROOT/backend/apps/backend && $ENVB && npx medusa build"
@@ -179,42 +192,30 @@ fi
 if [ "$HARBOUR_KIND" != guest ] && [ -n "${TEAMS_APP_ID:-}" ] && [ -n "${TEAMS_TENANT_ID:-}" ] && [ -n "${TEAMS_APP_SECRET:-}" ]; then
   { echo "TEAMS_APP_ID=$TEAMS_APP_ID"; echo "TEAMS_TENANT_ID=$TEAMS_TENANT_ID"; echo "TEAMS_APP_SECRET=$TEAMS_APP_SECRET"; } >> /etc/harbour/ati.env
 fi
-chown root:harbour /etc/harbour/ati.env && chmod 640 /etc/harbour/ati.env
-touch "$ROOT/ati/audit.jsonl" && chown harbour:harbour "$ROOT/ati/audit.jsonl"
-touch "$ROOT/ati/visitor-roles.jsonl" && chown harbour:harbour "$ROOT/ati/visitor-roles.jsonl"
-touch "$ROOT/ati/unplaced.jsonl" && chown harbour:harbour "$ROOT/ati/unplaced.jsonl"
-touch "$ROOT/ati/assessed.json" && chown harbour:harbour "$ROOT/ati/assessed.json"
+own_settings
+as_ati "touch audit.jsonl visitor-roles.jsonl unplaced.jsonl assessed.json"
 systemctl restart harbour-ati
 if ati_up; then step "ATI is up"; else step "WARNING: the AI layer did not answer after its restart"; fi
 
 step "building the shop"
-cat > "$ROOT/backend/apps/storefront/.env.local" <<ENV
+as "cat > $ROOT/backend/apps/storefront/.env.local" <<ENV
 NEXT_PUBLIC_MEDUSA_PUBLISHABLE_KEY=$SHOP_KEY
 NEXT_PUBLIC_MEDUSA_BACKEND_URL=https://api.$HARBOUR_HOST
 NEXT_PUBLIC_DEFAULT_REGION=fr
 NEXT_PUBLIC_BASE_URL=https://$HARBOUR_HOST
 ENV
-chown harbour:harbour "$ROOT/backend/apps/storefront/.env.local"
 # The build reads from the API over HTTPS, so wait for the certificate.
 for i in $(seq 1 60); do curl -fs "https://api.$HARBOUR_HOST/health" >/dev/null && break; sleep 5; done
 curl -fs "https://api.$HARBOUR_HOST/health" >/dev/null
+# What the running shop front wrote is not built on: it goes first, and the new build is handed to the shop front's account.
+rm -rf "$ROOT/backend/apps/storefront/.next"
 as "cd $ROOT/backend/apps/storefront && npx next build"
+chown -Rh harbour-web:harbour-web "$ROOT/backend/apps/storefront/.next"
 systemctl restart harbour-shop
 step "DONE: shop, API and ATI are running"
 mkdir -p /var/lib/harbour && date -u +%Y-%m-%dT%H:%M:%SZ > "$FULL_OK"
 
 # The tester: after every deploy and once an hour. A guest copy stands idle most days, so there it runs once a day. Promotions end with their campaign, so there is no nightly reset.
-cat > /etc/systemd/system/harbour-tester.service <<UNIT
-[Unit]
-Description=Harbour tester
-After=harbour-api.service harbour-ati.service
-[Service]
-Type=oneshot
-User=harbour
-WorkingDirectory=$ROOT/ati
-EnvironmentFile=/etc/harbour/ati.env
-ExecStart=/usr/bin/node tester.mjs
-UNIT
 if [ "$HARBOUR_KIND" = guest ]; then TESTER_EVERY=daily; else TESTER_EVERY=hourly; fi
 cat > /etc/systemd/system/harbour-tester.timer <<UNIT
 [Unit]

@@ -5,6 +5,7 @@ Harbour is the shop, its backend and the wrap, on one server. These scripts set 
 - `bootstrap.sh` runs once on an empty Ubuntu server and installs everything. Keys and passwords are made on the server and stay there.
 - `update.sh` deploys what is on `main`. A timer on the server looks every minute; a change to the AI layer alone restarts only that layer, anything else runs the whole deploy.
 - `names.sh` says which Harbour a server is. Both scripts read it.
+- `accounts.sh` says who owns and runs what: the shop, the shop front and the AI layer each have an account of their own on the server, and the code belongs to root. A server from before goes over by itself at its next deploy.
 
 ## The first Harbour
 
