@@ -94,7 +94,7 @@ export const publicLog = (entries, roles = []) => entries.map((e) => ({
   ...(e.verdict ? { verdict: e.verdict } : {}), ...(e.state ? { state: e.state } : {}), ...(e.statuses ? { statuses: e.statuses } : {}),
 }))
 
-export function publicPage({ services, requests }, { style = "" } = {}) {
+export function publicPage({ services, requests, stop = null }, { style = "" } = {}) {
   const total = services.reduce((n, s) => n + s.rules.length, 0)
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
@@ -104,7 +104,7 @@ export function publicPage({ services, requests }, { style = "" } = {}) {
 <header class="top"><div><span class="brand">Harbour</span><span class="muted">Rules and recent requests</span></div>
 <div class="me"><a class="small" href="/ati/signin?to=/ati/desk">Sign in to the rules desk</a></div></header>
 <section class="card agent"><h1>What Harbour's AI has to keep to</h1>
-<p class="soft">Harbour is a made-up food retailer on real, running software. Every request is checked against the rules below before anything runs. People of the team decide the rules; that happens on the rules desk, which takes a sign-in.</p></section>
+<p class="soft">Harbour is a made-up food retailer on real, running software. Every request is checked against the rules below before anything runs. People of the team decide the rules; that happens on the rules desk, which takes a sign-in.</p>${stop?.stopped ? "\n<p><strong>All agents are stopped at the moment, by a person.</strong> Requests are not answered now.</p>" : ""}</section>
 <section class="card"><h2>${total} ${total === 1 ? "rule" : "rules"} in force</h2>
 ${services.map((s) => `<h3>${esc(s.label)}</h3>${s.rules.length ? `<ul class="plainlist">${s.rules.map((r) => `<li>${esc(r.rule)}${r.setting ? ` <span class="muted">${esc(r.setting)}</span>` : ""}</li>`).join("")}</ul>` : '<p class="muted">No rule yet.</p>'}`).join("\n")}
 </section>

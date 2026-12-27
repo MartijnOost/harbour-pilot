@@ -221,7 +221,7 @@ export function needsPerson(body) {
   return body?.verdict === "people" && !body.proposal && !!clip(body?.request?.text, 1) && !["tester", "agent", "sandbox", "team"].includes(body.source)
 }
 
-export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", model = askModel, mail = sendMail, now = () => new Date() } = {}) {
+export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", model = askModel, mail = sendMail, now = () => new Date(), stopped = () => false } = {}) {
   let items = []
   try { if (file && existsSync(file)) items = JSON.parse(readFileSync(file, "utf8")) } catch { items = [] }
   const save = () => { if (file) try { writeFileSync(file, JSON.stringify(items.slice(-KEEP))) } catch { /* the list is not worth an answer */ } }
@@ -282,6 +282,8 @@ export function makeTriage({ file, base = process.env.ATI_PUBLIC_URL ?? "", mode
       const words = clip(text, 500)
       if (!words) return { status: 400, message: "Write what should go out first." }
       if (action === "send-on" && item.sent_on) return { status: 409, message: "It was sent on once and came back in doubt. Answer the one who asked, or make it a ticket." }
+      // The agents carry the choice out. While they are stopped it stays open.
+      if (stopped()) return { status: 503, message: "Nothing was done: all agents are stopped at the moment. This stays open; choose again when they work." }
       // Two people can answer at the same moment, one by mail and one in Teams: the second waits for nothing.
       if (working.has(key)) return { status: 409, message: "Someone is answering this right now. Look again in a moment." }
       working.add(key)

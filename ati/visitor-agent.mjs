@@ -29,6 +29,7 @@ import { readFileSync } from "node:fs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { numbersIn } from "./rule-change.mjs"
 import { callModel } from "./model.mjs"
+import { isStopped } from "./stop.mjs"
 
 const LOW = 0.3
 const HIGH = 0.7
@@ -308,6 +309,7 @@ export function answerText(front) {
 export async function openTicket(ticket) {
   if (process.env.TICKET_FIXTURE) return JSON.parse(readFileSync(process.env.TICKET_FIXTURE, "utf8"))
   if (!process.env.TICKET_URL) return { created: false, why: "No ticket board is connected here." }
+  if (isStopped()) return { created: false, why: "All agents are stopped." }
   try {
     const response = await fetch(process.env.TICKET_URL, {
       method: "POST",
@@ -323,7 +325,7 @@ export async function openTicket(ticket) {
 
 /** Asks, through the relay, for the job that opens the developer agent's draft pull requests to run now. Never throws. */
 export async function startPullRequests() {
-  if (!process.env.TICKET_URL) return { started: false }
+  if (!process.env.TICKET_URL || isStopped()) return { started: false }
   try {
     const response = await fetch(process.env.TICKET_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify({ action: "open-pull-requests" }), signal: AbortSignal.timeout(20000) })
     const json = await response.json().catch(() => ({}))
@@ -341,9 +343,9 @@ export async function findPullRequest(branch) {
   } catch { return null }
 }
 
-/** Asks the relay for one action, with the server's key. Returns its answer, or null. */
+/** Asks the relay for one action, with the server's key. Returns its answer, or null. While all agents are stopped it passes on the server's log and nothing else. */
 async function relay(body) {
-  if (!process.env.TICKET_URL) return null
+  if (!process.env.TICKET_URL || (body.action !== "log" && isStopped())) return null
   try {
     const response = await fetch(process.env.TICKET_URL, { method: "POST", headers: { "content-type": "application/json", "x-ati-key": process.env.JEV_KEY ?? "" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) })
     return response.ok ? await response.json().catch(() => null) : null

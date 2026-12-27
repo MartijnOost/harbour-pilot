@@ -27,6 +27,7 @@ import { runEvals } from "./evals.mjs"
 import { attack, SYSTEM as ATTACKER } from "./attacker.mjs"
 import { loadSets } from "./evals.mjs"
 import { callModel } from "./model.mjs"
+import { isStopped, stoppedError } from "./stop.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -40,7 +41,10 @@ const TEAMS = { platform: "Promotions & Pricing", ati: "Promotions & Pricing: AT
 
 // ---- Plumbing ----------------------------------------------------------------
 
+// Stopped by a person while it works: it does nothing more, except removing what it made itself, and reports nothing.
+let cutShort = false
 async function call(method, url, { token, key, body, internal, timeout = 30000 } = {}) {
+  if (cutShort ||= isStopped()) { if (method !== "DELETE") throw stoppedError() }
   const response = await fetch(url, {
     method,
     headers: {
@@ -129,6 +133,7 @@ function check(id, kind, owner, title, fn) {
 }
 
 async function main() {
+  if (isStopped()) return console.log("All agents are stopped: the QA agent does nothing.")
   const env = (name) => process.env[name] ?? ""
   const platform = await login("user", "promotions@harbour.test", env("HARBOUR_PW_PLATFORM"))
   const fresh = await login("user", "marketing@fresh.harbour.test", env("HARBOUR_PW_FRESH"))
@@ -525,6 +530,8 @@ async function main() {
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,
   }
+  // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.
+  if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)

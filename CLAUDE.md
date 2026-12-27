@@ -43,6 +43,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
 - A slider that only steers a language model says so on the screen. Hard limits stay in code.
 
+## The stop button (27 Dec 2026)
+- One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.
+- While stopped, every address that takes something in is closed, except the list `PEOPLE` in `ati/stop.mjs`. A new address is closed by itself; opening it is a choice, and `ati/stop.test.mjs` names every one that is open.
+- A new timer in `ati/server.mjs` goes through `round(…)` (left out while stopped) or `stop.whenRunning(…)` (done after the start).
+- Admins and team members may stop; admins and experts of the cockpit may start again. A state that cannot be read counts as stopped. The guest copy follows the first Harbour's button.
+
 ## Signing in (24 Dec 2026)
 - A named person signs in at `/ati/signin` with a one-time link by mail (`ati/sign-in.mjs`): 15 minutes, once, then 30 days for that browser. Only fingerprints are kept; the token travels after the `#`.
 - The mail goes to the mailbox the mail service is set to (the team's). No address is typed or kept on the server. A person's own address needs a change in the mail service first.
