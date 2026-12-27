@@ -46,7 +46,7 @@ export function lineOf(a, host = hostname()) {
  */
 export function makeActs({ file = FILE(), send = null, every = Number(process.env.ACTS_EVERY) || 60e3, now = () => new Date(), log = console.error } = {}) {
   const mark = `${file}.sent`
-  let busy = false, said = false
+  let busy = false, said = false, taken = false
   const size = () => (existsSync(file) ? statSync(file).size : 0)
   const from = () => { let n = 0; try { n = Number(readFileSync(mark, "utf8")) || 0 } catch { /* nothing was sent yet */ } return n > size() ? 0 : n }
 
@@ -77,8 +77,8 @@ export function makeActs({ file = FILE(), send = null, every = Number(process.en
         for (let i; lines.length < 50 && (i = bytes.indexOf(10, next)) >= 0; next = i + 1) lines.push(bytes.subarray(next, i).toString("utf8"))
         if (!next) break
         const out = lines.filter(Boolean).map((l) => { try { return lineOf(JSON.parse(l)) } catch { return `ACT a line that cannot be read: ${clip(l, 200)}` } })
-        if (out.length && !(await Promise.resolve(send(out)).catch(() => false))) { if (!said) log("The copy of the acts on AWS is behind: the relay did not take it. It is tried again."); said = true; break }
-        said = false; at += next; went += out.length
+        if (out.length && !(await Promise.resolve(send(out)).catch(() => false))) { if (!said) log("The copy of the acts on AWS is behind: the relay did not take it. It is tried again."); said = true; taken = false; break }
+        said = false; taken = true; at += next; went += out.length
         writeFileSync(mark, String(at))
       }
     } catch (error) { if (!said) log(`The copy of the acts could not be made: ${clip(error.message, 100)}`); said = true } finally { busy = false }
@@ -87,7 +87,7 @@ export function makeActs({ file = FILE(), send = null, every = Number(process.en
   if (send) setInterval(() => flush(), every).unref?.()
 
   const all = () => { try { return readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) } catch { return [] } }
-  return { add, flush, behind: () => size() - from(), last: (n) => all().slice(-n).reverse() }
+  return { add, flush, /** Whether the log on AWS took the last lines: a guest copy has no way in there. */ copied: () => taken, behind: () => size() - from(), last: (n) => all().slice(-n).reverse() }
 }
 
 /** An act for the control room. Without `names` it says how the yes came in, not whose it was. */

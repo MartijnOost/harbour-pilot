@@ -35,7 +35,7 @@ def t(what, passed):
 day = time.strftime("%Y-%m-%d")
 
 # ---- the relay to TypeSafe
-base = {"TABLE": "t", "TYPESAFE_API_KEY": "x", "PER_IP_HOUR": "2", "PER_DAY": "3", "MODEL": "m", "URL": "https://example.invalid"}
+base = {"TABLE": "t", "TYPESAFE_API_KEY": "x", "PER_IP_HOUR": "2", "PER_DAY": "3", "PER_DAY_SITE": "1", "MODEL": "m", "URL": "https://example.invalid"}
 ask = lambda m, headers: m.handler({"headers": headers, "body": json.dumps({"state": "s", "questions": {"q": {"type": "noul"}}}), "requestContext": {"http": {"sourceIp": "1.2.3.4"}}}, None)["statusCode"]
 
 m = load("evalution-jev-relay", {**base, "ATI_KEY_SHA256": fp(FIRST)})
@@ -45,6 +45,13 @@ t("TypeSafe relay, one fingerprint: it counts on the day's total it always used"
 t("TypeSafe relay: another key does not get in", ask(m, {"x-ati-key": COPY}) == 403)
 t("TypeSafe relay: no key and no known page does not get in", ask(m, {}) == 403)
 t("TypeSafe relay: a known page still gets in, with the hourly limit", ask(m, {"origin": "https://transformaitive.com"}) == 200 and any(k.startswith("ip#") for k in counts))
+t("TypeSafe relay: the sites count on a total of their own", counts["day#" + day] == 1 and counts["day#" + day + "#site"] == 1)
+t("TypeSafe relay: the sites' total used up stops the sites", ask(m, {"origin": "https://transformaitive.com"}) == 429)
+t("TypeSafe relay: and the first Harbour still gets in", ask(m, {"x-ati-key": FIRST}) == 200)
+t("TypeSafe relay: the first Harbour has what the sites leave of the day, and no more", ask(m, {"x-ati-key": FIRST}) == 429)
+m = load("evalution-jev-relay", {k: v for k, v in {**base, "PER_DAY": "5000", "ATI_KEY_SHA256": fp(FIRST)}.items() if k != "PER_DAY_SITE"})
+counts.clear(); counts.update({"day#" + day + "#site": 999, "day#" + day: 3999})
+t("TypeSafe relay, as it is set: 1000 a day for the sites, 4000 for the first Harbour", [ask(m, h) for h in ({"origin": "https://transformaitive.com"}, {"x-ati-key": FIRST}) for _ in range(2)] == [200, 429, 200, 429])
 
 m = load("evalution-jev-relay", {**base, "ATI_KEY_SHA256": fp(FIRST) + ", " + fp(COPY)})
 counts.clear()

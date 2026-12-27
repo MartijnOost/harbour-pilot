@@ -9,7 +9,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
 
 /** What the front page shows, from what the server already keeps. */
-export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [] }) {
+export function controlView({ services, rules = [], settings, does = [], health = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false }) {
   return {
     desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
     cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
@@ -18,6 +18,7 @@ export function controlView({ services, rules = [], settings, does = [], health 
     visitors,
     stop,
     acts,
+    copied,
   }
 }
 
@@ -50,7 +51,7 @@ ${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `
 <section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
 ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}
 </section>
-<section class="card" style="margin-top:14px"><h2>What was done</h2><p class="sub">Each act names who did it, for whom, with whose access, and who said yes. A copy is kept on AWS, where this server cannot change it.</p>
+<section class="card" style="margin-top:14px"><h2>What was done</h2><p class="sub">Each act names who did it, for whom, with whose access, and who said yes. ${view.copied ? "A copy is kept on AWS, where this server cannot change it." : "These lines are kept on this server only: the log on AWS did not take them."}</p>
 ${view.acts.length ? `<ul class="notes">${view.acts.map(actHtml).join("")}</ul>` : '<p class="muted">Nothing yet.</p>'}
 </section>
 ${view.visitors ? visitorsHtml(view.visitors) : ""}</div>
