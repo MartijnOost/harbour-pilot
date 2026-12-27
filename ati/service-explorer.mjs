@@ -13,7 +13,8 @@
  *   - TypeSafe is asked whether that evidence shows what the finding says;
  *   - a run ends: after a number of rounds, or when its time is up.
  *
- * Everything it does is written down as it happens, so people can watch. It runs in a guest copy only.
+ * Everything it does is written down as it happens, so people can watch. In a guest copy it looks at the shop's services;
+ * on the first Harbour at the two example systems that are not Harbour's (outside-systems.mjs), never at Harbour's own shop.
  */
 import { existsSync, readFileSync, writeFileSync, readdirSync, statSync } from "node:fs"
 import { join, relative } from "node:path"
@@ -43,8 +44,8 @@ export function parse(text) {
 // ---- The contract ----------------------------------------------------------------
 
 // A contract says for itself what differs from the shop's: `depth`, how many steps of an address name a part ("/admin/books"
-// is two, "/devices" one); `closed`, its own closed parts; `ids: "answer"`, see madeBy; `arrays: "repeat"`, how a list goes in
-// a query; `notes`, what any caller must know. Without these it is read as the shop's.
+// is two, "/devices" one); `closed`, its own closed parts; `ids: "answer"`, see madeBy; `made`, the field that holds the
+// number of a new thing ("id" when left out); `arrays: "repeat"`, how a list goes in a query; `notes`, what any caller must know. Without these it is read as the shop's.
 const groupOf = (path, { depth = 2 } = {}) => path.split("/").slice(0, depth + 1).join("/")
 /** The parts of a contract, by the start of their address, with how many operations each has. */
 export function groups(contract) {
@@ -113,8 +114,8 @@ function named(contract, op, method, path, query, body) {
 /** What a call that went well has made, in the form `own` keeps. */
 export function madeBy(contract, { method, path }, json, since) {
   if (contract.ids !== "answer") return madeIn(json, since)
-  const op = operationOf(contract, method, path)
-  return new Set(method === "POST" && op && !op.acts && !op.template.includes("{") && json && !Array.isArray(json) && ["number", "string"].includes(typeof json.id) ? [`${groupOf(op.template, contract).split("/").at(-1)} ${json.id}`] : [])
+  const op = operationOf(contract, method, path), id = Array.isArray(json) ? null : json?.[contract.made ?? "id"]
+  return new Set(method === "POST" && op && !op.acts && !op.template.includes("{") && ["number", "string"].includes(typeof id) ? [`${groupOf(op.template, contract).split("/").at(-1)} ${id}`] : [])
 }
 
 /** The things in an answer that were made since the run began: those with an id and a later time of making. */
@@ -231,11 +232,13 @@ export function checkFinding(f, steps, already, contract = null) {
  * @param ask    async ({ system, user, fixed }) => { text, model, tokens_in, tokens_out, tokens_cached, cut }; `fixed` goes before `user`
  * @param judge  async ({ state, question }) => a probability or null; throws when it cannot be reached
  * @param logins { name: { about, headers: async () => ({}) } }
+ * @param read   (json, ok) => the answer as the model should read it, for a system that writes its answers in a way of its own
+ * @param tidy   true to remove at the end what the run made itself, as far as the system allows it
  */
-export async function explore({ run, service, contract, api, logins, code = [], ask, judge = null, changed = () => {}, clock = Date.now, fetchFn = fetch, rounds = ROUNDS, minutes = MINUTES }) {
+export async function explore({ run, service, contract, api, logins, code = [], ask, judge = null, read = null, tidy = false, changed = () => {}, clock = Date.now, fetchFn = fetch, rounds = ROUNDS, minutes = MINUTES }) {
   // A second look at the same service goes on where the first ended: its findings stand, and its time counts on.
   const began = clock(), had = run.findings.length, before = run.stats.seconds * 1000
-  const steps = [], own = new Set(), turned = []
+  const steps = [], own = new Set(), makers = new Map(), turned = []
   const event = (kind, text, more = {}) => { run.events.push({ at: Math.round((before + clock() - began) / 100) / 10, kind, text: clip(text, 400), ...more }); changed() }
   const model = async (system, user, fixed = "") => {
     let last
@@ -284,13 +287,30 @@ export async function explore({ run, service, contract, api, logins, code = [], 
       // Some systems answer a refusal, or a link they made, in plain words.
       const text = r.text ? await r.text() : JSON.stringify(await r.json())
       let json; try { json = JSON.parse(text) } catch { json = text ? { message: clip(text.split(/\n\s*at /)[0], 300) } : null }
-      if (r.ok && method !== "GET") for (const id of madeBy(contract, { method, path }, json, began - 5000)) own.add(id)
+      if (r.ok && method !== "GET") for (const id of madeBy(contract, { method, path }, json, began - 5000)) { own.add(id); makers.set(id, as) }
+      if (read && json) json = read(json, r.ok)
       steps.push({ n, kind: "call", what, status: r.status, raw: `answer ${r.status}: ${JSON.stringify(short(json))}` })
       event("call", `${logins[as].label ?? as}: ${op.does || `${method} ${path}`}`, { step: n, status: r.status, ok: r.ok, detail: `${method} ${path}`, ...(r.ok ? {} : { answer: clip(json?.message ?? "", 200) }) })
     } catch (error) {
       steps.push({ n, kind: "note", refused: true, what, raw: `No answer: ${clip(error.message, 100)}` })
       event("held", "The system did not answer in time.", { step: n, detail: `${method} ${path}` })
     }
+  }
+
+  /** Takes away what this run made, the newest first. What the system does not let go stays, and that is said. */
+  const clean = async () => {
+    if (!tidy || !makers.size) return
+    let gone = 0
+    for (const [id, as] of [...makers].reverse()) {
+      const cut = id.indexOf(" "), group = id.slice(0, cut), number = id.slice(cut + 1)
+      const template = Object.keys(contract.operations).find((p) => contract.operations[p].delete && new RegExp(`(^|/)${group}/\\{[^}/]+\\}$`).test(p))
+      if (!template) continue
+      const path = template.replace(/\{[^}]+\}$/, number)
+      if (refuse(contract, { method: "DELETE", path }, own)) continue
+      try { if ((await fetchFn(new URL(api + path), { method: "DELETE", headers: { accept: "application/json", ...(await logins[as].headers()) }, signal: AbortSignal.timeout(20000) })).ok) gone++ } catch { /* it stays, and is counted as staying */ }
+    }
+    const left = makers.size - gone
+    event("tidy", `Cleaned up: ${gone} of the ${makers.size} test ${makers.size === 1 ? "item" : "items"} I made ${gone === 1 ? "is" : "are"} removed.${left ? ` ${left} ${left === 1 ? "stays" : "stay"}: I could not remove ${left === 1 ? "it" : "them"}.` : ""}`)
   }
 
   const report = async (f) => {
@@ -360,9 +380,11 @@ export async function explore({ run, service, contract, api, logins, code = [], 
       for (const name of (Array.isArray(next.open) ? next.open : []).slice(0, 2)) open(String(name))
       for (const c of (Array.isArray(next.calls) ? next.calls : []).slice(0, PER_ROUND)) await call(c)
     }
+    await clean()
     run.state = "done"
     event("end", run.findings.length ? `Ready: ${run.findings.length} ${run.findings.length === 1 ? "finding" : "findings"}.` : "Ready. I found nothing that needs a decision.")
   } catch (error) {
+    await clean()
     run.state = "stopped"
     event("end", `Stopped: ${clip(error.message, 160)}.${run.findings.length ? ` The ${run.findings.length} findings so far stay.` : ""}`)
   }
@@ -371,8 +393,9 @@ export async function explore({ run, service, contract, api, logins, code = [], 
   return run
 }
 
-/** The page on which people watch it work. */
-export const explorePage = ({ nonce = "" } = {}) => readFileSync(new URL("./service-explorer-page.html", import.meta.url), "utf8").replace("__NONCE__", () => nonce)
+const LEDE = "Pick a service of Harbour. The explorer has seen nothing of it before. It reads the contract and the code, tries things on this copy of the shop, and says what it finds. Harbour is a made-up retailer on real software."
+/** The page on which people watch it work. `lede`: what is looked at here, as HTML. */
+export const explorePage = ({ nonce = "", lede = LEDE } = {}) => readFileSync(new URL("./service-explorer-page.html", import.meta.url), "utf8").replace("__NONCE__", () => nonce).replace("__LEDE__", () => lede)
 
 // ---- The runs of this server -------------------------------------------------------------------
 
@@ -391,28 +414,30 @@ export function makeExplorations({ file, services, start, perDay = 20, keep = 40
     earlier: (service, least = 3) => { const good = runs.filter((r) => r.service === service && r.state === "done" && r.findings.length >= least); return good.filter((r) => r.model === "large").at(-1) ?? good.at(-1) ?? null },
     /**
      * Starts one run. The run goes on by itself, and is watched with get().
+     * `by`: the person who started it, for the log of acts; not kept with the run.
      * `looks`: how often it looks. Three looks by the smaller model find much of what one by the larger finds, at a small part of the price.
      */
-    begin({ service, model = "small", looks = 1 } = {}) {
+    begin({ service, model = "small", looks = 1, by = null } = {}) {
       const s = services.find((x) => x.id === service)
       if (!s) return [400, { error: "Pick one of the services." }]
       if (!["small", "large"].includes(model)) return [400, { error: "Pick one of the models." }]
       if (![1, LOOKS].includes(looks) || (looks > 1 && model !== "small")) return [400, { error: `It looks once, or ${LOOKS} times with the smaller model.` }]
       const going = runs.find((r) => r.state === "running")
       if (going) return [409, { error: "The explorer is already at work. Watch that run, and start yours when it is done.", id: going.id }]
+      // A run that stopped before it asked the model anything has cost nothing.
       const day = now().toISOString().slice(0, 10)
-      if (runs.filter((r) => r.started_at.startsWith(day)).reduce((n, r) => n + (r.looks ?? 1), 0) + looks > perDay) return [429, { error: `The explorer looks at most ${perDay} times a day, and this would be more.` }]
+      if (runs.filter((r) => r.started_at.startsWith(day) && (r.state !== "stopped" || r.stats.model_calls || r.findings.length)).reduce((n, r) => n + (r.looks ?? 1), 0) + looks > perDay) return [429, { error: `The explorer looks at most ${perDay} times a day, and this would be more.` }]
       const run = { id: id(), service: s.id, name: s.name, model, looks, prompt: PROMPT_VERSION, started_at: now().toISOString(), state: "running", events: [], findings: [], stats: { model: null, rounds: 0, model_calls: 0, tokens_in: 0, tokens_out: 0, model_seconds: 0, unreadable: 0, calls: 0, sent_back: 0, seconds: 0 } }
       runs.push(run); runs = runs.slice(-keep); save()
-      run_(run, s)
+      run_(run, s, by)
       return [200, { id: run.id }]
     },
   }
-  function run_(run, s) {
+  function run_(run, s, by) {
     const look = async () => {
       for (let i = 1; i <= run.looks; i++) {
         if (i > 1) { run.state = "running"; run.events.push({ at: run.stats.seconds, kind: "say", text: `Look ${i} of ${run.looks}: I start afresh, and look for what I have not found yet.` }) }
-        await start({ run, service: { name: s.name, about: s.about }, changed: () => {} })
+        await start({ run, service: { name: s.name, about: s.about }, by, changed: () => {} })
         if (run.state !== "done") break
       }
     }

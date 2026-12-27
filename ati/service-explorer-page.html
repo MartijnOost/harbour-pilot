@@ -31,6 +31,7 @@ select{font:inherit;padding:.5rem;border-radius:7px;border:1px solid var(--line)
 #feed .call,#feed .open,#feed .held,#feed .back{color:var(--muted);font-size:.93rem}
 #feed .finding>div{border-left:3px solid var(--amber);padding-left:.7rem;font-weight:600}
 #feed small{display:block;font-size:.82rem}
+#feed .tidy{color:var(--muted);font-size:.93rem}
 .tag{font-size:.8rem;border-radius:4px;padding:.05rem .4rem;background:var(--tint);color:var(--ink);margin-left:.3rem;white-space:nowrap}
 .tag.no{background:var(--nobg);color:var(--no)}
 .f{border-top:1px solid var(--line);padding:.9rem 0}.f:first-child{border-top:0;padding-top:0}
@@ -44,7 +45,7 @@ select{font:inherit;padding:.5rem;border-radius:7px;border:1px solid var(--line)
 <body>
 <main>
   <h1>The explorer at work</h1>
-  <p class="lede">Pick a service of Harbour. The explorer has seen nothing of it before. It reads the contract and the code, tries things on this copy of the shop, and says what it finds. Harbour is a made-up retailer on real software.</p>
+  <p class="lede">__LEDE__</p>
   <div class="pick" id="pick"></div>
   <p class="said" id="said" role="status" hidden></p>
   <div class="cols">
@@ -87,7 +88,7 @@ function drawFindings(run) {
   if (!run.findings.length) return $('found').replaceChildren(el('p', { class: 'muted', text: run.state === 'running' ? 'Nothing yet. Findings appear here as they come in.' : 'Nothing that needs a decision.' }));
   $('found').replaceChildren(...run.findings.map((f) => el('article', { class: 'f' }, el('h3', { text: f.title }), el('p', { text: f.tried }), el('p', { text: f.happened }),
     el('p', { class: 'q', text: f.question }), el('ul', {}, ...f.answers.map((a) => el('li', {}, el('strong', { text: `${a.label}. ` }), a.rule))),
-    el('p', { class: 'muted', text: `${f.basis === 'tried' ? 'Tried on the running shop' : 'Read, not tried'}. ${f.shown == null ? 'TypeSafe could not check this.' : `TypeSafe: the steps show this, ${f.shown.toFixed(2)}.`}` }),
+    el('p', { class: 'muted', text: `${f.basis === 'tried' ? 'Tried on the running system' : 'Read, not tried'}. ${f.shown == null ? 'TypeSafe could not check this.' : `TypeSafe: the steps show this, ${f.shown.toFixed(2)}.`}` }),
     el('details', {}, el('summary', { text: 'The steps that show it' }), ...f.steps.map((s) => el('pre', { text: `${s.what}\n${s.result}` }))))));
 }
 async function refresh() {
@@ -117,8 +118,8 @@ async function look(id) {
   run.events.forEach(addEvent); next = run.next;
   if (run.findings.length !== shown || run.state !== 'running') { shown = run.findings.length; drawFindings(run); }
   const s = run.stats;
-  if (run.state === 'running') { say(`At work on ${run.name}: ${s.calls} things tried on the shop so far.`, 'busy'); setTimeout(() => look(id), 1500); }
-  else { say(`${run.state === 'done' ? 'Ready' : 'Stopped'}: ${run.name}. ${run.findings.length} ${run.findings.length === 1 ? 'finding' : 'findings'} in ${secs(s.seconds)}, ${s.calls} things tried on the shop${s.model ? `, with ${s.model}` : ''}.`, run.state === 'done' ? 'ok' : 'no'); refresh(); }
+  if (run.state === 'running') { say(`At work on ${run.name}: ${s.calls} things tried on the system so far.`, 'busy'); setTimeout(() => look(id), 1500); }
+  else { say(`${run.state === 'done' ? 'Ready' : 'Stopped'}: ${run.name}. ${run.findings.length} ${run.findings.length === 1 ? 'finding' : 'findings'} in ${secs(s.seconds)}, ${s.calls} things tried on the system${s.model ? `, with ${s.model}` : ''}.`, run.state === 'done' ? 'ok' : 'no'); refresh(); }
 }
 (async () => { await refresh(); const now = state.runs.find((r) => r.state === 'running') ?? state.runs[0]; if (now) watch(now.id); else $('found').replaceChildren(el('p', { class: 'muted', text: 'Pick a service to start.' })); })();
 </script>

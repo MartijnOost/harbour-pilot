@@ -45,6 +45,7 @@ import { makeWorkshops, workshopPage, ACTS as WORKSHOP_ACTS } from "./workshop.m
 import { makeServiceAgent, orSmaller, pickParts, suggestTries } from "./service-agent.mjs"
 import { holdInShop } from "./shop-holds.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
+import { SYSTEMS, makeKeys, lookAt } from "./outside-systems.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket, keepOnAws } from "./visitor-agent.mjs"
@@ -119,6 +120,19 @@ const explorations = process.env.WORKSHOP === "on"
       code: [{ dir: new URL("../backend/apps/backend/src", import.meta.url).pathname, by: "text" }, { dir: new URL("../backend/node_modules/@medusajs/medusa/dist/api", import.meta.url).pathname, by: "folder" }],
       ask: orSmaller(explorerModel, run.model), judge: shownBy }) })
   : null
+// On the first Harbour the explorer looks at the two example systems that are not Harbour's, and never at this shop.
+// An admin or team member starts it. Its calls count on this server's own model budget, so it looks less often a day.
+const outside = explorations ? null : (() => {
+  const keys = makeKeys({ file: new URL("./explorer-key.json", import.meta.url) })
+  const runs = makeExplorations({ file: new URL("./outside-runs.json", import.meta.url), perDay: 9, services: SYSTEMS.map((s) => ({ id: s.id, name: `${s.says}: ${s.name.toLowerCase()}`, about: s.about })),
+    start: async ({ run, service, by }) => {
+      const s = SYSTEMS.find((x) => x.id === run.service), look = await lookAt(s.id, { keys, goOn: () => goOn(stop.on) })
+      acts.add({ agent: "explorer", did: `started a look at the example system ${s.where.replace("https://", "")}, making test items there`, access: Object.values(look.logins).map((l) => l.label.toLowerCase()).join(", "), ...(by ? { for: by, confirmed: { who: by, how: "signed in, on the explorer's page" } } : {}) })
+      return explore({ run, service: { name: s.name, about: service.about }, ...look, ask: orSmaller(explorerModel, run.model), judge: shownBy })
+    } })
+  return { keys, runs }
+})()
+const OUTSIDE_LEDE = `Pick one of two systems that have nothing to do with Harbour's shop: ${SYSTEMS.map((s) => `<a href="${s.where}" rel="noopener">${s.says.replace(/^A /, "a ")}</a>`).join(" and ")}. The explorer has seen nothing of it before. It reads the contract, tries things on the running system with the logins of a few made-up employees and customers, and says what it finds. At the end it removes the test items it made, as far as that system allows. <a href="/ati/control">Back to the control room</a>`
 /** The logins there are: visitors of two of the shops, the made-up member, and the teams. A team whose password is not set on this server is left out. */
 function explorerLogins() {
   let keys = {}
@@ -1254,7 +1268,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1527,24 +1541,29 @@ createServer(async (req, res) => {
       const person = (asked && who(keyOf(req), asked)) || who(keyOf(req))
       return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit"), may_stop: mayStop(person), may_start: mayStart(person) } }) : send(404, { error: "You are not signed in on this browser." })
     }
-    // The service explorer at work: its page, its runs, and starting one. Only in a guest copy.
+    // The service explorer at work: its page, its runs, and starting one. In a guest copy the services of the shop; on
+    // the first Harbour the two example systems, where starting takes a role.
     if (path === "/ati/explore" || path.startsWith("/ati/explore/")) {
-      if (!explorations) return send(404, { error: "No explorer runs here." })
+      const looks = explorations ?? outside.runs
       const [, , , what, rid] = path.split("/")
+      // The key the example servers lock their test logins with. It opens nothing.
+      if (req.method === "GET" && what === "key" && outside) { const open = outside.keys.open(); res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); return res.end(open) }
       if (req.method === "GET" && !what) {
         const nonce = randomBytes(16).toString("base64")
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
           "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         })
-        return res.end(explorePage({ nonce }))
+        return res.end(explorePage({ nonce, ...(outside ? { lede: OUTSIDE_LEDE } : {}) }))
       }
-      if (req.method === "GET" && what === "runs") return send(200, { services: explorations.services(), runs: explorations.list() })
+      if (req.method === "GET" && what === "runs") return send(200, { services: looks.services(), runs: looks.list() })
       if (req.method === "GET" && what === "run") {
-        const r = explorations.get(rid, Math.max(0, Number(new URL(req.url, "http://x").searchParams.get("from")) || 0))
+        const r = looks.get(rid, Math.max(0, Number(new URL(req.url, "http://x").searchParams.get("from")) || 0))
         return r ? send(200, r) : send(404, { error: "There is no such run." })
       }
       if (req.method !== "POST" || what !== "start") return send(404, { error: "Not found" })
+      const person = outside ? who(keyOf(req)) : null
+      if (outside && !mayStop(person)) return send(403, { error: "Starting the explorer takes a role as admin or team member. You can watch the earlier runs." })
       if (limited(ip, "exp", 8, 60 * 60e3)) return send(429, { error: "Too many runs started from here. Try again in an hour." })
       let raw = ""
       for await (const chunk of req) {
@@ -1553,7 +1572,7 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      return send(...explorations.begin({ service: input?.service, model: input?.model, looks: input?.looks }))
+      return send(...looks.begin({ service: input?.service, model: input?.model, looks: input?.looks, by: person?.name }))
     }
     // The workshop: a guest wraps a service, step by step. Only in a guest copy.
     if (path === "/ati/workshop" || path.startsWith("/ati/workshop/")) {

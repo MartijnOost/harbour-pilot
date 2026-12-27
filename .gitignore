@@ -30,6 +30,8 @@ ati/workshops.json
 # Written on each server by its own deploy. A copy in the repository came back at every small update, with another shop's keys.
 ati/seed.json
 ati/explorations.json
+ati/outside-runs.json
+ati/explorer-key.json
 ati/our-tickets.json
 ati/people.json
 ati/sign-in.json

@@ -97,6 +97,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The explorer reads a system that is not the shop from its contract file: `depth`, `closed`, `ids`, `kinds`, `arrays`, `notes` at the top, `acts` and `form` per operation (`ati/service-explorer.mjs`, `ati/other-system.test.mjs`). Without them it is read as the shop's. `ati/system-contract.mjs` makes that file from any OpenAPI contract.
 - What a call changes can stand in its address, its query or its body. The guard reads all three; a new system gets its own test over its whole contract.
 
+## The explorer on other systems (27 Dec 2026)
+- `/ati/explore` on the first Harbour looks at two example systems that are not Harbour's (`ati/outside-systems.mjs`): the lender (lender-example) and the courier company (traccar-example). In a guest copy the same page looks at the shop's services. Never at the first Harbour's own shop.
+- Their logins pass no person and no chat: each example server locks a few with the key at `/ati/explore/key` and shows them at `/_explorer.txt`. The private key is `ati/explorer-key.json`, on the server only. When it is gone, the example servers lock again within ten minutes. The owner's login of a system is never handed over.
+- Reading takes a sign-in with a role, starting a role as admin or team member. Every call to those systems asks the stop button first.
+- A look removes what it made at the end (`tidy`), as far as that system allows. What stays is said. A restart of the AI layer in the middle of a look leaves its test items.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 
