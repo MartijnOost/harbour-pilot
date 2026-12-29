@@ -210,7 +210,12 @@ export function checkPlan(raw, { data, messages, today }) {
       lines.push({ product, quantity, discount, was: there[0] ?? null })
     }
   }
-  const highest = Math.max(0, ...lines.map((l) => l.discount)), yes = highest > FREE && highest > (deal?.approved ?? 0)
+  // A yes of the manager is for the deal as it was (Martijn, 29 Dec 2026): asking more above the free part ends it. Salesforce does that
+  // itself (ManagersYes in wholesaler-example); here it is known before, so the salesperson hears it and the manager is asked again. The new yes
+  // has to be enough for the whole deal, so also for a line that stays as it is.
+  const more = lines.some((l) => l.discount > FREE && (!l.was || l.discount > l.was.discount || l.quantity > l.was.quantity))
+  const highest = Math.max(0, ...lines.map((l) => l.discount), ...(deal?.lines ?? []).filter((d) => !lines.some((l) => l.was === d)).map((d) => d.discount))
+  const yes = highest > FREE && (more || highest > (deal?.approved ?? 0))
   if (yes && deal && !/^(Prospecting|Qualification|Needs Analysis|Value Proposition|Id\. Decision Makers|Perception Analysis)$/.test(deal.stage)) return say(`The offer of that deal is out already, and ${highest}% needs the yes of the sales manager first. Shall I make a new deal for it, or do you want at most ${FREE}% on this one?`)
   const note = own(raw.note, 600)
   let task = null
@@ -234,7 +239,7 @@ export function repeat(plan) {
   if (plan.lines.length) {
     out.push(plan.deal ? `- On the open deal "${plan.deal.name}":` : `- A new deal, with ${plainDate(plan.closes)} as its closing date:`)
     for (const l of plan.lines) out.push(`  - ${l.quantity} x ${l.product.name}, ${l.discount ? `${l.discount}% off: ${euro(l.product.price * (1 - l.discount / 100))} instead of ${euro(l.product.price)}` : `at the list price of ${euro(l.product.price)}`}${l.was ? ` (now ${l.was.quantity} at ${l.was.discount}%)` : ""}`)
-    if (plan.yes) out.push(`- A task for the sales manager: say yes or no to ${plan.highest}%. Until then the offer cannot go out.`)
+    if (plan.yes) out.push(`- A task for the sales manager: say yes or no to ${plan.highest}%. Until then the offer cannot go out.${plan.deal?.approved ? ` The yes to ${plan.deal.approved}% was for the deal as it was, so it ends.` : ""}`)
   }
   if (plan.note) out.push(`- A note: "${plan.note}"`)
   if (plan.task) out.push(`- A task for you: ${plan.task.what}, on ${plainDate(plan.task.date)}.`)
@@ -269,8 +274,9 @@ export function savesOf(plan, { salesperson, manager }) {
       add("deal", "POST", "Opportunity", { Name: clip(`${plan.customer.name}: ${plan.lines.map((l) => l.product.name.split(",")[0]).join(", ")}`, 120), AccountId: plan.customer.id, OwnerId: salesperson.id, StageName: "Prospecting", CloseDate: plan.closes, Pricebook2Id: plan.lines[0].product.list })
       about = "@{deal.id}"
     }
+    // The list price goes with a change: Salesforce refuses a new quantity and discount together without it (seen in the account, 29 Dec 2026).
     plan.lines.forEach((l, i) => l.was
-      ? add(`line${i}`, "PATCH", `OpportunityLineItem/${l.was.id}`, { Quantity: l.quantity, Discount: l.discount })
+      ? add(`line${i}`, "PATCH", `OpportunityLineItem/${l.was.id}`, { Quantity: l.quantity, UnitPrice: l.product.price, Discount: l.discount })
       : add(`line${i}`, "POST", "OpportunityLineItem", { OpportunityId: about, PricebookEntryId: l.product.id, Quantity: l.quantity, UnitPrice: l.product.price, Discount: l.discount }))
     if (plan.yes) add("yes", "POST", "Task", { WhatId: about, OwnerId: manager.id, Subject: `Yes or no to ${plan.highest}% discount for ${clip(plan.customer.name, 80)}`, Description: "Asked by the salesperson through the agent. To say yes, fill in Approved discount on the deal.", ActivityDate: plan.today, Status: "Not Started" })
   }
