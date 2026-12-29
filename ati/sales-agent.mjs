@@ -214,9 +214,10 @@ const CLAIMS = /\bI(?:'ve| have) (?:just |now |already )?(?:saved|added|created|
  * @param call   (method, path, body) => { ok, status, json }: wholesaler.mjs, or the stand-in
  * @param ask    ({ system, fixed, user }) => { text }
  * @param check  ({ state, questions }) => { id: probability }; without it, or when it cannot be reached, the plan says so
+ * @param where  what the account is called when something was saved: a practice account is not Salesforce
  * @param done   told once for each plan that was saved: { by, what }
  */
-export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", large: true, max_tokens: 3000, ...q }), check = null, now = () => new Date(), done = () => {}, log = () => {} }) {
+export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", large: true, max_tokens: 3000, ...q }), check = null, now = () => new Date(), done = () => {}, where = "Salesforce", log = () => {} }) {
   const say = (t, text, more = {}) => { t.messages.push({ who: "agent", text }); return { say: text, waiting: t.waiting ? t.waiting.n : null, ...more } }
   const stopped = (t) => say(t, "All agents are stopped. Nothing was saved.", { failed: true })
 
@@ -302,7 +303,7 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
     const what = [w.plan.lines.length && (w.plan.deal ? "the deal" : "a new deal"), w.plan.note && "the note", w.plan.task && "your task", w.plan.yes && "the task for the sales manager"].filter(Boolean)
     const deal = w.plan.lines.length ? w.plan.deal?.id ?? parts.find((x) => x.referenceId === "deal")?.body?.id ?? null : null
     done({ by: t.salesperson, what })
-    return say(t, `Saved in Salesforce for ${w.plan.customer.name}: ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}.${w.plan.yes ? ` The offer waits for the manager's yes to ${w.plan.highest}%.` : w.plan.lines.length ? " You send the offer yourself, in Salesforce." : ""}`, { saved: true, deal })
+    return say(t, `Saved in ${where} for ${w.plan.customer.name}: ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}.${w.plan.yes ? ` The offer waits for the manager's yes to ${w.plan.highest}%.` : w.plan.lines.length ? " You send the offer yourself, in Salesforce." : ""}`, { saved: true, deal })
   }
   function drop(t) {
     t.waiting = null

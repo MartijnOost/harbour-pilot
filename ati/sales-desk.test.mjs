@@ -15,7 +15,7 @@ test("a plan is saved after a yes, in the practice account of that person only",
   const [, a] = await d.act("anna", "Anna", "say", { text: "Restaurant group, 20 milk at 10%" })
   assert.equal(a.waiting, 1); assert.equal(a.inside.deals.length, 0)
   const [s, b] = await d.act("anna", "Anna", "yes", { n: 1 })
-  assert.equal(s, 200); assert.equal(b.saved, true)
+  assert.equal(s, 200); assert.equal(b.saved, true); assert.match(b.messages.at(-1).text, /^Saved in your practice account for/, "it was not saved in Salesforce, so it does not say so")
   assert.deepEqual(b.inside.deals.map((x) => x.lines), [["20 x Whole milk, 12 x 1 l, 10% off"]]); assert.equal(b.inside.tasks[0].whose, "the sales manager")
   assert.doesNotMatch(JSON.stringify(b), /00[1-9k][0-9]{6}/, "no ids of the account on the page"); assert.ok(!b.inside.customers.includes("Example Office Park"))
   assert.deepEqual(saved, [{ by: "Anna", what: ["a new deal", "the task for the sales manager"] }])

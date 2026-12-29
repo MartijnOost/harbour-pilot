@@ -31,7 +31,7 @@ export function makeSalesDesk({ check = null, ask, goOn = () => {}, perDay = 80,
   let day = "", used = 0
   const start = (by) => {
     const crm = makeStandin({ goOn }), t = { salesperson: PEOPLE.sales, manager: PEOPLE.manager, messages: [], waiting: null }
-    return { crm, t, busy: false, at: now().getTime(), agent: makeSalesAgent({ call: crm.call, check, now, log, ...(ask ? { ask } : {}), done: ({ what }) => saved({ by, what }) }) }
+    return { crm, t, busy: false, at: now().getTime(), agent: makeSalesAgent({ call: crm.call, check, now, log, where: "your practice account", ...(ask ? { ask } : {}), done: ({ what }) => saved({ by, what }) }) }
   }
   function mine(key, by) {
     for (const [k, x] of talks) if (!x.busy && now() - x.at > IDLE) talks.delete(k)
