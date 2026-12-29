@@ -16,5 +16,14 @@
     "labels": [
       "sign-in"
     ]
+  },
+  {
+    "id": "shop-icon-2026-12-29",
+    "product": "shop",
+    "summary": "Give the shop its own icon in the browser tab",
+    "description": "Asked by Martijn on 29 December 2026.\nThe change is ready to review: https://github.com/MartijnOost/harbour-shop/pull/13\nThe shop still used the icon of the template it was made from: a white triangle on a black circle.\nIt gets an icon of its own: a white H with a green wave, on dark blue. The same picture is used when somebody puts the shop on the home screen of a phone.\nTo check before Validated: is this the icon you want for Harbour?",
+    "labels": [
+      "shop-front"
+    ]
   }
 ]
