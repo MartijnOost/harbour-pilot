@@ -141,8 +141,8 @@ const outside = explorations ? null : (() => {
 })()
 // The made-up wholesaler on Salesforce: the agent's own way in, on the first Harbour only.
 const wholesaler = outside ? makeWholesaler({ file: new URL("./wholesaler-key.json", import.meta.url), keys: outside.keys, goOn: () => goOn(stop.on), log: (line) => console.log(line) }) : null
-// The agent a salesperson of that wholesaler talks to. On a practice account until the real one is connected.
-const salesDesk = outside ? makeSalesDesk({ check: typed, goOn: () => goOn(stop.on), log: (line) => console.log(line), saved: ({ by, what }) => acts.add({ agent: "sales", did: `saved ${what.join(", ")} in the wholesaler's practice account`, for: by, access: "a practice account", confirmed: { who: by, how: "signed in, on the wholesaler's page" } }) }) : null
+// The agent a salesperson of that wholesaler talks to. On a practice account; the super admin, who has the logins there, also in the real one.
+const salesDesk = outside ? makeSalesDesk({ real: wholesaler, check: typed, goOn: () => goOn(stop.on), log: (line) => console.log(line), saved: ({ by, what, real }) => acts.add({ agent: "sales", did: `saved ${what.join(", ")} in the wholesaler's ${real ? "Salesforce account" : "practice account"}`, for: by, access: real ? "the agent's own login in Salesforce" : "a practice account", confirmed: { who: by, how: "signed in, on the wholesaler's page" } }) }) : null
 const OUTSIDE_LEDE = `Pick one of two systems that have nothing to do with Harbour's shop: ${SYSTEMS.map((s) => `<a href="${s.where}" rel="noopener">${s.says.replace(/^A /, "a ")}</a>`).join(" and ")}. The explorer has seen nothing of it before. It reads the contract, tries things on the running system with the logins of a few made-up employees and customers, and says what it finds. At the end it removes the test items it made, as far as that system allows. <a href="/ati/control">Back to the control room</a>`
 /** The logins there are: visitors of two of the shops, the made-up member, and the teams. A team whose password is not set on this server is left out. */
 function explorerLogins() {
@@ -1581,7 +1581,14 @@ createServer(async (req, res) => {
     }
     if (salesDesk && ((req.method === "GET" && path === "/ati/wholesaler/talk") || (req.method === "POST" && /^\/ati\/wholesaler\/(say|yes|no|again)$/.test(path)))) {
       const key = keyOf(req), person = who(key)
-      if (req.method === "GET") return send(200, salesDesk.view(key, person?.name))
+      // Salesforce's terms: only people with a login of their own there. Those logins are the super admin's.
+      const mayReal = Boolean(person?.super), notYours = "The real Salesforce account is only for its owner. Your practice account has the same rules."
+      if (req.method === "GET") {
+        const real = new URL(req.url, "http://x").searchParams.get("account") === "real"
+        if (real && !mayReal) return send(403, { error: notYours })
+        const [status, body] = await salesDesk.view(key, person?.name, { real })
+        return send(status, { ...body, mayReal })
+      }
       if (!mayStop(person)) return send(403, { error: "Talking to this agent takes a role as admin or team member. You can look." })
       if (limited(ip, "sal", 60, 10 * 60e3)) return send(429, { error: "Too many messages in a short time. Wait a few minutes." })
       let raw = ""
@@ -1591,7 +1598,9 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
-      return send(...(await salesDesk.act(key, person.name, path.split("/")[3], input ?? {})))
+      if (input?.account === "real" && !mayReal) return send(403, { error: notYours })
+      const [status, body] = await salesDesk.act(key, person.name, path.split("/")[3], input ?? {}, { real: input?.account === "real" })
+      return send(status, { ...body, mayReal })
     }
     // The service explorer at work: its page, its runs, and starting one. In a guest copy the services of the shop; on
     // the first Harbour the two example systems, where starting takes a role.

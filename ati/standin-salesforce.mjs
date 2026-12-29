@@ -51,12 +51,13 @@ export function makeStandin({ goOn = () => {} } = {}) {
     if (deal) hold(deal)
     return row.Id
   }
-  /** Only the three questions the agent has. Another one is a mistake here, not an empty answer. */
+  /** Only the questions the agent and its page have. Another one is a mistake here, not an empty answer. */
   function query(soql) {
     const own = /OwnerId = '(\w+)'/.exec(soql)?.[1], mine = db.Account.filter((a) => a.OwnerId === own)
     if (/^SELECT Id, Name, Description FROM Account WHERE OwnerId = /.test(soql)) return mine.toSorted((a, b) => (a.Name < b.Name ? -1 : 1))
     if (/ FROM Opportunity WHERE IsClosed = false AND Account\.OwnerId = /.test(soql)) return db.Opportunity.filter((d) => mine.some((a) => a.Id === d.AccountId) && !/^Closed/.test(d.StageName)).map((d) => ({ ...d, OpportunityLineItems: linesOf(d).length ? { records: linesOf(d) } : null }))
     if (/ FROM PricebookEntry WHERE Pricebook2\.IsStandard = true AND IsActive = true/.test(soql)) return db.PricebookEntry.toSorted((a, b) => (a.Product2.Name < b.Product2.Name ? -1 : 1))
+    if (/^SELECT Subject, Description, Status, ActivityDate, OwnerId, What\.Name FROM Task WHERE OwnerId IN /.test(soql)) return db.Task.filter((t) => soql.includes(`'${t.OwnerId}'`)).reverse().map((t) => ({ ...t, What: { Name: [...db.Account, ...db.Opportunity].find((x) => x.Id === t.WhatId).Name } }))
     throw new Error(`the stand-in does not know this question: ${soql}`)
   }
   async function call(method, path, body) {

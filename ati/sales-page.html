@@ -28,6 +28,7 @@ button{font:inherit;font-weight:650;border:1px solid var(--accent);border-radius
 button.quiet{background:transparent;color:var(--accent)}
 button[disabled]{opacity:.5;cursor:default}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.which{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:0 0 1rem}.which strong{margin-right:.3rem}
 a{color:var(--accent)}
 .said{border-radius:8px;padding:.6rem .85rem;margin:.8rem 0 0}.said.busy,.said.ok{background:var(--tint)}.said.no{background:var(--nobg);color:var(--no)}
 ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem}
@@ -37,7 +38,9 @@ ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem
 <body>
 <main>
   <h1>Say what happened, and it is written down</h1>
-  <p class="lede">You are a salesperson of Example Wholesale, a made-up food wholesaler. Tell the agent about a customer: a better price they want, a visit, something to do later. It asks what is missing, repeats what it will write down, and saves that only after your yes. This is a practice account of your own with the same rules as the Salesforce account; nothing here goes to Salesforce yet.</p>
+  <p class="lede">You are a salesperson of Example Wholesale, a made-up food wholesaler. Tell the agent about a customer: a better price they want, a visit, something to do later. It asks what is missing, repeats what it will write down, and saves that only after your yes.</p>
+  <p class="lede" id="where"></p>
+  <div class="which" id="which" hidden><button type="button" id="practice" class="quiet">Work in the practice account</button><button type="button" id="real" class="quiet">Work in the real Salesforce account</button></div>
   <div class="cols">
     <section class="panel">
       <h2>You and the agent</h2>
@@ -47,12 +50,12 @@ ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem
       <div style="margin-top:1rem">
         <label for="text">What happened?</label>
         <textarea id="text" maxlength="1000" placeholder="For example: I just left the restaurant group. They want 10% off the milk. Remind me to call them Thursday."></textarea>
-        <div class="row"><button type="button" id="send">Tell the agent</button><button type="button" id="again" class="quiet">Start again, empty</button></div>
+        <div class="row"><button type="button" id="send">Tell the agent</button><button type="button" id="again" class="quiet">Start again</button></div>
         <p class="muted">No names of people, phone numbers or mail addresses, please. On a phone, the microphone on your keyboard works too.</p>
       </div>
     </section>
     <section class="panel">
-      <h2>In your practice account</h2>
+      <h2 id="place">In your practice account</h2>
       <h3>Deals</h3><ul class="plain" id="deals"></ul>
       <h3>Notes and tasks</h3><ul class="plain" id="tasks"></ul>
       <h3>Your customers</h3><ul class="plain" id="customers"></ul>
@@ -63,12 +66,13 @@ ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem
 </main>
 <script nonce="__NONCE__">
 const $ = (id) => document.getElementById(id);
-const BUTTONS = { send: 'Tell the agent', yes: 'Yes, save it', no: 'No', again: 'Start again, empty' };
+const BUTTONS = { send: 'Tell the agent', yes: 'Yes, save it', no: 'No', again: 'Start again', practice: 'Work in the practice account', real: 'Work in the real Salesforce account' };
 for (const id in BUTTONS) $(id).textContent = BUTTONS[id];
 const box = (text, kind) => { $('said').textContent = text; $('said').className = 'said ' + kind; $('said').hidden = !text; };
 const list = (id, rows, none) => { const u = $(id); u.textContent = ''; for (const r of rows.length ? rows : [none]) { const li = document.createElement('li'); li.textContent = r; u.appendChild(li); } };
 const line = (who, text) => { const li = document.createElement('li'); li.className = who; li.textContent = text; $('talk').appendChild(li); return li; };
-let state = null, busy = false;
+let state = null, busy = false, account = 'practice';
+const NAME = { practice: 'your practice account', real: 'the Salesforce account' };
 
 function draw() {
   $('talk').textContent = '';
@@ -76,8 +80,15 @@ function draw() {
   let last; for (const m of state.messages) last = line(m.who, m.text);
   if (last) last.scrollIntoView({ block: 'nearest' });
   $('ask').hidden = state.waiting === null;
-  const i = state.inside;
+  const real = state.practice === false;
+  account = real ? 'real' : 'practice';
+  $('where').textContent = real ? 'You are in the real Salesforce account of the made-up company. What you say yes to is saved there and stays there.' : 'You are in a practice account of your own, with the same rules as the Salesforce account. Nothing here goes to Salesforce.';
+  $('place').textContent = real ? 'In the Salesforce account' : 'In your practice account';
+  $('which').hidden = !state.mayReal; $('practice').hidden = !real; $('real').hidden = real;
+  const i = state.inside, none = 'Not shown: Salesforce did not answer just now.';
+  if (!i) { for (const id of ['deals', 'tasks', 'customers', 'products']) list(id, [], none); return; }
   list('deals', i.deals.map((d) => d.name + ' (' + d.stage + '): ' + (d.lines.join('; ') || 'no products yet')), 'None yet.');
+  i.deals.forEach((d, n) => { if (!d.link) return; const a = document.createElement('a'); a.href = d.link; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = ' Open it in Salesforce'; $('deals').children[n].appendChild(a); });
   list('tasks', i.tasks.map((t) => t.what + ' (' + t.about + ', ' + t.date + ', for ' + t.whose + ')'), 'None yet.');
   list('customers', i.customers, 'None.'); list('products', i.products, 'Empty.');
 }
@@ -93,23 +104,35 @@ async function act(id, body, doing, words) {
   busy = true;
   for (const b in BUTTONS) $(b).disabled = true;
   $(id).textContent = doing; box(words, 'busy');
-  const r = await call(id === 'send' ? 'say' : id, body);
+  const r = await call(id === 'send' ? 'say' : id, { ...body, account });
   busy = false;
   for (const b in BUTTONS) { $(b).disabled = false; $(b).textContent = BUTTONS[b]; }
   if (!r.ok || !r.json.messages) return box(why(r), 'no');
   state = r.json; draw();
   if (id === 'send') $('text').value = '';
   if (r.json.failed) box('Nothing was confirmed as saved. Read the last answer.', 'no');
-  else if (r.json.saved) box('Saved in your practice account.', 'ok');
-  else box(id === 'again' ? 'Emptied. You can start again.' : id === 'no' ? 'Not saved.' : state.waiting !== null ? 'Read it, then say yes or no.' : 'The agent answered.', 'ok');
+  else if (r.json.saved) box('Saved in ' + NAME[account] + '.', 'ok');
+  else box(id === 'again' ? (account === 'real' ? 'A new conversation. What is in Salesforce stays there.' : 'Emptied. You can start again.') : id === 'no' ? 'Not saved.' : state.waiting !== null ? 'Read it, then say yes or no.' : 'The agent answered.', 'ok');
 }
 const send = () => { const text = $('text').value.trim(); if (!text) { box('Type what happened first.', 'no'); $('text').focus(); return; } return act('send', { text }, 'Thinking…', 'The agent is reading what you said…'); };
 $('send').addEventListener('click', send);
 $('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
 $('yes').addEventListener('click', () => act('yes', { n: state && state.waiting }, 'Saving…', 'Saving what was repeated…'));
 $('no').addEventListener('click', () => act('no', {}, 'One moment…', 'Putting it aside…'));
-$('again').addEventListener('click', () => act('again', {}, 'Emptying…', 'Emptying your practice account…'));
-(async () => { box('Opening your practice account…', 'busy'); const r = await call('talk'); if (!r.ok || !r.json.messages) return box(why(r), 'no'); state = r.json; draw(); box('', ''); })();
+$('again').addEventListener('click', () => act('again', {}, 'One moment…', account === 'real' ? 'Starting a new conversation…' : 'Emptying your practice account…'));
+async function open(to) {
+  if (busy) return;
+  busy = true; for (const b in BUTTONS) $(b).disabled = true;
+  $(to).textContent = 'Opening…'; box('Opening ' + NAME[to] + '…', 'busy');
+  const r = await call('talk' + (to === 'real' ? '?account=real' : ''));
+  busy = false; for (const b in BUTTONS) { $(b).disabled = false; $(b).textContent = BUTTONS[b]; }
+  if (!r.ok || !r.json.messages) return box(why(r), 'no');
+  const first = !state;
+  state = r.json; draw(); box(first ? '' : 'You are now in ' + NAME[account] + '.', 'ok');
+}
+$('practice').addEventListener('click', () => open('practice'));
+$('real').addEventListener('click', () => open('real'));
+open('practice');
 </script>
 </body>
 </html>

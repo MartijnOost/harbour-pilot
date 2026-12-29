@@ -84,6 +84,12 @@ test("what is not right is said plainly, without the account's address or name",
   }
 })
 
+test("the two people are found by a name like the agent's own, and only when both are there", async () => {
+  const at = ACCOUNT.login.split("@")[1], asked = [], w = (names) => { const sf = salesforce(make().certificate()); return make({ locked: lock(ACCOUNT), fetchFn: async (url, o) => (url.includes("/query") ? (asked.push(decodeURIComponent(url)), says(200, { records: names.map((x, i) => ({ Id: `u${i}`, Username: `${x}@${at}` })) })) : sf.fetchFn(url, o)) }) }
+  const both = w(["manager", "sales"]); assert.deepEqual(await both.people(), { sales: { id: "u1" }, manager: { id: "u0" } }); await both.people(); assert.equal(asked.length, 1); assert.match(asked[0], /IsActive = true/)
+  await assert.rejects(w(["sales"]).people(), /not there, or is switched off/); assert.equal(both.link("006x"), `${ACCOUNT.address}/006x`)
+})
+
 test("the stop button holds every call, also with a token that still works", async () => {
   let stopped = false
   const sf = salesforce(make().certificate()), w = make({ locked: lock(ACCOUNT), fetchFn: sf.fetchFn, goOn: () => { if (stopped) throw Object.assign(new Error("all agents are stopped"), { stopped: true }) } })
