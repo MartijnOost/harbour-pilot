@@ -46,6 +46,7 @@ import { makeServiceAgent, orSmaller, pickParts, suggestTries } from "./service-
 import { holdInShop } from "./shop-holds.mjs"
 import { makeExplorations, explore, explorePage } from "./service-explorer.mjs"
 import { SYSTEMS, makeKeys, lookAt } from "./outside-systems.mjs"
+import { makeWholesaler } from "./wholesaler.mjs"
 import { pickProducts, translateRead, translationMode, readsOf, recordTranslation, translationSummary, checkTranslation } from "./translate.mjs"
 import { cleanRole, place, readRole, recordRole, rolesAsked, ROLE_QUESTIONS } from "./visitor-roles.mjs"
 import { turn as visitorTurn, NODES, openTicket, startPullRequests, findPullRequest, moveTicket, reviewPull, reviewOthers, followRule, readComments, makeRelayLog, blockTicket, keepOnAws } from "./visitor-agent.mjs"
@@ -132,6 +133,8 @@ const outside = explorations ? null : (() => {
     } })
   return { keys, runs }
 })()
+// The made-up wholesaler on Salesforce: the agent's own way in, on the first Harbour only.
+const wholesaler = outside ? makeWholesaler({ file: new URL("./wholesaler-key.json", import.meta.url), keys: outside.keys, goOn: () => goOn(stop.on), log: (line) => console.log(line) }) : null
 const OUTSIDE_LEDE = `Pick one of two systems that have nothing to do with Harbour's shop: ${SYSTEMS.map((s) => `<a href="${s.where}" rel="noopener">${s.says.replace(/^A /, "a ")}</a>`).join(" and ")}. The explorer has seen nothing of it before. It reads the contract, tries things on the running system with the logins of a few made-up employees and customers, and says what it finds. At the end it removes the test items it made, as far as that system allows. <a href="/ati/control">Back to the control room</a>`
 /** The logins there are: visitors of two of the shops, the made-up member, and the teams. A team whose password is not set on this server is left out. */
 function explorerLogins() {
@@ -1549,6 +1552,9 @@ createServer(async (req, res) => {
       const person = (asked && who(keyOf(req), asked)) || who(keyOf(req))
       return person ? send(200, { person: { ...person, here: !asked || person.services.includes(asked), expert: person.services.includes("cockpit"), may_stop: mayStop(person), may_start: mayStart(person) } }) : send(404, { error: "You are not signed in on this browser." })
     }
+    // The public half of the agent's key for the wholesaler's Salesforce account, and whether the agent gets in there.
+    if (wholesaler && req.method === "GET" && path === "/ati/wholesaler/certificate") { const pem = wholesaler.certificate(); res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" }); return res.end(pem) }
+    if (wholesaler && req.method === "GET" && path === "/ati/wholesaler/ready") return send(200, await wholesaler.ready())
     // The service explorer at work: its page, its runs, and starting one. In a guest copy the services of the shop; on
     // the first Harbour the two example systems, where starting takes a role.
     if (path === "/ati/explore" || path.startsWith("/ati/explore/")) {

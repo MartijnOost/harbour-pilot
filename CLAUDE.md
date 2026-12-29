@@ -103,6 +103,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Reading takes a sign-in with a role, starting a role as admin or team member. Every call to those systems asks the stop button first.
 - A look removes what it made at the end (`tidy`), as far as that system allows. What stays is said. A restart of the AI layer in the middle of a look leaves its test items.
 
+## The wholesaler on Salesforce (29 Dec 2026)
+- `ati/wholesaler.mjs` is the way of our agent into the account of a made-up food wholesaler on Salesforce. That company's own repository (private) sets the account and its limits. It is no part of Harbour's shop and never shown as a client.
+- The agent has its own login, without a password. This server makes the key (`ati/wholesaler-key.json`, on the server only); Salesforce has the certificate, which ends five years after it was made. When the key file is gone, the new certificate has to be put in Salesforce again.
+- The account's address and the agent's name there stay out of this public repository: they are in `ati/examples/wholesaler/account.locked`, locked with `/ati/explore/key`.
+- Salesforce's terms: no monitoring of Salesforce. So no timer looks at it; `/ati/wholesaler/ready` asks only when somebody looks, and at most once in ten minutes.
+
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
 

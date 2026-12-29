@@ -29,7 +29,7 @@ test("an asker's key opens that one trail and no other", () => {
 
 test("which addresses take a sign-in, and where a browser is sent", () => {
   for (const p of ["/ati/control", "/ati/desk", "/ati/desk/decision/q1", "/ati/desk/consequences/q1", "/ati/desk/rules/catalogue", "/ati/cockpit", "/ati/ref/H-ABCDEF", "/ati/explore", "/ati/explore/runs", "/ati/explore/run/x"]) assert.equal(needsSignIn(p), true, p)
-  for (const p of ["/ati/public", "/ati/signin", "/ati/ui.js", "/ati/health", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/banners", "/ati/log", "/ati/agent", "/ati/clients", "/ati/triage/abc", "/ati/workshop", "/ati/explore/key"]) assert.equal(needsSignIn(p), false, p)
+  for (const p of ["/ati/public", "/ati/signin", "/ati/ui.js", "/ati/health", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/banners", "/ati/log", "/ati/agent", "/ati/clients", "/ati/triage/abc", "/ati/workshop", "/ati/explore/key", "/ati/wholesaler/certificate", "/ati/wholesaler/ready"]) assert.equal(needsSignIn(p), false, p)
   const control = "https://control.example"
   assert.equal(wayIn({ url: "/ati/ref/H-ABCDEF", host: "ati.example", control }), "https://control.example/ati/ref/H-ABCDEF")
   assert.equal(wayIn({ url: "/ati/desk?service=catalogue", host: "control.example", control }), "/ati/signin?to=%2Fati%2Fdesk%3Fservice%3Dcatalogue")
