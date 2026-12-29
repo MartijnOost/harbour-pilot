@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tell it to Salesforce: Example Wholesale</title>
+<style>
+:root{--paper:#f3f4f1;--surface:#fff;--ink:#121518;--muted:#555d63;--line:#d8dcd6;--accent:#0b6e4f;--accent-ink:#fff;--amber:#e3a21a;--tint:#e4efe9;--no:#8c1d18;--nobg:#fbe9e7}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--paper:#0f1312;--surface:#161c1a;--ink:#e9eeeb;--muted:#9aa6a0;--line:#27302d;--accent:#3fc596;--accent-ink:#06140f;--amber:#f0b43a;--tint:#15261f;--no:#ffb4a8;--nobg:#4a1f1b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 "Helvetica Neue",Arial,sans-serif}
+main{max-width:70rem;margin:0 auto;padding:1.4rem clamp(1rem,3vw,2.2rem) 3rem}
+h1{font-size:clamp(1.5rem,4vw,2.1rem);line-height:1.15;margin:0 0 .4rem}
+h2{font-size:1.05rem;margin:0 0 .6rem}h3{font-size:.95rem;margin:1rem 0 .3rem}
+.lede{margin:0 0 1.1rem;max-width:64ch;color:var(--muted)}
+.cols{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:1.2rem}
+@media (max-width:54rem){.cols{grid-template-columns:minmax(0,1fr)}}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:1rem;min-width:0}
+#talk{list-style:none;margin:0 0 .8rem;padding:0;display:flex;flex-direction:column;gap:.55rem}
+#talk li{max-width:88%;border-radius:10px;padding:.55rem .8rem;white-space:pre-wrap;overflow-wrap:anywhere}
+#talk .you{align-self:flex-end;background:var(--accent);color:var(--accent-ink)}
+#talk .agent{align-self:flex-start;background:var(--tint)}
+textarea{display:block;width:100%;min-height:4.6rem;font:inherit;padding:.6rem;border-radius:8px;border:1px solid var(--muted);background:var(--surface);color:var(--ink);resize:vertical}
+label{display:block;font-weight:650;margin:0 0 .3rem}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;margin:.7rem 0 0}
+button{font:inherit;font-weight:650;border:1px solid var(--accent);border-radius:8px;padding:.65rem 1.1rem;min-height:2.8rem;cursor:pointer;background:var(--accent);color:var(--accent-ink)}
+button.quiet{background:transparent;color:var(--accent)}
+button[disabled]{opacity:.5;cursor:default}
+button:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.said{border-radius:8px;padding:.6rem .85rem;margin:.8rem 0 0}.said.busy,.said.ok{background:var(--tint)}.said.no{background:var(--nobg);color:var(--no)}
+ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Say what happened, and it is written down</h1>
+  <p class="lede">You are a salesperson of Example Wholesale, a made-up food wholesaler. Tell the agent about a customer: a better price they want, a visit, something to do later. It asks what is missing, repeats what it will write down, and saves that only after your yes. This is a practice account of your own with the same rules as the Salesforce account; nothing here goes to Salesforce yet.</p>
+  <div class="cols">
+    <section class="panel">
+      <h2>You and the agent</h2>
+      <ol id="talk" aria-live="polite"></ol>
+      <div class="row" id="ask" hidden><button type="button" id="yes">Yes, save it</button><button type="button" id="no" class="quiet">No</button></div>
+      <p class="said" id="said" role="status" hidden></p>
+      <div style="margin-top:1rem">
+        <label for="text">What happened?</label>
+        <textarea id="text" maxlength="1000" placeholder="For example: I just left the restaurant group. They want 10% off the milk. Remind me to call them Thursday."></textarea>
+        <div class="row"><button type="button" id="send">Tell the agent</button><button type="button" id="again" class="quiet">Start again, empty</button></div>
+        <p class="muted">No names of people, phone numbers or mail addresses, please. On a phone, the microphone on your keyboard works too.</p>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>In your practice account</h2>
+      <h3>Deals</h3><ul class="plain" id="deals"></ul>
+      <h3>Notes and tasks</h3><ul class="plain" id="tasks"></ul>
+      <h3>Your customers</h3><ul class="plain" id="customers"></ul>
+      <h3>Price list</h3><ul class="plain" id="products"></ul>
+    </section>
+  </div>
+</main>
+<script nonce="__NONCE__">
+const $ = (id) => document.getElementById(id);
+const BUTTONS = { send: 'Tell the agent', yes: 'Yes, save it', no: 'No', again: 'Start again, empty' };
+for (const id in BUTTONS) $(id).textContent = BUTTONS[id];
+const box = (text, kind) => { $('said').textContent = text; $('said').className = 'said ' + kind; $('said').hidden = !text; };
+const list = (id, rows, none) => { const u = $(id); u.textContent = ''; for (const r of rows.length ? rows : [none]) { const li = document.createElement('li'); li.textContent = r; u.appendChild(li); } };
+const line = (who, text) => { const li = document.createElement('li'); li.className = who; li.textContent = text; $('talk').appendChild(li); return li; };
+let state = null, busy = false;
+
+function draw() {
+  $('talk').textContent = '';
+  if (!state.messages.length) line('agent', 'Hello. Which customer is it about, and what happened?');
+  let last; for (const m of state.messages) last = line(m.who, m.text);
+  if (last) last.scrollIntoView({ block: 'nearest' });
+  $('ask').hidden = state.waiting === null;
+  const i = state.inside;
+  list('deals', i.deals.map((d) => d.name + ' (' + d.stage + '): ' + (d.lines.join('; ') || 'no products yet')), 'None yet.');
+  list('tasks', i.tasks.map((t) => t.what + ' (' + t.about + ', ' + t.date + ', for ' + t.whose + ')'), 'None yet.');
+  list('customers', i.customers, 'None.'); list('products', i.products, 'Empty.');
+}
+async function call(path, body) {
+  try {
+    const r = await fetch('/ati/wholesaler/' + path, body ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {});
+    return { ok: r.ok, status: r.status, json: await r.json().catch(() => ({})) };
+  } catch { return { ok: false, status: 0, json: {} }; }
+}
+const why = (r) => r.json.error || (r.status === 0 ? 'The server did not answer. Your text is still here. Try again in a moment.' : 'That did not work. Try again in a moment.');
+async function act(id, body, doing, words) {
+  if (busy) return;
+  busy = true;
+  for (const b in BUTTONS) $(b).disabled = true;
+  $(id).textContent = doing; box(words, 'busy');
+  const r = await call(id === 'send' ? 'say' : id, body);
+  busy = false;
+  for (const b in BUTTONS) { $(b).disabled = false; $(b).textContent = BUTTONS[b]; }
+  if (!r.ok || !r.json.messages) return box(why(r), 'no');
+  state = r.json; draw();
+  if (id === 'send') $('text').value = '';
+  if (r.json.failed) box('Nothing was confirmed as saved. Read the last answer.', 'no');
+  else if (r.json.saved) box('Saved in your practice account.', 'ok');
+  else box(id === 'again' ? 'Emptied. You can start again.' : id === 'no' ? 'Not saved.' : state.waiting !== null ? 'Read it, then say yes or no.' : 'The agent answered.', 'ok');
+}
+const send = () => { const text = $('text').value.trim(); if (!text) { box('Type what happened first.', 'no'); $('text').focus(); return; } return act('send', { text }, 'Thinking…', 'The agent is reading what you said…'); };
+$('send').addEventListener('click', send);
+$('text').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); } });
+$('yes').addEventListener('click', () => act('yes', { n: state && state.waiting }, 'Saving…', 'Saving what was repeated…'));
+$('no').addEventListener('click', () => act('no', {}, 'One moment…', 'Putting it aside…'));
+$('again').addEventListener('click', () => act('again', {}, 'Emptying…', 'Emptying your practice account…'));
+(async () => { box('Opening your practice account…', 'busy'); const r = await call('talk'); if (!r.ok || !r.json.messages) return box(why(r), 'no'); state = r.json; draw(); box('', ''); })();
+</script>
+</body>
+</html>
