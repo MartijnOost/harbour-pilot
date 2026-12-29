@@ -4,7 +4,7 @@
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { makeSalesAgent, numbersSaid, dateOf, savesOf, SYSTEM } from "./sales-agent.mjs"
+import { makeSalesAgent, numbersSaid, dateOf, savesOf, plainDate, SYSTEM } from "./sales-agent.mjs"
 import { makeStandin, PEOPLE } from "./standin-salesforce.mjs"
 
 const now = () => new Date("2026-12-29T15:00:00Z") // a Tuesday
@@ -153,13 +153,21 @@ test("TypeSafe gets only what was taken from the conversation, with the day it w
   assert.equal(c.t.sure, 93); await c.say("no"); assert.ok(c.t.waiting === null)
 })
 
-test("TypeSafe holds the plan: a name of a person stays out, another plan than asked is not shown, and in doubt it says so", async () => {
+test("a weekday that was only named is the first one after today, whatever the model makes of it", async () => {
+  const on = (date) => plan({ note: "Visited.", task: { what: "Call them", date } })
+  const c = talk([on("2027-01-07"), on("2026-12-31")]); assert.match(await c.say("Restaurant Group visited. Remind me to call them on Thursday."), /on Thursday 31 December 2026/); assert.match(c.asked[1].user, /that is Thursday 31 December 2026, 2026-12-31/)
+  for (const [text, date] of [["next Thursday", "2027-01-07"], ["Thursday week", "2027-01-07"], ["Thursday 7 January", "2027-01-07"], ["Thursday in two weeks", "2027-01-07"], ["Thursday after New Year", "2027-01-07"], ["Tuesday", "2027-01-05"], ["tomorrow", "2026-12-30"]])
+    assert.match(await talk([on(date)]).say(`Restaurant Group visited. Call them ${text}.`), new RegExp(plainDate(date)), text)
+  // A correction counts, not what it corrects.
+  const d = talk([on("2027-01-07"), on("2026-12-31")]); await d.say("Restaurant Group visited, call them next Thursday"); assert.match(await d.say("No, this Thursday, the day after tomorrow."), /31 December 2026/)
+})
+
+test("TypeSafe holds the plan: a name of a person stays out, and a plan it doubts is shown with that doubt, without asking the model for another one", async () => {
   const named = plan({ note: "Spoke with Jan Peeters." }), good = plan({ note: "Spoke with the buyer." })
   const c = talk([named, good], { check: async ({ state }) => ({ asked: 0.9, person: /Peeters/.test(state.plan) ? 0.95 : 0.05 }) })
   assert.match(await c.say("Restaurant Group, spoke with Jan Peeters"), /Spoke with the buyer/)
   const d = talk([named, named, named], { check: async () => ({ asked: 0.9, person: 0.9 }) }); assert.match(await d.say("Restaurant Group, spoke with Jan Peeters"), /may not write down names/); assert.equal(d.t.waiting, null)
-  const e = talk([good, good, good], { check: async () => ({ asked: 0.1, person: 0 }) }); assert.match(await e.say("Restaurant Group: milk"), /do not think I understood/); assert.equal(e.t.waiting, null)
-  for (const check of [async () => ({ asked: 0.5, person: 0 }), async () => { throw new Error("down") }, null]) assert.match(await talk([good], { check }).say("Restaurant Group, spoke with the buyer"), /not sure that I understood you well/)
+  for (const check of [async () => ({ asked: 0.1, person: 0 }), async () => ({ asked: 0.5, person: 0 }), async () => { throw new Error("down") }, null]) assert.match(await talk([good], { check }).say("Restaurant Group, spoke with the buyer"), /not sure that I understood you well/)
 })
 
 test("the model never says that something was saved, and an unreadable reply costs one try", async () => {
