@@ -20,14 +20,14 @@ export const EFFORT = {
   "developer-land": "medium", "developer-change": "high",
   feasibility: "high", "rule-change": "high", "rules-agent": "high", "desk-talk": "high",
   "developer-draft": "high", assessor: "high", dashboard: "high", "spec-check": "high",
-  "code-explorer": "medium", ontology: "medium", "api-explorer": "medium", clients: "medium", attacker: "medium",
+  "code-explorer": "medium", ontology: "medium", "api-explorer": "medium", sales: "medium", clients: "medium", attacker: "medium",
 }
 /**
  * Agents that talk with people and run on the smaller model: with their adapted instructions it was as good as the
  * larger one, at a small part of the price. They still count on the budget for conversations (`large`), so the agents'
  * own background work cannot use up what a person needs. To put one back on the larger model, take its name out here.
  */
-export const ON_SMALL = ["translator", "wording", "triage", "visitor"]
+export const ON_SMALL = ["translator", "wording", "triage", "visitor", "sales"]
 /** Agents that run on either size of model: the thinking time per size. */
 const BY_SIZE = { "service-explorer": { large: "high", small: "medium" }, workshop: { large: "high", small: "medium" } }
 export const effortOf = (agent, large) => EFFORT[agent] ?? BY_SIZE[agent]?.[large ? "large" : "small"]

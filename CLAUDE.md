@@ -108,6 +108,9 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The agent has its own login, without a password. This server makes the key (`ati/wholesaler-key.json`, on the server only); Salesforce has the certificate, which ends five years after it was made. When the key file is gone, the new certificate has to be put in Salesforce again.
 - The account's address and the agent's name there stay out of this public repository: they are in `ati/examples/wholesaler/account.locked`, locked with `/ati/explore/key`.
 - Salesforce's terms: no monitoring of Salesforce. So no timer looks at it; `/ati/wholesaler/ready` asks only when somebody looks, and at most once in ten minutes.
+- `ati/sales-agent.mjs` is the agent a salesperson talks to. The model only makes a plan; code holds it to the limits, repeats it in its own words, and saves exactly that after a yes, all of it or none. The model sees only that salesperson's own customers. Nothing here can give the manager's yes: that happens in Salesforce.
+- `ati/standin-salesforce.mjs` refuses what the real account refuses, in its words. A rule that changes in wholesaler-example changes there too.
+- Before its model or instructions change: `node ati/sales-examples.mjs` (examples in `evals/models/sales-agent.json`). No names of people in that account: Salesforce's terms.
 
 ## Words
 - Text for people (tickets, mails, pages) says what is asked in plain words, links are real links, and a title is cut at a word, never inside one.
