@@ -58,7 +58,7 @@ export function makeSalesDesk({ real = null, check = null, ask, goOn = () => {},
     let there = null, why = ""
     // What was said and saved stands, also when Salesforce does not show its lists just now.
     try { there = x.people ? await insideReal({ ...real, ...x.people }) : inside(x.crm) } catch (error) { why = error.why ?? ""; log(`The wholesaler's page: ${String(error.message).slice(0, 300)}`) }
-    return { practice: !x.people, messages: x.t.messages, waiting: x.t.waiting?.n ?? null, inside: there, ...(why ? { why } : {}) }
+    return { practice: !x.people, messages: x.t.messages, waiting: x.t.waiting?.n ?? null, ...(x.t.sure !== undefined ? { sure: x.t.sure } : {}), inside: there, ...(why ? { why } : {}) }
   }
   /** The talk of this person in this account, or why it cannot open. */
   async function open(key, by, inReal) {

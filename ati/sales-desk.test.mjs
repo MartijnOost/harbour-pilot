@@ -54,6 +54,12 @@ test("what the agent may not read is refused, and the page says so in Salesforce
   const page = runPage(salesPage({ nonce: "n" }), { answer: () => talk({ inside: null, why: a.why }) }); await page.settle(); assert.match(page.$("deals").children[0].textContent, /refused it: INVALID_FIELD/)
 })
 
+test("the page says how sure TypeSafe was, and says it when it could not check", async () => {
+  const [, a] = await desk().d.act("a", "A", "say", { text: "Restaurant group, 20 milk at 10%" }); assert.equal(a.sure, 90)
+  for (const [sure, says] of [[90, /90% sure/], [null, /could not check/]]) { const page = runPage(salesPage({ nonce: "n" }), { answer: () => talk({ sure }) }); await page.settle(); assert.match(page.$("sure").textContent, says); assert.equal(page.$("sure").hidden, false) }
+  const none = runPage(salesPage({ nonce: "n" }), { answer: () => talk() }); await none.settle(); assert.equal(none.$("sure").hidden, true)
+})
+
 test("one thing at a time, a limit for a day, and nothing empty or endless", async () => {
   let go
   const { d } = desk({ perDay: 2, ask: () => new Promise((r) => { go = () => r({ text: PLAN }) }) })
