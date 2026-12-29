@@ -45,6 +45,12 @@ Is that right?`)
   assert.equal(c.crm.db.Opportunity.length, 1, "a second yes saves nothing")
 })
 
+test("words that mean something to Salesforce's save are saved as they were repeated", async () => {
+  const c = talk([plan({ deal: "new", lines: [milk], note: "They wrote @{deal.id} and @ {line0.id}", task: { what: "Ask about @{note.id}", date: "2026-12-31" } })])
+  assert.match(await c.say("Restaurant Group, new deal, 20 milk at 8%, note what they wrote, ask Thursday"), /"They wrote \(deal\.id\} and \(line0\.id\}"/)
+  await c.say("yes"); assert.deepEqual(c.crm.db.Task.map((x) => x.Description ?? x.Subject), ["They wrote (deal.id} and (line0.id}", "Ask about (note.id}"])
+})
+
 test("a no, a yes with nothing waiting, and a yes to an older plan save nothing", async () => {
   const c = talk([plan({ note: "They were closed." }), ask("What shall I write down?"), plan({ note: "They were closed today." })])
   await c.say("Visited the Restaurant Group, they were closed"); assert.match(await c.say("no"), /nothing is saved/)
