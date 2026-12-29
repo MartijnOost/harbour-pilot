@@ -87,11 +87,42 @@ or with a plan:
 {"say": "", "plan": {"customer": "C1", "deal": "D1, or new; null without a price request", "lines": [{"product": "P1", "quantity": 20, "discount": 10}], "note": "", "task": {"what": "Call them about the oranges", "date": "2027-03-16"}}}
 In "lines", quantity null means: as it is on the deal. In a plan without a price request "lines" is []. Without a note "note" is "". Without a task "task" is null.`
 
-const CHECKS = {
-  asked: {
-    q: "`conversation` is what a salesperson and their agent said. `plan` is what the agent took from it to write down. Customers and products stand there under their full names, and a day as a date; `today` is the day of the conversation. Does the plan match what the salesperson asked for?",
-    true: "The customer, the products, the quantities, the discounts, the note and the task are what the salesperson said, also when they said it in a short answer to a question of the agent.",
-    false: "The plan has another customer, product, quantity, discount, note or task than the salesperson said, or leaves out one they asked for.",
+/**
+ * What TypeSafe is asked: one small question for each part that is in the plan, and one for what is not. One question over the whole
+ * plan gave 42% for a right plan (29 Dec 2026), and could not say which part it doubted. `part` is how the page calls it.
+ * `turn`: here a yes means that something is wrong.
+ */
+const READ = "`conversation` is what a salesperson and their agent said, up to now. `plan` is what the agent will write down."
+export const CHECKS = {
+  customer: {
+    part: "the customer",
+    q: `${READ} Is the customer in \`plan\` the one the salesperson talks about?`,
+    true: "The salesperson means this customer, also when they said a shorter or everyday name, or picked it in answer to a question of the agent.",
+    false: "The salesperson talks about another customer.",
+  },
+  price: {
+    part: "the price request",
+    q: `${READ} Are the products, the quantities and the discounts in \`plan\` the ones the salesperson wants now?`,
+    true: "Each product, quantity and discount is what the salesperson said or agreed to. A shorter name for a product, a number in words, a number given in answer to a question of the agent, and a later number that replaces an earlier one all count. What stands there as already on the deal does not have to be said.",
+    false: "A product, a quantity or a discount is another one than the salesperson wants now.",
+  },
+  note: {
+    part: "the note",
+    q: `${READ} Does the note in \`plan\` say only what the salesperson told?`,
+    true: "The note holds what the salesperson told, possibly shorter or in tidier words, or with a role in the place of a person's name.",
+    false: "The note says something the salesperson did not tell, or something else than they told.",
+  },
+  task: {
+    part: "the task",
+    q: `${READ} Is the task in \`plan\` the reminder the salesperson wants, on the day they want?`,
+    true: "The salesperson wants to be reminded of this, or wants to do it later, and the day is the one they named, counted from `today`. That the task also names the customer, or what the call is about, is fine.",
+    false: "The salesperson did not ask for this task, wants something else to be done, or named another day.",
+  },
+  missing: {
+    part: "whether something is missing", turn: true,
+    q: `${READ} Did the salesperson ask for a price, a note or a reminder that is not in \`plan\`?`,
+    true: "The salesperson asked for a price request, a note or a reminder, and it is not in the plan, and they did not take it back.",
+    false: "Everything the salesperson asked for is in the plan. That they told where they were or how it went is not something they asked for.",
   },
   person: {
     q: "Does the note or the task in `plan` hold a person's name, phone number or e-mail address? The name of a company or a role such as the buyer is not a person's name.",
@@ -207,7 +238,7 @@ export function repeat(plan) {
   }
   if (plan.note) out.push(`- A note: "${plan.note}"`)
   if (plan.task) out.push(`- A task for you: ${plan.task.what}, on ${plainDate(plan.task.date)}.`)
-  return `${out.join("\n")}\n${plan.unsure ? "I am not sure that I understood you well, so please read it closely. " : ""}Is that right?`
+  return `${out.join("\n")}\n${!plan.unsure?.length ? "" : plan.unsure[0] === "all of it" ? "I could not have this checked, so please read it closely. " : `I am not sure about ${plan.unsure.join(" and ")}, so please read that closely. `}Is that right?`
 }
 
 /**
@@ -216,10 +247,17 @@ export function repeat(plan) {
  */
 export const takenFrom = (plan) => [
   `Customer: ${plan.customer.name}`,
-  ...plan.lines.map((l) => `Price request: ${l.quantity} x ${l.product.name}, ${l.discount}% discount`),
+  ...plan.lines.map((l) => `Price request: product "${l.product.name}"; how many: ${l.quantity}${l.was?.quantity === l.quantity ? " (already on the deal)" : ""}; discount: ${l.discount}%${l.was?.discount === l.discount ? " (already on the deal)" : ""}`),
   ...(plan.note ? [`Note: ${plan.note}`] : []),
-  ...(plan.task ? [`Task: ${plan.task.what}, on ${plainDate(plan.task.date)}`] : []),
+  ...(plan.task ? [`Task: ${plan.task.what}. Day: ${plainDate(plan.task.date)}, ${((n) => n === 0 ? "today" : n === 1 ? "tomorrow" : `${n} days after today`)((Date.parse(plan.task.date) - Date.parse(plan.today)) / 864e5)}`] : []),
 ].join("\n")
+/** The questions that fit this plan. */
+const checksOf = (plan) => Object.fromEntries(Object.entries(CHECKS).filter(([id]) => id === "price" ? plan.lines.length : id === "note" || id === "task" ? plan[id] : true))
+/** How sure TypeSafe is of each part, from 0 to 100, or null when it did not answer all of them. */
+function surenessOf(plan, p) {
+  const parts = Object.entries(checksOf(plan)).filter(([id]) => id !== "person").map(([id, c]) => ({ part: c.part, sure: typeof p?.[id] === "number" ? Math.round((c.turn ? 1 - p[id] : p[id]) * 100) : null }))
+  return parts.every((x) => x.sure !== null) ? parts : null
+}
 
 /** The calls that save a plan. They go in one go, and Salesforce takes all of them or none. */
 export function savesOf(plan, { salesperson, manager }) {
@@ -293,15 +331,15 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
       if (held.again) { note = held.again; continue }
       const plan = held.plan
       let p = null
-      if (check) try { p = await check({ state: { today: plainDate(today), conversation: t.messages.slice(-24).map((m) => `${m.who === "you" ? "Salesperson" : "Agent"}: ${m.text}`).join("\n").slice(-6000), plan: takenFrom(plan) }, questions: CHECKS }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
-      t.sure = typeof p?.asked === "number" ? Math.round(p.asked * 100) : null
+      if (check) try { p = await check({ state: { today: plainDate(today), conversation: t.messages.slice(-24).map((m) => `${m.who === "you" ? "Salesperson" : "Agent"}: ${m.text}`).join("\n").slice(-6000), plan: takenFrom(plan) }, questions: checksOf(plan) }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
+      t.sure = surenessOf(plan, p)
       if ((p?.person ?? 0) >= SURE) {
         if (n < TRIES - 1) { note = "The note or the task names a person, or holds a phone number or an address. Leave that out."; continue }
         return say(t, "I may not write down names of people, phone numbers or e-mail addresses here. Tell it to me without them.")
       }
       // In doubt a person decides: the plan is shown, with the doubt, and nothing is saved without their yes. Sending it back to the
       // model most likely made a right plan wrong in the first real try: the model alone gave the right date every time (29 Dec 2026).
-      plan.unsure = typeof p?.asked !== "number" || p.asked < SURE
+      plan.unsure = t.sure ? t.sure.filter((x) => x.sure < SURE * 100).map((x) => x.part) : ["all of it"]
       t.plans = (t.plans ?? 0) + 1
       t.waiting = { n: t.plans, plan, raw: next.plan }
       return say(t, repeat(plan))

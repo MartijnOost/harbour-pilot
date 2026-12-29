@@ -9,7 +9,7 @@ import { runPage } from "./page-harness.mjs"
 
 const now = () => new Date("2026-12-29T15:00:00Z")
 const PLAN = JSON.stringify({ say: "", plan: { customer: "C2", deal: "new", lines: [{ product: "P8", quantity: 20, discount: 10 }], note: "", task: null } })
-const desk = (more = {}) => { const saved = []; return { saved, d: makeSalesDesk({ now, ask: async () => ({ text: PLAN }), check: async () => ({ asked: 0.9, person: 0 }), saved: (x) => saved.push(x), ...more }) } }
+const desk = (more = {}) => { const saved = []; return { saved, d: makeSalesDesk({ now, ask: async () => ({ text: PLAN }), check: async () => ({ customer: 0.9, price: 0.8, note: 0.9, task: 0.9, missing: 0.1, person: 0 }), saved: (x) => saved.push(x), ...more }) } }
 
 test("a plan is saved after a yes, in the practice account of that person only", async () => {
   const { d, saved } = desk()
@@ -55,8 +55,8 @@ test("what the agent may not read is refused, and the page says so in Salesforce
 })
 
 test("the page says how sure TypeSafe was, and says it when it could not check", async () => {
-  const [, a] = await desk().d.act("a", "A", "say", { text: "Restaurant group, 20 milk at 10%" }); assert.equal(a.sure, 90)
-  for (const [sure, says] of [[90, /90% sure/], [null, /could not check/]]) { const page = runPage(salesPage({ nonce: "n" }), { answer: () => talk({ sure }) }); await page.settle(); assert.match(page.$("sure").textContent, says); assert.equal(page.$("sure").hidden, false) }
+  const [, a] = await desk().d.act("a", "A", "say", { text: "Restaurant group, 20 milk at 10%" }); assert.deepEqual(a.sure.find((x) => x.part === "the price request"), { part: "the price request", sure: 80 })
+  for (const [sure, says] of [[[{ part: "the task", sure: 90 }, { part: "whether something is missing", sure: 80 }], /the task 90%, nothing is missing 80%/], [null, /could not check/]]) { const page = runPage(salesPage({ nonce: "n" }), { answer: () => talk({ sure }) }); await page.settle(); assert.match(page.$("sure").textContent, says); assert.equal(page.$("sure").hidden, false) }
   const none = runPage(salesPage({ nonce: "n" }), { answer: () => talk() }); await none.settle(); assert.equal(none.$("sure").hidden, true)
 })
 

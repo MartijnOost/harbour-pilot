@@ -82,7 +82,7 @@ function draw() {
   if (last) last.scrollIntoView({ block: 'nearest' });
   $('ask').hidden = state.waiting === null;
   $('sure').hidden = state.sure === undefined || !state.messages.length || state.messages[state.messages.length - 1].who !== 'agent';
-  $('sure').textContent = state.sure === null ? 'TypeSafe could not check this plan.' : 'TypeSafe held the plan against what you said: ' + state.sure + '% sure that it matches.';
+  $('sure').textContent = state.sure === null ? 'TypeSafe could not check this plan.' : 'TypeSafe held the plan against what you said. How sure it is of each part: ' + (state.sure || []).map(function (x) { return x.part.replace('whether something is missing', 'nothing is missing') + ' ' + x.sure + '%'; }).join(', ') + '.';
   const real = state.practice === false;
   account = real ? 'real' : 'practice';
   $('where').textContent = real ? 'You are in the real Salesforce account of the made-up company. What you say yes to is saved there and stays there.' : 'You are in a practice account of your own, with the same rules as the Salesforce account. Nothing here goes to Salesforce.';
