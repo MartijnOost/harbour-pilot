@@ -2,6 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { all, askOf, EXAMPLES, wrongIn } from "./model-examples.mjs"
 import { EFFORT, ON_SMALL } from "./model.mjs"
+import { EXAMPLES as SALES } from "./sales-examples.mjs"
 
 const example = (id) => all().find((x) => x.id === id)
 const wrong = (id, reply) => wrongIn(example(id), JSON.stringify(reply))
@@ -11,7 +12,7 @@ test("every example can be asked, says in plain words what is right, and says wh
   assert.equal(new Set(ids).size, ids.length); assert.equal(EXAMPLES.change.length, 12); assert.equal(all().length, 80)
   for (const x of [...all(), ...EXAMPLES.change]) { assert.equal(typeof x.confirmed, "boolean", x.id); assert.ok(x.plain && x.expect, x.id) }
   for (const x of all()) { const a = askOf(x); assert.ok(EFFORT[a.agent] && a.system.length > 100, x.id); assert.equal(typeof wrongIn(x, "no json"), "string") }
-  assert.deepEqual([...new Set(all().map((x) => askOf(x).agent))].sort(), [...ON_SMALL].sort(), "every agent on the smaller model has examples")
+  assert.deepEqual([...new Set([...all().map((x) => askOf(x).agent), ...(SALES.length ? ["sales"] : [])])].sort(), [...ON_SMALL].sort(), "every agent on the smaller model has examples")
 })
 
 test("a reply by mail: what the person wrote wins over the draft, and a thank-you chooses nothing", () => {
