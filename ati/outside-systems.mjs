@@ -48,7 +48,12 @@ export function makeKeys({ file }) {
     writeFileSync(file, made.export({ type: "pkcs8", format: "pem" }), { mode: 0o600 })
     return (secret = made)
   }
+  /** What one lock holds, or null when it was made for another key. */
+  const openOne = (lock) => {
+    try { return JSON.parse(privateDecrypt({ key: mine(), padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(lock, "base64")).toString("utf8")) } catch { return null }
+  }
   return {
+    openOne,
     open: () => createPublicKey(mine()).export({ type: "spki", format: "pem" }),
     /** Opens the lines of an example server: a name and a locked login on each. A line for another key is left out. */
     unlock(text) {
@@ -56,10 +61,8 @@ export function makeKeys({ file }) {
       for (const line of String(text).split("\n")) {
         const m = /^([a-z]+) ([A-Za-z0-9+/=]{100,1000})$/.exec(line.trim())
         if (!m) continue
-        try {
-          const l = JSON.parse(privateDecrypt({ key: mine(), padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: "sha256" }, Buffer.from(m[2], "base64")).toString("utf8"))
-          if (typeof l.name === "string" && typeof l.password === "string") out[m[1]] = { name: l.name, password: l.password }
-        } catch { /* locked for another key */ }
+        const l = openOne(m[2])
+        if (typeof l?.name === "string" && typeof l.password === "string") out[m[1]] = { name: l.name, password: l.password }
       }
       return out
     },
