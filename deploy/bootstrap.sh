@@ -83,8 +83,7 @@ write_units
 systemctl enable harbour-api harbour-shop harbour-ati >/dev/null
 
 step "starting the web server"
-# The Caddyfile is written for the first Harbour; a copy gets its own address in it.
-sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile
+web_addresses
 systemctl enable caddy >/dev/null && systemctl restart caddy
 
 cat > /etc/cron.d/harbour <<CRON

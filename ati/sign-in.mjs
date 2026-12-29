@@ -60,7 +60,7 @@ export function makeSignIn({
 
   return {
     /** Asks for a link. The answer says what happened. */
-    async ask(name) {
+    async ask(name, { at = base, place = "Harbour's control room" } = {}) {
       const who = lower(name)
       if (!who || who.length > 40) return { status: 400, message: "Give the name you are named under." }
       if (!knows(who)) return { status: 404, message: `Nobody is named “${who}” here. Type the name as an admin added it under “People and roles”.` }
@@ -74,11 +74,11 @@ export function makeSignIn({
       catch { return { status: 500, message: "The link could not be kept on this server, so no mail was sent." } }
       const sent = await mail({
         kind: "triage",
-        subject: "[Sign-in] A sign-in link for the control room",
+        subject: `[Sign-in] A sign-in link for ${place.replace("Harbour's", "the")}`,
         text: [
-          `Someone asked to sign in to Harbour's control room as "${who}".`,
+          `Someone asked to sign in to ${place} as "${who}".`,
           "",
-          `Sign in: ${base}/ati/signin#t=${token}`,
+          `Sign in: ${at}/ati/signin#t=${token}`,
           "",
           `The link works once, for ${minutes} minutes. It signs in the browser that opens it, for ${days} days.`,
           "Was this not you? Then do nothing: without this link nobody is signed in.",
@@ -153,17 +153,21 @@ const NO = {
  * Every click shows at once that it was taken (the button says what is happening) and ends in a box that says
  * what was done: green when it worked, red when it did not. After asking for a link the form makes way for
  * what to do next, so the screen is never the same as before the click.
+ *
+ * @param other  for a page on an address of its own: { name, home, control }. Then it goes on to that page, and what
+ *               belongs to Harbour leads to the control room's address.
  */
-export function signInPage({ style = "", nonce = "", microsoft = false, mail = true, services = {} } = {}) {
+export function signInPage({ style = "", nonce = "", microsoft = false, mail = true, services = {}, other = null } = {}) {
+  const place = other ? other.name : "Harbour", control = esc(other?.control ?? "")
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
-<title>Sign in · Harbour</title><style>${style}
+<title>Sign in · ${esc(place)}</title><style>${style}
 .narrow{max-width:34rem}.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:.6rem}.row input,.row select{flex:1;min-width:12rem;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;font:inherit}
 .said{font-size:15px;margin:12px 0 0}.said.busy{background:#22303a;color:#bcd7ea}.said.bad{background:#3a2222;color:#f2b8b8}
 .part{margin-top:18px;padding-top:14px;border-top:1px solid #26302c}
 .steps{margin:12px 0 0;padding-left:20px}.steps li{margin-bottom:6px}.btn[disabled]{opacity:.6;cursor:progress}</style></head>
 <body><div class="page narrow">
-<header class="top"><div><span class="brand">Sign in</span><span class="muted">Harbour · control room</span></div></header>
+<header class="top"><div><span class="brand">Sign in</span><span class="muted">${other ? esc(place) : "Harbour · control room"}</span></div></header>
 <section class="card"><h1 id="head">Sign in</h1><p id="state" class="soft">One moment.</p>
 <div id="ask" hidden>
 ${microsoft ? `<div class="row"><a id="ms" class="btn" href="/ati/signin/microsoft/start">Sign in with Microsoft</a></div>
@@ -171,15 +175,15 @@ ${microsoft ? `<div class="row"><a id="ms" class="btn" href="/ati/signin/microso
 ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small">${microsoft ? "Or by mail: the name you are known under" : "The name you are named under"}</label>
 <div class="row"><input id="name" autocomplete="off" maxlength="40"><button id="send" class="btn${microsoft ? " plain" : ""}">Mail me a sign-in link</button></div>
 <p class="tiny muted">The link goes to the team's mailbox. It works once, for 15 minutes, and keeps this browser signed in for 30 days.</p></div>` : ""}</div>
-<div id="sent" hidden><ol class="steps"><li>Open the mail “[Sign-in] A sign-in link for the control room” in the team's mailbox.</li><li>Open its link within 15 minutes, in this browser.</li></ol>
+<div id="sent" hidden><ol class="steps"><li>Open the mail “[Sign-in] A sign-in link for ${other ? esc(place) : "the control room"}” in the team's mailbox.</li><li>Open its link within 15 minutes, in this browser.</li></ol>
 <p class="tiny muted">No mail after a minute? Look in the spam folder of that mailbox.</p>
 <div class="row"><button id="again" class="btn plain">Ask again</button></div></div>
-<div id="in" hidden><div class="row"><a id="go" class="btn" href="/ati/control">Go on</a><a id="people" class="btn plain" href="/ati/people" hidden>People and roles</a><button id="out" class="btn plain">Sign out</button></div>
+<div id="in" hidden><div class="row"><a id="go" class="btn" href="${other ? esc(other.home) : "/ati/control"}">Go on</a><a id="people" class="btn plain" href="${control}/ati/people" hidden>People and roles</a><button id="out" class="btn plain">Sign out</button></div>
 <div id="looking" class="part" hidden><label for="as" class="small">See Harbour as another role, on this browser</label>
 <div class="row"><select id="as"><option value="">Yourself: super admin</option><option value="admin">Admin</option>${Object.entries(services).map(([id, label]) => `<option value="member:${esc(id)}">Team member, ${esc(label)}</option>`).join("")}<option value="reader">Reader</option></select><button id="look" class="btn plain">Look</button></div></div></div>
 <p id="said" class="said" role="status" aria-live="polite" hidden></p>
 </section>
-<p class="small"><a href="/ati/control">Control room</a> · <a href="/ati/public">The rules in force and recent requests, without signing in</a></p></div>
+<p class="small"><a href="${control}/ati/control">${other ? "Harbour's control room" : "Control room"}</a>${other ? "" : ` · <a href="/ati/public">The rules in force and recent requests, without signing in</a>`}</p></div>
 <script nonce="${esc(nonce)}">
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -190,9 +194,9 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
   const mark = () => { try { localStorage.setItem(KEY, BY_COOKIE); } catch {} };
   // Where to go on to: only a page of this server.
   const to = new URLSearchParams(location.search).get("to");
-  const next = to && /^\\/ati\\/[A-Za-z0-9/?=&_.-]*$/.test(to) ? to : null;
+  const next = to && /^\\/ati\\/[A-Za-z0-9/?=&_.-]*$/.test(to) ? to : ${other ? JSON.stringify(other.home) : "null"};
   if (next) $("go").href = next;
-  if (next && $("ms")) $("ms").href = "/ati/signin/microsoft/start?to=" + encodeURIComponent(next);
+  if (to && next === to && $("ms")) $("ms").href = "/ati/signin/microsoft/start?to=" + encodeURIComponent(next);
   // The box that says what is happening (busy), what was done (ok) or what went wrong (bad).
   const say = (kind, line) => { $("said").className = "said " + kind; $("said").textContent = line; $("said").hidden = !line; };
   const show = (part, head, state) => { for (const id of ["ask", "sent", "in"]) $(id).hidden = id !== part; $("head").textContent = head; $("state").textContent = state; };
@@ -201,7 +205,7 @@ ${mail ? `<div${microsoft ? ' class="part"' : ""}><label for="name" class="small
   const inside = (p) => {
     show("in", "Signed in as " + p.name, p.as ? "You are looking as another role. " + (MAY[p.role] || "") : p.role ? MAY[p.role] || "This browser is signed in." : p.role === null ? "You have no role yet. Ask an admin to give you one under “People and roles”." : "This browser is signed in.");
     $("people").hidden = !p.admin;
-    $("looking").hidden = !(p.super || p.as);
+    $("looking").hidden = ${other ? "true" : "!(p.super || p.as)"};
     if (p.as) $("as").value = p.as.role + (p.as.services && p.as.services[0] ? ":" + p.as.services[0] : "");
   };
   // On to the page that was asked for, for someone who just came in and may read it.

@@ -1,0 +1,6 @@
+
+# Only on the first Harbour, never on a copy: the agent of the made-up food wholesaler has an address of its own
+# (Martijn, 29 Dec 2026). The same server as ATI answers; on this address it shows that page and its sign-in, nothing else.
+wholesaler.transformaitive.com {
+	reverse_proxy 127.0.0.1:9100
+}

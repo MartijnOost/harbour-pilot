@@ -30,7 +30,7 @@ export function makeMicrosoft({ tenant = "", app = "", addresses = [], base = ""
   // Only on an address that is registered at Microsoft: a guest copy or a developer's machine has no such button.
   const on = UUID.test(tenant) && UUID.test(app) && addresses.includes(base)
   const issuer = `${HOST}/${tenant}/v2.0`
-  const back = `${base}/ati/signin/microsoft`
+  const back = (at) => `${at}/ati/signin/microsoft`
   const starts = new Map() // state -> { nonce, to, until }
   let keys = null
 
@@ -66,14 +66,15 @@ export function makeMicrosoft({ tenant = "", app = "", addresses = [], base = ""
 
   return {
     on,
-    /** Sends the browser to Microsoft: where to, and the cookie that ties the answer to this browser. */
-    start(to = null) {
+    /** Sends the browser to Microsoft from one of our registered addresses, and back to that one: where to, and the cookie that ties the answer to this browser. */
+    start(to = null, at = base) {
+      if (!addresses.includes(at)) throw new Error("that address is not registered at Microsoft")
       const t = now().getTime()
       for (const [k, v] of starts) if (v.until <= t) starts.delete(k)
       if (starts.size >= 500) starts.delete(starts.keys().next().value)
       const state = newKey(), nonce = newKey()
       starts.set(state, { nonce, to: safeTo(to), until: t + minutes * 60e3 })
-      const ask = new URLSearchParams({ client_id: app, response_type: "id_token", redirect_uri: back, response_mode: "form_post", scope: "openid profile", state, nonce })
+      const ask = new URLSearchParams({ client_id: app, response_type: "id_token", redirect_uri: back(at), response_mode: "form_post", scope: "openid profile", state, nonce })
       // Microsoft's answer is posted from its own site, so this one cookie has to travel along from there.
       return { location: `${HOST}/${tenant}/oauth2/v2.0/authorize?${ask}`, cookie: `${STATE_COOKIE}=${state}; Path=/; Max-Age=${minutes * 60}; HttpOnly; Secure; SameSite=None` }
     },
