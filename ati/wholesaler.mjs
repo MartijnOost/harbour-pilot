@@ -36,7 +36,7 @@ export function certificateFor(privateKey, { name, from, until }) {
  * @param goOn   throws while a person has stopped all agents; asked before every call
  */
 export function makeWholesaler({ file, keys, locked = LOCKED, goOn = () => {}, fetchFn = fetch, now = () => new Date(), log = () => {} }) {
-  let kept = null, token = null, last = null, busy = null
+  let kept = null, token = null, last = null, busy = null, named = null
   const mine = () => {
     if (kept) return kept
     if (existsSync(file)) return (kept = JSON.parse(readFileSync(file, "utf8")))
@@ -98,5 +98,19 @@ export function makeWholesaler({ file, keys, locked = LOCKED, goOn = () => {}, f
       return (last = { ...state, checked: now().toISOString() })
     })().finally(() => { busy = null }))
   }
-  return { certificate: () => mine().certificate, call, ready }
+  /** The logins of the salesperson and the sales manager there. They are named like the agent's own, which stands in the locked file. */
+  async function people() {
+    if (named) return named
+    const a = account(), at = a?.login?.split("@")[1]
+    if (!/^[\w.-]+$/.test(at ?? "")) throw new Error("the account is not set up yet")
+    const name = { sales: `sales@${at}`, manager: `manager@${at}` }
+    const r = await call("GET", `/query?q=${encodeURIComponent(`SELECT Id, Username FROM User WHERE IsActive = true AND Username IN ('${name.sales}', '${name.manager}')`)}`)
+    if (!r.ok) throw new Error(`Salesforce did not give the logins (${r.status})`)
+    const found = Object.fromEntries(Object.entries(name).map(([who, n]) => [who, r.json?.records?.find((x) => x.Username === n)]))
+    if (!found.sales || !found.manager) throw new Error("the login of the salesperson or the sales manager is not there, or is switched off")
+    return (named = { sales: { id: found.sales.Id }, manager: { id: found.manager.Id } })
+  }
+  /** Where a person opens a record there. */
+  const link = (id) => `${account().address}/${encodeURIComponent(id)}`
+  return { certificate: () => mine().certificate, call, ready, people, link }
 }
