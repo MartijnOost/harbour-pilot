@@ -6,7 +6,8 @@
  *      so another salesperson's customer is not there to be chosen.
  *   2  The model asks back, or makes a plan. It cannot save anything.
  *   3  Code holds the plan to what must be exact: the customer, the product, the numbers, the date, the limits.
- *   4  TypeSafe says whether the plan is what was asked, and whether it names a person: this account may hold no personal data.
+ *   4  TypeSafe says how sure it is that the plan is what was asked; a doubt is said with the plan. A plan that names a person is
+ *      held back: this account may hold no personal data.
  *   5  Code repeats the plan in its own words. The salesperson says yes to exactly that, or no.
  *   6  Code saves that plan, all of it or none, and says what Salesforce answered.
  *
@@ -16,7 +17,7 @@ import { callModel } from "./model.mjs"
 import { parse } from "./service-explorer.mjs"
 
 export const MOST = 15, FREE = 8
-const SURE = 0.7, UNSURE = 0.3, ROOT = "/services/data/v68.0/sobjects"
+const SURE = 0.7, ROOT = "/services/data/v68.0/sobjects"
 const DAY = 864e5, TRIES = 3
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
 /** Words of a person for Salesforce. There "@{…}" points at another part of the same save, so it would save something else than was repeated. */
@@ -41,6 +42,18 @@ export function numbersSaid(text) {
   }
   if (/\bhalf\b/.test(t)) out.push(50)
   return out
+}
+
+const WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"]
+/**
+ * The first day after today with this weekday, when the salesperson said only that weekday. With "next", a week, a month or a number
+ * near it they may mean another one, so then code leaves the date to what was repeated and their yes.
+ */
+export function dayMeant(messages, date, today) {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay()
+  const said = messages.filter((m) => m.who === "you").map((m) => m.text.toLowerCase()).filter((x) => new RegExp(`\\b${WEEKDAYS[day]}\\b`).test(x)).at(-1)
+  if (!said || new RegExp(`\\b(next|weeks?|after|following)\\s+(\\w+\\s+)?${WEEKDAYS[day]}|${WEEKDAYS[day]}\\s+(\\w+\\s+)?(\\d|week|next|after)|\\b(in|next|week|month)\\b[^.]*\\bweeks?\\b|\\b(january|february|march|april|may|june|july|august|september|october|november|december)\\b`).test(said)) return null
+  for (let i = 1; i <= 7; i++) if (new Date(`${later(today, i)}T12:00:00Z`).getUTCDay() === day) return later(today, i)
 }
 
 const YES = /^(yes|yep|yeah|ok|okay|sure|correct|right|exactly|go ahead|do it|save it|that'?s right|that is right|ja)([ ,.!]+(yes|please|correct|right|go ahead|do it|save it|save that|that'?s right|that is right|thanks|thank you))*[ .!]*$/i
@@ -71,7 +84,7 @@ You may answer a question about what you were given. Never say that you saved, a
 Reply with only strict JSON (double quotes, no comments, no markdown):
 {"say": "your question or answer, at most 50 words; empty when you give a plan", "plan": null}
 or with a plan:
-{"say": "", "plan": {"customer": "C1", "deal": "D1, or new; null without a price request", "lines": [{"product": "P1", "quantity": 20, "discount": 10}], "note": "", "task": {"what": "Call them about the oranges", "date": "2027-01-07"}}}
+{"say": "", "plan": {"customer": "C1", "deal": "D1, or new; null without a price request", "lines": [{"product": "P1", "quantity": 20, "discount": 10}], "note": "", "task": {"what": "Call them about the oranges", "date": "2027-03-16"}}}
 In "lines", quantity null means: as it is on the deal. In a plan without a price request "lines" is []. Without a note "note" is "". Without a task "task" is null.`
 
 const CHECKS = {
@@ -176,6 +189,8 @@ export function checkPlan(raw, { data, messages, today }) {
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return say(`On which day: ${what}?`)
     if (date < today) return say(`${plainDate(date)} is past already. On which day: ${what}?`)
     if (date > later(today, 366)) return say(`${plainDate(date)} is more than a year away. Is that the day you mean?`)
+    const meant = dayMeant(messages, date, today)
+    if (meant && meant !== date) return again(`The salesperson said the weekday only: that is ${plainDate(meant)}, ${meant}. Give the same plan with that date.`)
     task = { what, date }
   }
   if (!lines.length && !note && !task) return again("There is nothing in the plan. Ask what is missing, or answer.")
@@ -278,16 +293,14 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
       if (held.again) { note = held.again; continue }
       const plan = held.plan
       let p = null
-      if (check) try { p = await check({ state: { today: plainDate(today), conversation: talk.slice(-6000), plan: takenFrom(plan) }, questions: CHECKS }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
+      if (check) try { p = await check({ state: { today: plainDate(today), conversation: t.messages.slice(-24).map((m) => `${m.who === "you" ? "Salesperson" : "Agent"}: ${m.text}`).join("\n").slice(-6000), plan: takenFrom(plan) }, questions: CHECKS }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
       t.sure = typeof p?.asked === "number" ? Math.round(p.asked * 100) : null
       if ((p?.person ?? 0) >= SURE) {
         if (n < TRIES - 1) { note = "The note or the task names a person, or holds a phone number or an address. Leave that out."; continue }
         return say(t, "I may not write down names of people, phone numbers or e-mail addresses here. Tell it to me without them.")
       }
-      if (typeof p?.asked === "number" && p.asked <= UNSURE) {
-        if (n < TRIES - 1) { note = "The plan is not what the salesperson asked. Read the conversation again: leave out what they did not say, and nothing they did."; continue }
-        return say(t, "I do not think I understood you well, so I wrote nothing down. Can you say it in other words?")
-      }
+      // In doubt a person decides: the plan is shown, with the doubt, and nothing is saved without their yes. Sending it back to the
+      // model most likely made a right plan wrong in the first real try: the model alone gave the right date every time (29 Dec 2026).
       plan.unsure = typeof p?.asked !== "number" || p.asked < SURE
       t.plans = (t.plans ?? 0) + 1
       t.waiting = { n: t.plans, plan, raw: next.plan }
