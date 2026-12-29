@@ -46,6 +46,14 @@ test("a real account that is not there or does not answer: nothing is done, and 
   assert.equal(a.saved, true); assert.equal(a.inside, null)
 })
 
+test("what the agent may not read is refused, and the page says so in Salesforce's words", async () => {
+  const { crm, real } = account(), no = await crm.call("GET", `/query?q=${encodeURIComponent("SELECT Id, Description FROM Account WHERE OwnerId = 'x'")}`)
+  assert.equal(no.status, 400); assert.equal(no.json[0].errorCode, "INVALID_FIELD")
+  const { d } = desk({ real: { ...real, call: async () => no } }), [, a] = await d.view("m", "M", { real: true }); assert.equal(a.inside, null); assert.match(a.why, /^INVALID_FIELD: No such column 'Description'/)
+  assert.match((await d.act("m", "M", "say", { text: "x" }, { real: true }))[1].messages.at(-1).text, /refused what I asked it, so nothing was saved/)
+  const page = runPage(salesPage({ nonce: "n" }), { answer: () => talk({ inside: null, why: a.why }) }); await page.settle(); assert.match(page.$("deals").children[0].textContent, /refused it: INVALID_FIELD/)
+})
+
 test("one thing at a time, a limit for a day, and nothing empty or endless", async () => {
   let go
   const { d } = desk({ perDay: 2, ask: () => new Promise((r) => { go = () => r({ text: PLAN }) }) })

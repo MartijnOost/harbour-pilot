@@ -87,23 +87,29 @@ const CHECKS = {
   },
 }
 
+/** An answer that is not what was asked, as an error: with Salesforce's own reason, which is on the page of the account's owner and in the log. */
+export function refusal(r, what) {
+  const said = [r.json].flat()[0], why = said?.errorCode ? clip(`${said.errorCode}: ${said.message ?? ""}`, 240) : ""
+  return Object.assign(new Error(`Salesforce did not give ${what} (${r.status})${why ? `, ${why}` : ""}`), { why })
+}
+
 /** What Salesforce holds for this salesperson, each with a short reference for the model. Only their own customers are asked for. */
 export async function lookUp(call, salesperson) {
   if (!ID.test(salesperson?.id ?? "")) throw new Error("the salesperson has no login in Salesforce")
   const rows = async (soql) => {
     const r = await call("GET", `/query?q=${encodeURIComponent(soql)}`)
-    if (!r.ok || !Array.isArray(r.json?.records)) throw new Error(`Salesforce did not give what was asked (${r.status})`)
+    if (!r.ok || !Array.isArray(r.json?.records)) throw refusal(r, "what was asked")
     if (r.json.done === false) throw new Error("Salesforce has more than fits in one answer")
     return r.json.records
   }
   const own = `'${salesperson.id}'`
   const [customers, deals, prices] = await Promise.all([
-    rows(`SELECT Id, Name, Description FROM Account WHERE OwnerId = ${own} ORDER BY Name`),
+    rows(`SELECT Id, Name FROM Account WHERE OwnerId = ${own} ORDER BY Name`),
     rows(`SELECT Id, Name, StageName, AccountId, Approved_discount__c, (SELECT Id, PricebookEntryId, Quantity, Discount FROM OpportunityLineItems) FROM Opportunity WHERE IsClosed = false AND Account.OwnerId = ${own} ORDER BY CreatedDate`),
     rows("SELECT Id, UnitPrice, Pricebook2Id, Product2.Name FROM PricebookEntry WHERE Pricebook2.IsStandard = true AND IsActive = true ORDER BY Product2.Name"),
   ])
   const P = prices.map((p, i) => ({ ref: `P${i + 1}`, id: p.Id, name: p.Product2.Name, price: p.UnitPrice, list: p.Pricebook2Id }))
-  const C = customers.map((c, i) => ({ ref: `C${i + 1}`, id: c.Id, name: c.Name, about: clip(c.Description, 120) }))
+  const C = customers.map((c, i) => ({ ref: `C${i + 1}`, id: c.Id, name: c.Name }))
   const D = deals.filter((d) => C.some((c) => c.id === d.AccountId)).map((d, i) => ({
     ref: `D${i + 1}`, id: d.Id, name: d.Name, customer: C.find((c) => c.id === d.AccountId).ref, stage: d.StageName, approved: d.Approved_discount__c ?? 0,
     lines: (d.OpportunityLineItems?.records ?? []).map((l) => ({ id: l.Id, product: P.find((p) => p.id === l.PricebookEntryId)?.ref ?? null, quantity: l.Quantity, discount: l.Discount ?? 0 })),
@@ -235,8 +241,8 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
     t.waiting = null
     const today = dateOf(now())
     let data, note = ""
-    try { data = await lookUp(call, t.salesperson) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, looking up: ${clip(error.message, 160)}`); return say(t, "I cannot reach Salesforce just now, so nothing was saved. Try again in a moment.", { failed: true }) }
-    const fixed = `Your salesperson's customers:\n${data.customers.map((c) => `${c.ref}: ${c.name}${c.about ? ` (${c.about})` : ""}`).join("\n") || "none"}\n\nTheir open deals:\n${data.deals.map((d) => `${d.ref}: of ${d.customer}, "${d.name}", stage ${d.stage}; ${d.lines.map((l) => `${l.quantity} x ${l.product ?? "something not on the list"} at ${l.discount}% off`).join(", ") || "no products yet"}`).join("\n") || "none"}\n\nThe price list, without discount:\n${data.products.map((p) => `${p.ref}: ${p.name}, ${euro(p.price)}`).join("\n")}`
+    try { data = await lookUp(call, t.salesperson) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, looking up: ${clip(error.message, 300)}`); return say(t, (error.why ? "Salesforce refused what I asked it, so nothing was saved." : "I cannot reach Salesforce just now, so nothing was saved. Try again in a moment."), { failed: true }) }
+    const fixed = `Your salesperson's customers:\n${data.customers.map((c) => `${c.ref}: ${c.name}`).join("\n") || "none"}\n\nTheir open deals:\n${data.deals.map((d) => `${d.ref}: of ${d.customer}, "${d.name}", stage ${d.stage}; ${d.lines.map((l) => `${l.quantity} x ${l.product ?? "something not on the list"} at ${l.discount}% off`).join(", ") || "no products yet"}`).join("\n") || "none"}\n\nThe price list, without discount:\n${data.products.map((p) => `${p.ref}: ${p.name}, ${euro(p.price)}`).join("\n")}`
     const days = Array.from({ length: 15 }, (_, i) => later(today, i)).map((d, i) => `${i === 0 ? "today, " : i === 1 ? "tomorrow, " : ""}${plainDate(d).replace(/ \d{4}$/, "")} = ${d}`).join("\n")
     const talk = t.messages.slice(-24).map((m) => `${m.who === "you" ? "The salesperson" : "You"}: ${m.text}`).join("\n")
     for (let n = 0; n < TRIES; n++) {
