@@ -46,6 +46,7 @@ export function makeStandin({ goOn = () => {} } = {}) {
       row = db[what].find((x) => x.Id === key)
       if (!row) refuse("NOT_FOUND", "The requested resource does not exist")
       was = { ...row }
+      if (what === "OpportunityLineItem" && "Quantity" in body && "Discount" in body && !("UnitPrice" in body)) refuse("INVALID_FIELD", "Cannot change both 'Discount' and 'Quantity' without specifying 'UnitPrice' or 'TotalPrice' in update call")
       Object.assign(row, body)
     }
     const deal = what === "Opportunity" ? row : what === "OpportunityLineItem" ? db.Opportunity.find((d) => d.Id === row.OpportunityId) : null

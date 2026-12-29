@@ -274,8 +274,9 @@ export function savesOf(plan, { salesperson, manager }) {
       add("deal", "POST", "Opportunity", { Name: clip(`${plan.customer.name}: ${plan.lines.map((l) => l.product.name.split(",")[0]).join(", ")}`, 120), AccountId: plan.customer.id, OwnerId: salesperson.id, StageName: "Prospecting", CloseDate: plan.closes, Pricebook2Id: plan.lines[0].product.list })
       about = "@{deal.id}"
     }
+    // The list price goes with a change: Salesforce refuses a new quantity and discount together without it (seen in the account, 29 Dec 2026).
     plan.lines.forEach((l, i) => l.was
-      ? add(`line${i}`, "PATCH", `OpportunityLineItem/${l.was.id}`, { Quantity: l.quantity, Discount: l.discount })
+      ? add(`line${i}`, "PATCH", `OpportunityLineItem/${l.was.id}`, { Quantity: l.quantity, UnitPrice: l.product.price, Discount: l.discount })
       : add(`line${i}`, "POST", "OpportunityLineItem", { OpportunityId: about, PricebookEntryId: l.product.id, Quantity: l.quantity, UnitPrice: l.product.price, Discount: l.discount }))
     if (plan.yes) add("yes", "POST", "Task", { WhatId: about, OwnerId: manager.id, Subject: `Yes or no to ${plan.highest}% discount for ${clip(plan.customer.name, 80)}`, Description: "Asked by the salesperson through the agent. To say yes, fill in Approved discount on the deal.", ActivityDate: plan.today, Status: "Not Started" })
   }
