@@ -85,7 +85,7 @@ function draw() {
   $('where').textContent = real ? 'You are in the real Salesforce account of the made-up company. What you say yes to is saved there and stays there.' : 'You are in a practice account of your own, with the same rules as the Salesforce account. Nothing here goes to Salesforce.';
   $('place').textContent = real ? 'In the Salesforce account' : 'In your practice account';
   $('which').hidden = !state.mayReal; $('practice').hidden = !real; $('real').hidden = real;
-  const i = state.inside, none = 'Not shown: Salesforce did not answer just now.';
+  const i = state.inside, none = state.why ? 'Not shown. Salesforce refused it: ' + state.why : 'Not shown: Salesforce did not answer just now.';
   if (!i) { for (const id of ['deals', 'tasks', 'customers', 'products']) list(id, [], none); return; }
   list('deals', i.deals.map((d) => d.name + ' (' + d.stage + '): ' + (d.lines.join('; ') || 'no products yet')), 'None yet.');
   i.deals.forEach((d, n) => { if (!d.link) return; const a = document.createElement('a'); a.href = d.link; a.target = '_blank'; a.rel = 'noreferrer'; a.textContent = ' Open it in Salesforce'; $('deals').children[n].appendChild(a); });

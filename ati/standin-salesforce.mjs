@@ -10,6 +10,8 @@ const CUSTOMERS = [["Example Supermarkets North", "Supermarket chain, 14 shops"]
 const PRODUCTS = [["Whole milk, 12 x 1 l", 11.4], ["Oranges, box of 10 kg", 16.5], ["Bananas, box of 18 kg", 21], ["Butter, 20 x 250 g", 42], ["Eggs, 180 pieces", 31.5], ["Pasta, 24 x 500 g", 19.2], ["Ground coffee, 12 x 250 g", 38.4], ["Sparkling water, 24 x 0.5 l", 8.9]]
 const SENT = /^(Proposal\/Price Quote|Negotiation\/Review|Closed Won)$/
 const MAY = { Opportunity: ["Name", "AccountId", "OwnerId", "StageName", "CloseDate", "Pricebook2Id", "Description", "NextStep"], OpportunityLineItem: ["OpportunityId", "PricebookEntryId", "Quantity", "UnitPrice", "Discount"], Task: ["WhatId", "OwnerId", "Subject", "Description", "ActivityDate", "Status"] }
+/** What the agent may not read there, also not in a question: a customer's own fields are closed but for the name and the owner. Taken from its rights; the first real try stopped at a question for one. */
+const CLOSED = { Account: /\b(?:Description|Phone|Website|Industry|Type|BillingStreet|BillingCity)\b/ }
 const refuse = (errorCode, message) => { throw Object.assign(new Error(message), { errorCode }) }
 
 export function makeStandin({ goOn = () => {} } = {}) {
@@ -54,7 +56,7 @@ export function makeStandin({ goOn = () => {} } = {}) {
   /** Only the questions the agent and its page have. Another one is a mistake here, not an empty answer. */
   function query(soql) {
     const own = /OwnerId = '(\w+)'/.exec(soql)?.[1], mine = db.Account.filter((a) => a.OwnerId === own)
-    if (/^SELECT Id, Name, Description FROM Account WHERE OwnerId = /.test(soql)) return mine.toSorted((a, b) => (a.Name < b.Name ? -1 : 1))
+    if (/^SELECT Id, Name FROM Account WHERE OwnerId = /.test(soql)) return mine.toSorted((a, b) => (a.Name < b.Name ? -1 : 1))
     if (/ FROM Opportunity WHERE IsClosed = false AND Account\.OwnerId = /.test(soql)) return db.Opportunity.filter((d) => mine.some((a) => a.Id === d.AccountId) && !/^Closed/.test(d.StageName)).map((d) => ({ ...d, OpportunityLineItems: linesOf(d).length ? { records: linesOf(d) } : null }))
     if (/ FROM PricebookEntry WHERE Pricebook2\.IsStandard = true AND IsActive = true/.test(soql)) return db.PricebookEntry.toSorted((a, b) => (a.Product2.Name < b.Product2.Name ? -1 : 1))
     if (/^SELECT Subject, Description, Status, ActivityDate, OwnerId, What\.Name FROM Task WHERE OwnerId IN /.test(soql)) return db.Task.filter((t) => soql.includes(`'${t.OwnerId}'`)).reverse().map((t) => ({ ...t, What: { Name: [...db.Account, ...db.Opportunity].find((x) => x.Id === t.WhatId).Name } }))
@@ -62,7 +64,11 @@ export function makeStandin({ goOn = () => {} } = {}) {
   }
   async function call(method, path, body) {
     goOn()
-    if (method === "GET" && path.startsWith("/query?q=")) { const records = structuredClone(query(decodeURIComponent(path.slice(9)))); return { ok: true, status: 200, json: { totalSize: records.length, done: true, records } } }
+    if (method === "GET" && path.startsWith("/query?q=")) {
+      const soql = decodeURIComponent(path.slice(9)), object = / FROM (\w+)(?: WHERE| ORDER|$)/.exec(soql)?.[1], field = CLOSED[object]?.exec(soql.split(" FROM ")[0])?.[0]
+      if (field) return { ok: false, status: 400, json: [{ errorCode: "INVALID_FIELD", message: `No such column '${field}' on entity '${object}'.` }] }
+      const records = structuredClone(query(soql)); return { ok: true, status: 200, json: { totalSize: records.length, done: true, records } }
+    }
     if (method !== "POST" || path !== "/composite" || body?.allOrNone !== true) throw new Error(`the stand-in does not know this call: ${method} ${path}`)
     const before = structuredClone(db), ids = {}, answers = []
     let why = null

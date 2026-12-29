@@ -6,7 +6,7 @@
  * Conversations and practice accounts are kept in this process only, so a restart starts them again.
  */
 import { readFileSync } from "node:fs"
-import { lookUp, makeSalesAgent } from "./sales-agent.mjs"
+import { lookUp, makeSalesAgent, refusal } from "./sales-agent.mjs"
 import { makeStandin, PEOPLE } from "./standin-salesforce.mjs"
 
 const KEEP = 40, IDLE = 12 * 3600e3
@@ -26,7 +26,7 @@ export function inside({ db }) {
 /** The same from the real account, asked as the agent. A deal has a link, so that the yes is one click away. */
 export async function insideReal({ call, link, sales, manager }) {
   const [data, r] = await Promise.all([lookUp(call, sales), call("GET", `/query?q=${encodeURIComponent(`SELECT Subject, Description, Status, ActivityDate, OwnerId, What.Name FROM Task WHERE OwnerId IN ('${sales.id}', '${manager.id}') ORDER BY CreatedDate DESC LIMIT 20`)}`)])
-  if (!r.ok || !Array.isArray(r.json?.records)) throw new Error(`Salesforce did not give the tasks (${r.status})`)
+  if (!r.ok || !Array.isArray(r.json?.records)) throw refusal(r, "the tasks")
   return {
     customers: data.customers.map((c) => c.name),
     products: data.products.map((p) => `${p.name}: €${p.price.toFixed(2)}`),
@@ -55,10 +55,10 @@ export function makeSalesDesk({ real = null, check = null, ask, goOn = () => {},
     return x
   }
   async function view(x) {
-    let there = null
+    let there = null, why = ""
     // What was said and saved stands, also when Salesforce does not show its lists just now.
-    try { there = x.people ? await insideReal({ ...real, ...x.people }) : inside(x.crm) } catch (error) { log(`The wholesaler's page: ${String(error.message).slice(0, 160)}`) }
-    return { practice: !x.people, messages: x.t.messages, waiting: x.t.waiting?.n ?? null, inside: there }
+    try { there = x.people ? await insideReal({ ...real, ...x.people }) : inside(x.crm) } catch (error) { why = error.why ?? ""; log(`The wholesaler's page: ${String(error.message).slice(0, 300)}`) }
+    return { practice: !x.people, messages: x.t.messages, waiting: x.t.waiting?.n ?? null, inside: there, ...(why ? { why } : {}) }
   }
   /** The talk of this person in this account, or why it cannot open. */
   async function open(key, by, inReal) {
