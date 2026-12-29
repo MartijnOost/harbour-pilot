@@ -46,6 +46,7 @@ ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem
       <h2>You and the agent</h2>
       <ol id="talk" aria-live="polite"></ol>
       <div class="row" id="ask" hidden><button type="button" id="yes">Yes, save it</button><button type="button" id="no" class="quiet">No</button></div>
+      <p class="muted" id="sure" hidden></p>
       <p class="said" id="said" role="status" hidden></p>
       <div style="margin-top:1rem">
         <label for="text">What happened?</label>
@@ -80,6 +81,8 @@ function draw() {
   let last; for (const m of state.messages) last = line(m.who, m.text);
   if (last) last.scrollIntoView({ block: 'nearest' });
   $('ask').hidden = state.waiting === null;
+  $('sure').hidden = state.sure === undefined || !state.messages.length || state.messages[state.messages.length - 1].who !== 'agent';
+  $('sure').textContent = state.sure === null ? 'TypeSafe could not check this plan.' : 'TypeSafe held the plan against what you said: ' + state.sure + '% sure that it matches.';
   const real = state.practice === false;
   account = real ? 'real' : 'practice';
   $('where').textContent = real ? 'You are in the real Salesforce account of the made-up company. What you say yes to is saved there and stays there.' : 'You are in a practice account of your own, with the same rules as the Salesforce account. Nothing here goes to Salesforce.';

@@ -145,6 +145,14 @@ test("a day that is past, impossible or missing is asked", async () => {
   assert.equal(dateOf(new Date("2026-12-29T23:30:00Z")), "2026-12-30", "the day is the one in Belgium")
 })
 
+test("TypeSafe gets only what was taken from the conversation, with the day it was said", async () => {
+  // The first real try, 29 December 2026: this plan was right, and was refused because the check also got what code adds.
+  let got; const c = talk([ask("How many boxes?"), plan({ deal: "new", lines: [{ ...milk, discount: 10 }], task: { what: "Call them", date: "2026-12-31" } })], { check: async ({ state }) => { got = state; return { asked: 0.93, person: 0 } } })
+  await c.say("I just left the restaurant group. They want 10% off the milk. Remind me to call them on Thursday."); await c.say("twenty")
+  assert.equal(got.plan, "Customer: Example Restaurant Group\nPrice request: 20 x Whole milk, 12 x 1 l, 10% discount\nTask: Call them, on Thursday 31 December 2026"); assert.equal(got.today, "Tuesday 29 December 2026")
+  assert.equal(c.t.sure, 93); await c.say("no"); assert.ok(c.t.waiting === null)
+})
+
 test("TypeSafe holds the plan: a name of a person stays out, another plan than asked is not shown, and in doubt it says so", async () => {
   const named = plan({ note: "Spoke with Jan Peeters." }), good = plan({ note: "Spoke with the buyer." })
   const c = talk([named, good], { check: async ({ state }) => ({ asked: 0.9, person: /Peeters/.test(state.plan) ? 0.95 : 0.05 }) })

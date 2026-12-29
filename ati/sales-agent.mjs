@@ -76,9 +76,9 @@ In "lines", quantity null means: as it is on the deal. In a plan without a price
 
 const CHECKS = {
   asked: {
-    q: "`conversation` is what a salesperson and their agent said. `plan` is what the agent is about to write down for them. Is the plan what the salesperson asked for, with what they told, and nothing else?",
-    true: "Everything in the plan comes from what the salesperson said or agreed to, and nothing they asked to write down is missing.",
-    false: "The plan holds something the salesperson did not say, is about something else, or leaves out something they asked for.",
+    q: "`conversation` is what a salesperson and their agent said. `plan` is what the agent took from it to write down. Customers and products stand there under their full names, and a day as a date; `today` is the day of the conversation. Does the plan match what the salesperson asked for?",
+    true: "The customer, the products, the quantities, the discounts, the note and the task are what the salesperson said, also when they said it in a short answer to a question of the agent.",
+    false: "The plan has another customer, product, quantity, discount, note or task than the salesperson said, or leaves out one they asked for.",
   },
   person: {
     q: "Does the note or the task in `plan` hold a person's name, phone number or e-mail address? The name of a company or a role such as the buyer is not a person's name.",
@@ -195,6 +195,17 @@ export function repeat(plan) {
   return `${out.join("\n")}\n${plan.unsure ? "I am not sure that I understood you well, so please read it closely. " : ""}Is that right?`
 }
 
+/**
+ * The plan as TypeSafe gets it: only what was taken from the conversation. What code adds by itself (prices, the closing date, the
+ * manager's task) is left out. With it, a right plan was refused in the first real try: the salesperson had never said those things.
+ */
+export const takenFrom = (plan) => [
+  `Customer: ${plan.customer.name}`,
+  ...plan.lines.map((l) => `Price request: ${l.quantity} x ${l.product.name}, ${l.discount}% discount`),
+  ...(plan.note ? [`Note: ${plan.note}`] : []),
+  ...(plan.task ? [`Task: ${plan.task.what}, on ${plainDate(plan.task.date)}`] : []),
+].join("\n")
+
 /** The calls that save a plan. They go in one go, and Salesforce takes all of them or none. */
 export function savesOf(plan, { salesperson, manager }) {
   const calls = [], add = (referenceId, method, what, body) => calls.push({ method, url: `${ROOT}/${what}`, referenceId, body })
@@ -238,7 +249,7 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
     if (t.waiting && NO.test(said)) return drop(t)
     // A new message puts the plan aside: a yes always belongs to the plan that was repeated last.
     const before = t.waiting?.raw ?? null
-    t.waiting = null
+    t.waiting = null; delete t.sure
     const today = dateOf(now())
     let data, note = ""
     try { data = await lookUp(call, t.salesperson) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, looking up: ${clip(error.message, 300)}`); return say(t, (error.why ? "Salesforce refused what I asked it, so nothing was saved." : "I cannot reach Salesforce just now, so nothing was saved. Try again in a moment."), { failed: true }) }
@@ -267,7 +278,8 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
       if (held.again) { note = held.again; continue }
       const plan = held.plan
       let p = null
-      if (check) try { p = await check({ state: { conversation: talk.slice(-6000), plan: repeat(plan) }, questions: CHECKS }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
+      if (check) try { p = await check({ state: { today: plainDate(today), conversation: talk.slice(-6000), plan: takenFrom(plan) }, questions: CHECKS }) } catch (error) { if (error.stopped) return stopped(t); log(`Sales agent, the check: ${clip(error.message, 120)}`) }
+      t.sure = typeof p?.asked === "number" ? Math.round(p.asked * 100) : null
       if ((p?.person ?? 0) >= SURE) {
         if (n < TRIES - 1) { note = "The note or the task names a person, or holds a phone number or an address. Leave that out."; continue }
         return say(t, "I may not write down names of people, phone numbers or e-mail addresses here. Tell it to me without them.")
@@ -286,6 +298,7 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
 
   /** The yes: for the plan with this number, once. */
   async function save(t, n) {
+    delete t.sure
     const w = t.waiting
     if (!w || w.n !== n) return say(t, "That plan is no longer waiting, so nothing was saved. What shall I write down?")
     t.waiting = null
@@ -314,6 +327,7 @@ export function makeSalesAgent({ call, ask = (q) => callModel({ agent: "sales", 
     return say(t, `Saved in ${where} for ${w.plan.customer.name}: ${what.join(", ").replace(/, ([^,]*)$/, " and $1")}.${w.plan.yes ? ` The offer waits for the manager's yes to ${w.plan.highest}%.` : w.plan.lines.length ? " You send the offer yourself, in Salesforce." : ""}`, { saved: true, deal })
   }
   function drop(t) {
+    delete t.sure
     t.waiting = null
     return say(t, "Good, nothing is saved. What should be different?")
   }
