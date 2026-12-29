@@ -19,6 +19,8 @@ export const MOST = 15, FREE = 8
 const SURE = 0.7, UNSURE = 0.3, ROOT = "/services/data/v68.0/sobjects"
 const DAY = 864e5, TRIES = 3
 const clip = (v, n) => { const s = String(v ?? "").replace(/\s+/g, " ").trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s }
+/** Words of a person for Salesforce. There "@{…}" points at another part of the same save, so it would save something else than was repeated. */
+const own = (v, n) => clip(String(v ?? "").replace(/@\s*\{/g, "("), n)
 const ID = /^[a-zA-Z0-9]{15}(?:[a-zA-Z0-9]{3})?$/
 const cents = (n) => Math.round(n * 100) / 100
 const euro = (n) => `€${cents(n).toFixed(2)}`
@@ -160,10 +162,10 @@ export function checkPlan(raw, { data, messages, today }) {
   }
   const highest = Math.max(0, ...lines.map((l) => l.discount)), yes = highest > FREE && highest > (deal?.approved ?? 0)
   if (yes && deal && !/^(Prospecting|Qualification|Needs Analysis|Value Proposition|Id\. Decision Makers|Perception Analysis)$/.test(deal.stage)) return say(`The offer of that deal is out already, and ${highest}% needs the yes of the sales manager first. Shall I make a new deal for it, or do you want at most ${FREE}% on this one?`)
-  const note = clip(raw.note, 600)
+  const note = own(raw.note, 600)
   let task = null
   if (raw.task) {
-    const what = clip(raw.task.what, 120), date = String(raw.task.date ?? "")
+    const what = own(raw.task.what, 120), date = String(raw.task.date ?? "")
     if (!what) return again("The task does not say what has to be done.")
     if (!/^\d{4}-\d\d-\d\d$/.test(date) || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) return say(`On which day: ${what}?`)
     if (date < today) return say(`${plainDate(date)} is past already. On which day: ${what}?`)
