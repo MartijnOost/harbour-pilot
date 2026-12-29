@@ -108,3 +108,9 @@ test("on a running server: the certificate and the state are there for anyone, a
     assert.equal((await fetch(`${here}/key`)).status, 404)
   } finally { server.kill(); if (!had) execFileSync("rm", ["-f", new URL("./wholesaler-key.json", import.meta.url).pathname]) }
 })
+
+test("the account's file here is one lock and nothing else: the address and the name do not stand in this repository", () => {
+  const text = readFileSync(new URL("./examples/wholesaler/account.locked", import.meta.url), "utf8")
+  assert.match(text, /^[A-Za-z0-9+/]{512}\n$/); assert.equal(Buffer.from(text, "base64").length, 384)
+  assert.equal(keys.openOne(text.trim()), null, "another server's key does not open it")
+})
