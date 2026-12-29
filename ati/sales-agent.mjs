@@ -120,9 +120,9 @@ export const CHECKS = {
   },
   missing: {
     part: "whether something is missing", turn: true,
-    q: `${READ} Did the salesperson ask for a price, a note or a reminder that is not in \`plan\`?`,
-    true: "The salesperson asked for a price request, a note or a reminder, and it is not in the plan, and they did not take it back.",
-    false: "Everything the salesperson asked for is in the plan. That they told where they were or how it went is not something they asked for.",
+    q: `${READ} Taking what the salesperson wants after their last message: do they still want something that is not in \`plan\`?`,
+    true: "The salesperson still wants a price request, a note, a reminder or something else done, and the plan does not have it.",
+    false: "Everything they still want is in the plan. What they changed or dropped later in the conversation is not missing: the plan has the newest version. That they told where they were or how it went is not something they asked for.",
   },
   person: {
     q: "Does the note or the task in `plan` hold a person's name, phone number or e-mail address? The name of a company or a role such as the buyer is not a person's name.",

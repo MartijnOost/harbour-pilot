@@ -112,6 +112,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The page has an address of its own, https://wholesaler.transformaitive.com: another company does not belong in Harbour's control room (Martijn, 29 Dec). It answers only what `ON_WHOLESALER` in `ati/server.mjs` names. Its web address is in `deploy/Caddyfile.first`, which a copy of Harbour never gets. The sign-in there is a second one: a cookie counts for one address.
 - `/ati/wholesaler` is its page (`ati/sales-desk.mjs`): a sign-in with a role to look, admin or team member to talk. Each person has a practice account (the stand-in). The real account is only for the super admin, who has its logins: Salesforce's terms let nobody else use it. The page always says which of the two it is.
 - `ati/standin-salesforce.mjs` refuses what the real account refuses, in its words. A rule that changes in wholesaler-example changes there too.
+- TypeSafe gets one small question for each part of the plan (`CHECKS`), with only what was taken from the conversation. One broad question gave 42% for a right plan, small ones 95% and more for the same one (29 Dec 2026). A change there is tried on the live page in the practice account: from a Claude session TypeSafe cannot be asked. A doubt is shown with the plan; it never makes the model write another one.
 - Before its model or instructions change: `node ati/sales-examples.mjs` (examples in `evals/models/sales-agent.json`). No names of people in that account: Salesforce's terms.
 
 ## Words
