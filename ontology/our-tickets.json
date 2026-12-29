@@ -25,5 +25,14 @@
     "labels": [
       "shop-front"
     ]
+  },
+  {
+    "id": "shop-share-picture-2026-12-29",
+    "product": "shop",
+    "summary": "Show a Harbour picture when somebody shares the shop's link",
+    "description": "Asked by Martijn on 29 December 2026.\nThe change is ready to review: https://github.com/MartijnOost/harbour-shop/pull/14\nWhen somebody shared the shop's link, the preview showed the picture of the template the shop was made from.\nIt gets a picture of its own: the shop's icon, the name Harbour Fresh, and the line that it is a made-up shop on real, running software. A link to a product without a picture shows it too.\nTo check before Validated: is this the picture and the text you want people to see?",
+    "labels": [
+      "shop-front"
+    ]
   }
 ]

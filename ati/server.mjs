@@ -746,7 +746,7 @@ function rulesDesk(service, req, res, send) {
   const nonce = randomBytes(16).toString("base64")
   res.writeHead(200, {
     "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-    "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
   })
   return res.end(rulesPage({ ...view, nonce, services: DESK_SERVICES, style: DESK_STYLE }))
 }
@@ -1029,6 +1029,8 @@ async function handleMcp(message, ip) {
   return error(-32602, "Unknown tool")
 }
 
+const ICON = readFileSync(new URL("./favicon.ico", import.meta.url))
+
 createServer(async (req, res) => {
   const origin = req.headers.origin
   const send = (status, body) => {
@@ -1045,6 +1047,12 @@ createServer(async (req, res) => {
     const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim()
     const ip = /^(::1|127\.|::ffff:127\.)/.test(direct) && forwarded ? forwarded : direct
     const path = new URL(req.url, "http://x").pathname
+
+    // The icon in the browser's tab, the same as the shop's (Martijn, 29 Dec 2026). Browsers ask for this address by themselves.
+    if (req.method === "GET" && path === "/favicon.ico") {
+      res.writeHead(200, { "content-type": "image/x-icon", "cache-control": "public, max-age=86400", "x-content-type-options": "nosniff" })
+      return res.end(ICON)
+    }
 
     // The stop button of all agents. For anyone: whether they are stopped. Pressing it takes a role.
     if (path === "/ati/stop") {
@@ -1229,7 +1237,7 @@ createServer(async (req, res) => {
       const key = path.slice("/ati/triage/".length)
       // The page's own small script (the buttons show that they work) runs; nothing else does.
       const nonce = randomBytes(16).toString("base64")
-      const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` }); res.end(body) }
+      const html = (status, body) => { res.writeHead(status, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'` }); res.end(body) }
       if (req.method === "GET") return html(triage.find(key) ? 200 : 404, triagePage(triage.find(key), { open: new URL(req.url, "http://x").searchParams.get("do"), nonce }))
       if (req.method !== "POST") return send(405, { error: "Not allowed" })
       if (limited(ip, "tri", 20, 10 * 60e3)) return html(429, triagePage(triage.find(key), { message: "Too many tries. Wait a few minutes.", nonce }))
@@ -1250,7 +1258,7 @@ createServer(async (req, res) => {
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       })
       return res.end(publicPage(view, { style: DESK_STYLE }))
     }
@@ -1273,7 +1281,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(controlPage(view, { style: DESK_STYLE, nonce, home: DESK_HOME }))
     }
@@ -1282,7 +1290,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(signInPage({ nonce, style: DESK_STYLE, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
     }
@@ -1316,7 +1324,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(me?.admin ? 200 : 403, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(peoplePage({ me, people: me?.admin ? accounts.all() : [], byMail: me?.admin ? people.everyone() : [], log: me?.admin ? accounts.log() : [], mail: accounts.mail(), services: ROLE_SERVICES }, { style: DESK_STYLE, nonce }))
     }
@@ -1374,7 +1382,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a> · <a href="/ati/signin?to=/ati/cockpit">Sign in or out</a></nav>` }))
     }
@@ -1417,7 +1425,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       // A guest copy has no Harbour page of its own to answer on, so its items carry no link.
       return res.end(deskPage(view, { answerUrl: workshops ? "" : DESK_ANSWER_URL, nonce, services: deskSwitch(DESK_SERVICES, DESK_HOME) }))
@@ -1432,7 +1440,7 @@ createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(item || done ? 200 : 404, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(decisionPage(item, { done, nonce, people: view.people, read: historyLine(historyNow()) }))
     }
@@ -1552,7 +1560,7 @@ createServer(async (req, res) => {
         const nonce = randomBytes(16).toString("base64")
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         })
         return res.end(explorePage({ nonce, ...(outside ? { lede: OUTSIDE_LEDE } : {}) }))
       }
@@ -1583,7 +1591,7 @@ createServer(async (req, res) => {
         const nonce = randomBytes(16).toString("base64")
         res.writeHead(200, {
           "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
-          "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+          "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
         })
         return res.end(workshopPage({ nonce }))
       }
