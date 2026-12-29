@@ -37,7 +37,7 @@ export function makeStandin({ goOn = () => {} } = {}) {
     if (!MAY[what] || !["POST", "PATCH"].includes(method)) refuse("INSUFFICIENT_ACCESS_OR_READONLY", `insufficient access rights on ${what}`)
     const closed = Object.keys(body).find((f) => !MAY[what].includes(f))
     if (closed) refuse("INVALID_FIELD_FOR_INSERT_UPDATE", `Unable to create/update fields: ${closed}. Please check the security settings of this field and verify that it is read/write for your profile or permission set.`)
-    let row
+    let row, was = null
     if (method === "POST") {
       const lacks = { Opportunity: ["Name", "StageName", "CloseDate"], OpportunityLineItem: ["OpportunityId", "PricebookEntryId", "Quantity"], Task: [] }[what].find((f) => body[f] === undefined)
       if (lacks) refuse("REQUIRED_FIELD_MISSING", `Required fields are missing: [${lacks}]`)
@@ -45,11 +45,14 @@ export function makeStandin({ goOn = () => {} } = {}) {
     } else {
       row = db[what].find((x) => x.Id === key)
       if (!row) refuse("NOT_FOUND", "The requested resource does not exist")
+      was = { ...row }
       Object.assign(row, body)
     }
     const deal = what === "Opportunity" ? row : what === "OpportunityLineItem" ? db.Opportunity.find((d) => d.Id === row.OpportunityId) : null
     if (what === "OpportunityLineItem" && !deal) refuse("INVALID_CROSS_REFERENCE_KEY", "invalid cross reference id")
     if (what === "Task" && ![...db.Account, ...db.Opportunity].some((x) => x.Id === row.WhatId)) refuse("INVALID_CROSS_REFERENCE_KEY", "invalid cross reference id")
+    // The manager's yes ends when more is asked on a line above 8%. An offer that is out then has no yes, so the change is refused.
+    if (what === "OpportunityLineItem" && row.Discount > 8 && (!was || row.Discount > (was.Discount ?? 0) || row.Quantity > was.Quantity)) delete deal.Approved_discount__c
     if (deal) hold(deal)
     return row.Id
   }

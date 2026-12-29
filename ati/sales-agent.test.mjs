@@ -111,8 +111,31 @@ test("a deal that is there: only that line changes, its quantity stays, and an o
   await c.say("yes"); assert.deepEqual(c.crm.db.OpportunityLineItem.map((l) => [l.Quantity, l.Discount]), [[20, 6], [5, 0]])
   c.crm.byHand("Opportunity", c.crm.db.Opportunity[0].Id, { StageName: "Proposal/Price Quote" })
   assert.match(await c.say("they want 10% on the milk"), /is out already, and 10% needs the yes/)
-  c.crm.byHand("Opportunity", c.crm.db.Opportunity[0].Id, { Approved_discount__c: 10 })
-  assert.doesNotMatch(await c.say("10% on the milk"), /sales manager/); assert.match(await c.say("yes"), /^Saved/)
+  c.crm.byHand("Opportunity", c.crm.db.Opportunity[0].Id, { Approved_discount__c: 10 }) // A yes from before the change does not count for it.
+  assert.match(await c.say("10% on the milk"), /is out already, and 10% needs the yes/); assert.equal(c.t.waiting, null)
+})
+
+test("the manager's yes is for the deal as it was: asking more needs a new one, asking less does not", async () => {
+  const deal = (...lines) => plan({ deal: "D1", lines }), start = plan({ deal: "new", lines: [{ ...milk, discount: 10 }, { product: "P2", quantity: 5, discount: 5 }] })
+  /** A deal with a yes to 10%, and then this change. */
+  const after = async (text, ...lines) => {
+    const c = talk([start, deal(...lines)]); await c.say("Restaurant Group: 20 milk at 10% and 5 butter at 5%"); await c.say("yes")
+    const d = c.crm.db.Opportunity[0]; c.crm.byHand("Opportunity", d.Id, { Approved_discount__c: 10 })
+    const said = await c.say(text), tasks = c.crm.db.Task.length; assert.match(await c.say("yes"), /^Saved/, text)
+    return { said, approved: c.crm.db.Opportunity[0].Approved_discount__c ?? null, asked: c.crm.db.Task.length - tasks, last: c.crm.db.Task.at(-1).Subject }
+  }
+  for (const [text, line] of [["make the milk 1000 boxes", { product: "P8", quantity: 1000, discount: null }], ["also 1000 eggs at 10%", { product: "P3", quantity: 1000, discount: 10 }], ["also 30 eggs at 9%", { product: "P3", quantity: 30, discount: 9 }], ["butter at 9%", { product: "P2", quantity: null, discount: 9 }]]) {
+    const r = await after(text, line); assert.match(r.said, /say yes or no to 10%\. Until then the offer cannot go out\. The yes to 10% was for the deal as it was, so it ends\./, text)
+    assert.deepEqual([r.approved, r.asked], [null, 1], text); assert.match(r.last, /Yes or no to 10% discount/)
+  }
+  for (const [text, line] of [["make the milk 15 boxes", { product: "P8", quantity: 15, discount: null }], ["milk at 9%", { product: "P8", quantity: null, discount: 9 }], ["butter at 8%", { product: "P2", quantity: null, discount: 8 }], ["also 1000 eggs at 8%", { product: "P3", quantity: 1000, discount: 8 }]]) {
+    const r = await after(text, line); assert.doesNotMatch(r.said, /sales manager/, text); assert.deepEqual([r.approved, r.asked], [10, 0], text)
+  }
+  // The account holds it too, whatever the agent says: an offer that is out does not grow.
+  const c = talk([start]); await c.say("Restaurant Group: 20 milk at 10% and 5 butter at 5%"); await c.say("yes")
+  const d = c.crm.db.Opportunity[0].Id, l = c.crm.db.OpportunityLineItem[0].Id; c.crm.byHand("Opportunity", d, { Approved_discount__c: 10, StageName: "Proposal/Price Quote" })
+  const r = await c.crm.call("POST", "/composite", { allOrNone: true, compositeRequest: [{ method: "PATCH", url: `/services/data/v68.0/sobjects/OpportunityLineItem/${l}`, referenceId: "a", body: { Quantity: 1000 } }] })
+  assert.match(r.json.compositeResponse[0].body[0].message, /needs the yes of a sales manager/); assert.deepEqual([c.crm.db.OpportunityLineItem[0].Quantity, c.crm.db.Opportunity[0].Approved_discount__c], [20, 10])
 })
 
 test("when Salesforce refuses, nothing of the plan is there, and its reason is said", async () => {
