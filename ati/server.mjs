@@ -81,6 +81,11 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 // Where people run the system: the control room's own address. Links to the rules desk and the cockpit in tickets,
 // mails and answers point there. Without a setting of its own it follows the naming of the addresses: ati. becomes control.
 const CONTROL_URL = (process.env.CONTROL_PUBLIC_URL ?? (process.env.ATI_PUBLIC_URL ?? "").replace("://ati.", "://control.")).replace(/\/+$/, "")
+// The made-up wholesaler is another company, so its page has an address of its own, on the first Harbour only (Martijn, 29 Dec 2026).
+const WHOLESALER_URL = process.env.WHOLESALER_PUBLIC_URL ?? (CONTROL_URL === "https://control.harbour.transformaitive.nl" ? "https://wholesaler.transformaitive.com" : "")
+const WHOLESALER = WHOLESALER_URL ? { url: WHOLESALER_URL, host: new URL(WHOLESALER_URL).host, name: "Example Wholesale" } : null
+/** What that address answers. Everything else of Harbour is not there. */
+const ON_WHOLESALER = /^\/(ati\/wholesaler(\/(talk|say|yes|no|again))?|ati\/signin(\/(ask|use|out|microsoft|microsoft\/start))?|ati\/desk\/me)$/
 // What was done: which agent, for whom, with whose access, and who said yes (acts.mjs). With a copy on AWS.
 const acts = makeActs({ send: process.env.TICKET_URL ? keepOnAws : null, log: (line) => { console.error(line); relayLog.add(line) } })
 /** A ticket, written by a named agent. */
@@ -1052,7 +1057,14 @@ createServer(async (req, res) => {
     const direct = req.socket.remoteAddress ?? "?"
     const forwarded = String(req.headers["x-forwarded-for"] ?? "").split(",").pop().trim()
     const ip = /^(::1|127\.|::ffff:127\.)/.test(direct) && forwarded ? forwarded : direct
-    const path = new URL(req.url, "http://x").pathname
+    let path = new URL(req.url, "http://x").pathname
+    // The wholesaler's own address: its page at the root, its sign-in, and nothing else.
+    const there = Boolean(WHOLESALER) && String(req.headers.host ?? "").toLowerCase().replace(/\.?(:\d+)?$/, "") === WHOLESALER.host
+    if (there) {
+      if (path === "/ati/wholesaler") { res.writeHead(302, { location: "/", "cache-control": "no-store" }); return res.end() }
+      if (path === "/" && req.method === "GET") path = "/ati/wholesaler"
+      else if (!ON_WHOLESALER.test(path)) return send(404, { error: "Not found" })
+    } else if (WHOLESALER && path === "/ati/wholesaler" && req.method === "GET") { res.writeHead(302, { location: `${WHOLESALER.url}/`, "cache-control": "no-store" }); return res.end() }
 
     // The icon in the browser's tab, the same as the shop's (Martijn, 29 Dec 2026). Browsers ask for this address by themselves.
     if (req.method === "GET" && path === "/favicon.ico") {
@@ -1271,8 +1283,8 @@ createServer(async (req, res) => {
     // The one gate for reading: the control room, the desk, the cockpit and the trails. An asker's link opens its own trail.
     if (req.method === "GET" && needsSignIn(path) && !READING_OPEN && !mayRead(who(keyOf(req)))
       && !(path.startsWith("/ati/ref/") && trails.opens(path.slice("/ati/ref/".length).toUpperCase(), new URL(req.url, "http://x").searchParams.get("k")))) {
-      if (!String(req.headers.accept ?? "").includes("text/html")) return send(401, { error: "Reading this takes a sign-in.", sign_in: `${CONTROL_URL}/ati/signin`, for_anyone: "/ati/public" })
-      res.writeHead(302, { location: wayIn({ url: req.url, host: req.headers.host, control: CONTROL_URL }), "cache-control": "no-store", "referrer-policy": "no-referrer" })
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(401, { error: "Reading this takes a sign-in.", sign_in: `${there ? WHOLESALER.url : CONTROL_URL}/ati/signin`, for_anyone: "/ati/public" })
+      res.writeHead(302, { location: there ? "/ati/signin" : wayIn({ url: req.url, host: req.headers.host, control: CONTROL_URL }), "cache-control": "no-store", "referrer-policy": "no-referrer" })
       return res.end()
     }
     // The rules desk: what waits for the team and which rules are in force. A person who opens it gets a page;
@@ -1298,7 +1310,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(signInPage({ nonce, style: DESK_STYLE, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES }))
+      return res.end(signInPage({ nonce, style: DESK_STYLE, microsoft: microsoft.on, mail: accounts.mail(), services: DESK_SERVICES, other: there ? { name: WHOLESALER.name, home: "/", control: CONTROL_URL } : null }))
     }
     // Signing in with Microsoft: going there, and coming back with Microsoft's signed statement.
     if (path === "/ati/signin/microsoft/start" || path === "/ati/signin/microsoft") {
@@ -1308,7 +1320,7 @@ createServer(async (req, res) => {
       if (limited(ip, "ms", 30, 10 * 60e3)) return go(page(null, "no=busy"))
       if (path.endsWith("/start")) {
         if (req.method !== "GET") return send(405, { error: "Open this address in a browser." })
-        const { location, cookie } = microsoft.start(safeTo(new URL(req.url, "http://x").searchParams.get("to")))
+        const { location, cookie } = microsoft.start(safeTo(new URL(req.url, "http://x").searchParams.get("to")), there ? WHOLESALER.url : undefined)
         return go(location, [cookie])
       }
       if (req.method !== "POST") return go("/ati/signin")
@@ -1368,7 +1380,7 @@ createServer(async (req, res) => {
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       if (ask) {
-        const r = await signIn.ask(input?.name)
+        const r = await signIn.ask(input?.name, there ? { at: WHOLESALER.url, place: WHOLESALER.name } : {})
         return send(r.status, r.status === 200 ? { message: r.message } : { error: r.message })
       }
       if (path.endsWith("/out")) {

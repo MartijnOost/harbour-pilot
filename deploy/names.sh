@@ -9,3 +9,10 @@ HARBOUR_HOST="${HARBOUR_HOST:-harbour.transformaitive.nl}"
 HARBOUR_KIND="${HARBOUR_KIND:-main}"
 # The pages that may call the wrap from a browser.
 SITE_ORIGINS="${SITE_ORIGINS:-https://transformaitive.nl,https://www.transformaitive.nl,https://transformaitive.com,https://www.transformaitive.com}"
+# Writes the web server's settings. The Caddyfile is written for the first Harbour; a copy gets its own address in it,
+# and not the addresses that only the first one has (Caddyfile.first).
+web_addresses() {
+  local to="${1:-/etc/caddy/Caddyfile}"
+  sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > "$to"
+  if [ "$HARBOUR_HOST" = harbour.transformaitive.nl ]; then cat "$ROOT/deploy/Caddyfile.first" >> "$to"; fi
+}

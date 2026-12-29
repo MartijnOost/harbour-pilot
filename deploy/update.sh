@@ -86,8 +86,8 @@ if [ ! -d "$ROOT/backend/.git" ]; then
 fi
 as "cd $ROOT/backend && git remote set-url origin $SHOP_URL && git fetch -q --depth 20 origin main && git reset -q --hard origin/main"
 step "the shop's code: harbour-shop $(as "cd $ROOT/backend && git rev-parse --short HEAD")"
-# The Caddyfile is written for the first Harbour; a copy gets its own address in it.
-sed "s/harbour\.transformaitive\.nl/$HARBOUR_HOST/g" "$ROOT/deploy/Caddyfile" > /etc/caddy/Caddyfile && systemctl reload caddy
+web_addresses
+systemctl reload caddy
 
 own_database
 own_redis

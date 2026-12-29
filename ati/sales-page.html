@@ -28,6 +28,7 @@ button{font:inherit;font-weight:650;border:1px solid var(--accent);border-radius
 button.quiet{background:transparent;color:var(--accent)}
 button[disabled]{opacity:.5;cursor:default}
 button:focus-visible,textarea:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+a{color:var(--accent)}
 .said{border-radius:8px;padding:.6rem .85rem;margin:.8rem 0 0}.said.busy,.said.ok{background:var(--tint)}.said.no{background:var(--nobg);color:var(--no)}
 ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem}
 [hidden]{display:none!important}
@@ -58,6 +59,7 @@ ul.plain{margin:0;padding-left:1.1rem}.muted{color:var(--muted);font-size:.92rem
       <h3>Price list</h3><ul class="plain" id="products"></ul>
     </section>
   </div>
+  <p class="muted"><a href="/ati/signin">Sign in or out</a></p>
 </main>
 <script nonce="__NONCE__">
 const $ = (id) => document.getElementById(id);
