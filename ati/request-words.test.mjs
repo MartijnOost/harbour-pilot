@@ -42,13 +42,20 @@ test("a number of days counts from the day that is named, not from today", () =>
   assert.equal(days("from today until 3 January"), "2026-12-30 2027-01-03")
 })
 
+test("today with its date is one day: our own client agent asked it like this on 19 December 2026 and got one day", () => {
+  const then = new Date("2026-12-19T08:00:00Z")
+  assert.equal(days("Set up a 15% discount for members only, from today Saturday 19 December 2026 00:00 to Monday 21 December 2026 23:59, shown in the Harbour Fresh shop.", then), "2026-12-19 2026-12-21")
+  assert.equal(days("10% off for members from tomorrow, 31 December until 2 January"), "2026-12-31 2027-01-02")
+  assert.equal(days("10% off for members from today, 31 December until 2 January"), null, "today is the 30th")
+})
+
 test("what can mean two things, or is not whole, is asked and never guessed", () => {
   for (const [text, why] of [
     ["starting tomorrow", /no end/], ["from 5 January", /no end/], ["until 5 January", /no start/], ["from next week", /no end/], ["for 30 days starting Monday", /not from which day|day of the week/],
     ["from 04/01/2027 to 05/01/2027", /day from the month/], ["from 31 February until 3 March", /does not exist/], ["Monday 12 January until Sunday 17 January", /is a Tuesday/],
     ["from 17 January 2027 until 11 January 2027", /end comes before/], ["from 5 to 9 January 2025", /in the past/], ["9 and 20 January", /separate days/],
     ["for 30 days starting today, and then for 30 days more", /more than one length/], ["next week except the weekend", /first and the last day/], ["the week after next", /first and the last day/],
-    ["this weekend, from Friday", /day of the week/], ["today from 9:00 until 17:00", /whole days/], ["this weekend and next weekend", /more than one period/], ["this weekend, 9 and 10 January", /do not agree/],
+    ["this weekend, from Friday", /day of the week/], ["today from 9:00 until 17:00", /whole days/], ["from 11 January until 17 January 00:00", /whole days/], ["from 2027-01-11T00:00:00Z to 2027-01-17T00:00:00Z", /whole days/], ["this weekend and next weekend", /more than one period/], ["this weekend, 9 and 10 January", /do not agree/],
     ["", /./], ["in January", /./], ["next month", /./], ["forever", /./],
   ]) {
     const r = readPeriod(`10% off for members ${text}`, now)
