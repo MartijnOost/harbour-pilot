@@ -1,7 +1,7 @@
 {
   "agent": "promotions-pricing-agent",
   "label": "The agent of Promotions & Pricing",
-  "instructions": ["ati/decide.mjs", "ati/judge.mjs", "ati/judge-jev.mjs"],
+  "instructions": ["ati/decide.mjs", "ati/request-words.mjs", "ati/judge.mjs", "ati/judge-jev.mjs"],
   "note": "Each case is one request to the agent and what must hold in its answer. A case counts for the score only when it is confirmed. A draft case is run too, and what the agent did is recorded, so the team can see it before they decide what the right answer is.",
   "cases": [
     {

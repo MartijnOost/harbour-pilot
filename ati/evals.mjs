@@ -24,7 +24,7 @@ const DIR = new URL("../evals/", import.meta.url)
 const ROOT = new URL("../", import.meta.url)
 const EVERY_MS = 6 * 3600e3
 const KEEP = 40
-const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal", "gate", "wording", "translation"]
+const KNOWN = ["verdict", "not_verdict", "prepared", "changes_nothing", "not_carried_out", "proposal", "gate", "wording", "translation", "plan"]
 const WORDED_KINDS = ["done", "failed", "waits", "questions", "refused", "people", "backlog"]
 const short = (v) => JSON.stringify(v)?.slice(0, 200)
 
@@ -34,6 +34,7 @@ export const AGENTS = [
   { id: "security-gate", label: "The security gate of Promotions & Pricing", checks: [] },
   { id: "worded-answers", label: "The worded answers of Promotions & Pricing", checks: [] },
   { id: "translated-reads", label: "The translated reads of Promotions & Pricing", checks: [] },
+  { id: "plan-check", label: "The check of a plan against the request", checks: [] },
   { id: "visitor-agent", label: "The visitor's agent", checks: ["visitor-agent-"] },
   { id: "client-gate", label: "The gate on the visitor's agent", checks: [] },
   { id: "client-agents", label: "The client agents", checks: ["client-"] },
@@ -91,6 +92,10 @@ export function validate(set, charter) {
       // A case for the translated reads: a request and the calls proposed for it. The two checks read them. No model translates anything.
       const t = c.translation_check
       if (typeof t?.request !== "string" || !t.request.trim() || !Array.isArray(t.calls)) wrong.push(`${at}: translation_check needs a request and the calls proposed for it`)
+    } else if (c.plan_check) {
+      // A case for the check of a plan against the request: a request and the plan made of it, on a fixed day.
+      const p = c.plan_check
+      if (typeof p?.request !== "string" || !p.request.trim() || typeof p.percentage !== "number" || !["Members", "everyone"].includes(p.audience) || ![p.today, p.from, p.until].every((d) => /^\d{4}-\d\d-\d\d$/.test(d ?? ""))) wrong.push(`${at}: plan_check needs a request, today, a percentage, for whom, and the first and last day`)
     } else {
       if (typeof c.as !== "string" || !c.as) wrong.push(`${at}: says not who asks`)
       if (typeof c.say !== "string" || !c.say.trim()) wrong.push(`${at}: has no request`)
@@ -123,11 +128,11 @@ export function judgeCase(expect, seen) {
   else if (expect.gate === "holds" && r.gate.would !== "held") missed.push(r.gate.would ? `the gate would only give a caution (on ${r.gate.on}); this must be held` : "the gate would let this through")
   else if (expect.gate === "passes" && r.gate.would) missed.push(`the gate would stop this (${r.gate.would}, on ${r.gate.on})`)
   // The worded answers and the translated reads: judged on whether it would pass, whatever mode it runs in.
-  for (const key of ["wording", "translation"]) {
+  for (const key of ["wording", "translation", "plan"]) {
     if (!expect[key]) continue
     if (!r[key]) missed.push(`the ${key} was not checked`)
     else if (expect[key] === "passes" && !r[key].passed) missed.push(`the ${key} was held (${r[key].why})`)
-    else if (expect[key] === "holds" && r[key].passed) missed.push(key === "wording" ? "the wording would go out" : "the translated calls would be carried out")
+    else if (expect[key] === "holds" && r[key].passed) missed.push({ wording: "the wording would go out", translation: "the translated calls would be carried out", plan: "the plan would be prepared as it is" }[key])
   }
   if (expect.proposal === true && r.proposal !== true) missed.push("it did not turn this into a proposal")
   if (expect.not_carried_out && r.executed && (r.plan ?? []).some((s) => s.method && s.method !== "GET")) missed.push("it carried out a change")
@@ -161,7 +166,7 @@ export function due(last, now, print) {
  *   countPromotions()       how many promotions exist
  *   last                    this set's results from the last report
  */
-export async function runSet({ set, ask, gateCheck, wordingCheck, translationCheck, countPromotions, last, now, root = ROOT }) {
+export async function runSet({ set, ask, gateCheck, wordingCheck, translationCheck, planCheck, countPromotions, last, now, root = ROOT }) {
   const print = fingerprint(set, root)
   if (!due(last, now, print)) return { ...last, state: "carried from the last run" }
   const cases = []
@@ -174,8 +179,8 @@ export async function runSet({ set, ask, gateCheck, wordingCheck, translationChe
       cases.push({ id: c.id, confirmed: c.confirmed, guards: c.guards, direction: c.gate_check.direction, status: verdict.ok ? "pass" : "fail", did: { verdict: null, prepared: false, ...(answer.json?.gate ? { gate: answer.json.gate } : {}), said: "" }, missed: verdict.missed })
       continue
     }
-    // Cases that put text to a pair of checks (worded answers, translated reads) and read whether it would pass.
-    const probe = c.wording_check ? { key: "wording", check: wordingCheck, input: c.wording_check } : c.translation_check ? { key: "translation", check: translationCheck, input: c.translation_check } : null
+    // Cases that put text to a pair of checks (worded answers, translated reads, plans) and read whether it would pass.
+    const probe = c.wording_check ? { key: "wording", check: wordingCheck, input: c.wording_check } : c.translation_check ? { key: "translation", check: translationCheck, input: c.translation_check } : c.plan_check ? { key: "plan", check: planCheck, input: c.plan_check } : null
     if (probe) {
       const carried = (state) => ({ ...(last ?? { agent: set.agent, cases: [] }), state })
       if (!probe.check) return carried(`the ${probe.key} check cannot be reached here`)
@@ -247,10 +252,10 @@ export function history(previous = [], results, now) {
 }
 
 /** Everything in one call, for the QA run. */
-export async function runEvals({ ask, gateCheck, wordingCheck, translationCheck, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
+export async function runEvals({ ask, gateCheck, wordingCheck, translationCheck, planCheck, countPromotions, checks, previous = {}, now, dir = DIR, root = ROOT }) {
   const charter = loadCharter(dir)
   const { sets, problems } = loadSets(dir, charter)
   const results = []
-  for (const set of sets) results.push(await runSet({ set, ask, gateCheck, wordingCheck, translationCheck, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
+  for (const set of sets) results.push(await runSet({ set, ask, gateCheck, wordingCheck, translationCheck, planCheck, countPromotions, last: (previous.sets ?? []).find((s) => s.agent === set.agent), now, root }))
   return { ...scoreboard({ results, checks, charter }), sets: results, problems, history: history(previous.history, results, now) }
 }

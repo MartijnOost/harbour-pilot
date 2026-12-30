@@ -85,3 +85,7 @@ When a translated call is carried out that should not have been, add it here. Wh
 ## Examples for choosing a model
 
 `models/examples.json` holds examples per task, for comparing models, thinking times and instructions: short replies, conversations, and changes to the shop. `ati/model-examples.mjs` asks the first two and checks the answers in code; the twelve changes are kept as data for a comparison of the developer agent. The QA agent does not run them. `confirmed` says whether a person confirmed the right answer.
+
+## The check of a plan against the request
+
+`plan-check.json` tests whether TypeSafe sees that a prepared discount is not what was asked (`ati/plan-check.mjs`). A case holds a `plan_check`: a `request`, the day it is asked (`today`), and the plan: `percentage`, `audience` ("Members" or "everyone"), `from` and `until`. It expects `"plan": "passes"` or `"plan": "holds"`. No product is asked and nothing changes.

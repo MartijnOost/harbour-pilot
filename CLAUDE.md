@@ -39,6 +39,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A rule is held by its examples: a situation, one action and the result that must follow, in plain sentences (`ontology/rule-examples.json`). Each example is tried on a fresh copy of the real shop on every pull request (`Real shop`) and every hour on the shop itself by the QA agent; the desk shows per rule whether its examples are true. No "Given, When, Then" labels; the three parts are the principle.
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
+## Reading a request (30 Dec 2026)
+- `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
+- `ati/plan-check.mjs` holds the prepared plan next to the request. A check on the request, or on the rules, does not see a plan that was read wrong: "pay 70%" passed as 70% off. Before its questions change, look at the set `evals/plan-check.json` on the live server, because only there TypeSafe answers.
+- Trying something from outside always counts as a visitor: what ends with a person is mailed to Martijn.
+
 ## The cockpit (23 Dec 2026)
 - `/ati/cockpit` (`ati/cockpit.mjs`): an expert sets how sure TypeSafe must be and who handles a request. A change holds at once, so it is kept with who made it and what it was before, and one step back is always there. An expert is an admin, or somebody an admin gave the cockpit under `/ati/people`. Looking takes a sign-in with a role.
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
