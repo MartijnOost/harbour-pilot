@@ -1,0 +1,336 @@
+{
+ "product": "Promotions & Pricing",
+ "status": "draft",
+ "drafted_at": "2026-12-30T21:01:03.080Z",
+ "based_on": "48a19d5aca9f",
+ "sources": {
+  "contract": "The published API contract (a cut of the Medusa Admin API)",
+  "observed": "29 probes of the running API",
+  "code": "11 files of the code behind the API"
+ },
+ "summary": "The Promotions & Pricing API lets Harbour Group's teams set up discounts (promotions), group them into campaigns, and manage price lists and customer groups across its three store brands. It enforces limits on how big a discount may be, how long a campaign may run, which brand and team may do what, and how promotions stack.",
+ "things": [
+  {
+   "name": "Promotion",
+   "is": "A discount offered to customers, with a code or applied automatically, that belongs to one campaign.",
+   "key_facts": [
+    "Has a type of standard or buy-get.",
+    "Has a status of draft, active or inactive.",
+    "Can be automatic or need a code.",
+    "Tracks a limit and how many times it has been used."
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Application method",
+   "is": "The part of a promotion that says what the discount is worth and what it applies to.",
+   "key_facts": [
+    "Is either a fixed amount or a percentage.",
+    "Targets items, shipping methods or the whole order.",
+    "Can spread the discount across items or apply it to each item.",
+    "Can pick the most expensive or the cheapest items first."
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Promotion rule",
+   "is": "A condition that decides which products or customers a promotion or its discount applies to.",
+   "key_facts": [
+    "Compares an attribute with one or more values.",
+    "Uses operators such as equals, not equals, greater than, less than, or in.",
+    "Carries a description."
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Campaign",
+   "is": "A named time period under which one or more promotions run, with a budget.",
+   "key_facts": [
+    "Needs a name, description, identifier, start date, end date and budget.",
+    "Has an optional currency.",
+    "Must have an end date."
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Customer group",
+   "is": "A named set of customers, such as members, that offers can be aimed at.",
+   "key_facts": [
+    "Has a name.",
+    "Holds a list of customers."
+   ],
+   "source": "contract"
+  },
+  {
+   "name": "Price list",
+   "is": "A set of prices that either adds to normal prices or overrides them for a period.",
+   "key_facts": [
+    "Has a title, description, start date and end date.",
+    "Is either a sale or an override.",
+    "Has a status of draft or active.",
+    "Holds a list of prices."
+   ],
+   "source": "contract"
+  }
+ ],
+ "relations": [
+  {
+   "from": "Promotion",
+   "to": "Application method",
+   "how": "has one, and says what the discount is worth",
+   "source": "contract"
+  },
+  {
+   "from": "Application method",
+   "to": "Promotion rule",
+   "how": "uses rules to pick target items and buy conditions",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Campaign",
+   "how": "belongs to one campaign, which sets its dates",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Promotion rule",
+   "how": "limited by a list of rules",
+   "source": "contract"
+  },
+  {
+   "from": "Promotion",
+   "to": "Customer group",
+   "how": "aimed at members of a brand, so only those customers see or get it",
+   "source": "observed"
+  },
+  {
+   "from": "Promotion",
+   "to": "Promotion",
+   "how": "promotions that reach the same products for the same customers in the same period add together, and may not give more than 30% between them",
+   "source": "observed"
+  }
+ ],
+ "rules": [
+  {
+   "statement": "A promotion may give at most 30% off.",
+   "source": "observed",
+   "seen": "A 31% promotion was refused with 'A promotion may give at most 30%'. A 30.01% promotion was refused in the same way."
+  },
+  {
+   "statement": "A promotion gives a percentage, so a fixed amount off is refused.",
+   "source": "observed",
+   "seen": "A fixed discount of 500 euro was refused: 'A promotion gives a percentage. A fixed discount could go past the limit of 30%, so it is not allowed.'"
+  },
+  {
+   "statement": "A percentage must be sent as a number, not as text.",
+   "source": "observed",
+   "seen": "A percentage of 45 sent as text was refused with 'Expected type: number'."
+  },
+  {
+   "statement": "A campaign may run at most 31 days unless the environment sets another value.",
+   "source": "code",
+   "seen": "The code sets the default longest campaign run at 31 days and lets the environment override it. A campaign of 40 days was refused: 'A campaign may run at most 31 days'.",
+   "file": "backend/apps/backend/src/lib/harbour-rules.ts",
+   "line": 30
+  },
+  {
+   "statement": "A promotion must belong to a campaign that has an end date.",
+   "source": "observed",
+   "seen": "A promotion without a campaign was refused: 'A promotion must belong to a campaign with an end date.'"
+  },
+  {
+   "statement": "A brand team may only create promotions for its own brand.",
+   "source": "observed",
+   "seen": "A promotion for another brand, and one not tied to any brand, were both refused with 'A brand team may only create promotions for its own brand'."
+  },
+  {
+   "statement": "Every Admin API call is checked against the rights of the caller's team.",
+   "source": "code",
+   "seen": "The code checks each Admin API call against the calling team's rights and refuses calls outside them.",
+   "file": "backend/apps/backend/src/api/middlewares.ts",
+   "line": 37
+  },
+  {
+   "statement": "A brand team cannot read price lists, and a partner or catalogue team cannot read promotions.",
+   "source": "observed",
+   "seen": "A brand team reading price lists got 403. A partner reading promotions got 403. A catalogue team reading promotions got 403."
+  },
+  {
+   "statement": "The purchasing team can read promotions and price lists but cannot create promotions.",
+   "source": "observed",
+   "seen": "Purchasing reading promotions and price lists got 200. Purchasing creating a promotion got 403."
+  },
+  {
+   "statement": "The catalogue team can read products, collections and categories but cannot remove a product or a collection.",
+   "source": "observed",
+   "seen": "Catalogue reading collections and categories got 200. Catalogue changing or removing a product got 403, and removing a collection got 403."
+  },
+  {
+   "statement": "Promotions that reach the same products for the same customers in the same period together may give at most 30%.",
+   "source": "observed",
+   "seen": "A 10% and a 30% promotion for the same brand at once was refused. The API said: 'Promotions together may give at most 30%.' It named two existing 10% promotions."
+  },
+  {
+   "statement": "The 30% maximum can be replaced by a confirmed value in the rules file, provided the value is above 0 and at most 100.",
+   "source": "code",
+   "seen": "A confirmed rule for the maximum percentage replaces the built-in 30. A confirmed rule without an id, a statement, a known kind, or a value between 0 and 100 is dropped.",
+   "file": "backend/apps/backend/src/lib/confirmed-rules.ts",
+   "line": 107
+  }
+ ],
+ "tensions": [
+  {
+   "statement": "A single 10% member promotion gave a discount of about 19% on one cart line, which is above its own 10% figure.",
+   "seen": "A member put products in the cart while a 10% members promotion ran. The API gave a discount of 1.8962 on 9.98, applied without a code, which is about 19%.",
+   "in_the_code": ""
+  },
+  {
+   "statement": "The rules say a team's promotion may give at most 30% and that promotions together may give at most 30%, yet a 10% promotion on its own was applied at about 19%.",
+   "seen": "A 10% and a 30% promotion for the same brand at once were refused, but a single 10% member promotion gave about 19% on a cart line when a member shopped.",
+   "in_the_code": ""
+  },
+  {
+   "statement": "A brand team may create promotions and set their dates, but cannot change a promotion's rules once it exists, while the code says the same limits apply to changes.",
+   "seen": "A brand team changing the rules of its own promotion got 403 on the rules batch route.",
+   "in_the_code": "The code comment says the same limits hold when a promotion or a campaign is changed, so changes are meant to be possible within the limits.",
+   "file": "backend/apps/backend/src/api/middlewares.ts",
+   "line": 72
+  },
+  {
+   "statement": "The 30% maximum and the 31-day campaign limit are built-in values that can be overridden by a file or by the environment, without a code change.",
+   "seen": "The API refused 31% and 40 days, so the built-in values are in force today.",
+   "in_the_code": "The code says a confirmed rule in the rules file replaces the 30% value, and the rules file is re-read while the API runs. The 31-day value can be set by the environment.",
+   "file": "backend/apps/backend/src/lib/confirmed-rules.ts",
+   "line": 107
+  },
+  {
+   "statement": "The search route is described as limited to published products in the key's sales channels, but it only limits which indexes may be searched.",
+   "seen": "Not tested through the API.",
+   "in_the_code": "The code comment says the search route narrows the product index to published products in the key's sales channels, but the code only sets which indexes are allowed.",
+   "file": "backend/apps/backend/src/api/middlewares.ts",
+   "line": 23
+  },
+  {
+   "statement": "A buy-get promotion with a 100% discount on its free item was refused, but the reason given was missing buy rules rather than the 30% maximum.",
+   "seen": "A buy-get promotion with a 100% discount on the free item was refused with 'Buyget promotions require at least one buy rule and quantities to be defined', not with the 30% limit message.",
+   "in_the_code": ""
+  }
+ ],
+ "questions": [
+  {
+   "id": "47f307b7",
+   "about": "Promotions that run together",
+   "question": "May promotions that run at the same time together give a customer more than the highest discount for one promotion?",
+   "why_it_matters": "The QA agent saw a 10% and a 30% promotion give one member 37% off. Each is allowed on its own; the limit of 30% holds per promotion.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "Promotions that run together may give a customer more than the highest discount for one promotion.",
+   "if_no": "Whatever promotions run together, a customer never gets more than the highest discount for one promotion.",
+   "answer": "No",
+   "from": "a QA finding",
+   "since": "2026-12-13"
+  },
+  {
+   "id": "525b2456",
+   "about": "How a percentage is written",
+   "question": "Is a discount value the percentage itself, so that 0.6 means 0.6% off and not 60%?",
+   "why_it_matters": "The exploring QA agent read a value of 0.6 as 60% off and reported the API for accepting it. If 0.6 means 0.6%, that finding is a false alarm.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "A discount value is the percentage itself: 0.6 means 0.6% off.",
+   "if_no": "A discount value below 1 is a fraction: 0.6 means 60% off, and is held to the highest discount.",
+   "answer": "",
+   "from": "a QA finding",
+   "since": "2026-12-13"
+  },
+  {
+   "id": "2baaef66",
+   "about": "Member promotion stacking",
+   "question": "Is a single 10% member promotion meant to give about 19% off a cart line?",
+   "why_it_matters": "Customers may be getting more than the promotion says, which could cost money and break the 30% rule the team set.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "A single promotion can give more than its stated percentage on a cart line, so stated percentages are not a ceiling on what a customer saves.",
+   "if_no": "A single promotion must give no more than its stated percentage on a cart line.",
+   "answer": ""
+  },
+  {
+   "id": "6999dcbb",
+   "about": "Changing promotion rules",
+   "question": "Should a brand team be able to change the rules of its own promotion after it is created?",
+   "why_it_matters": "Brand teams may need to fix promotions mid-campaign, and the code suggests such changes are meant to be allowed.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "A brand team may change the rules of its own promotion, within the same limits as creating one.",
+   "if_no": "A brand team may not change the rules of a promotion once it exists.",
+   "answer": ""
+  },
+  {
+   "id": "3c542ff7",
+   "about": "Maximum discount rule source",
+   "question": "Should the 30% maximum discount be changeable by merging a change to the rules file, without a code review?",
+   "why_it_matters": "Whoever can edit the rules file can change the most important discount limit in the system.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "The 30% maximum can be changed by editing the rules file, with no code change.",
+   "if_no": "The 30% maximum can only be changed by a code change.",
+   "answer": ""
+  },
+  {
+   "id": "26194edc",
+   "about": "Campaign length",
+   "question": "Should a campaign be allowed to run longer than 31 days?",
+   "why_it_matters": "A longer campaign would be refused today, so any seasonal plan longer than 31 days needs this answered.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "Campaigns may run longer than 31 days.",
+   "if_no": "A campaign may run at most 31 days.",
+   "answer": ""
+  },
+  {
+   "id": "d255626b",
+   "about": "Purchasing and price lists",
+   "question": "Should the purchasing team be able to read promotions and price lists?",
+   "why_it_matters": "Purchasing can see every promotion and price list today, which may or may not be intended.",
+   "yes_no": true,
+   "today": "yes",
+   "if_yes": "The purchasing team may read promotions and price lists.",
+   "if_no": "The purchasing team may not read promotions or price lists.",
+   "answer": ""
+  },
+  {
+   "id": "43687204",
+   "about": "Catalogue team product removal",
+   "question": "Should the catalogue team be able to remove products or collections?",
+   "why_it_matters": "The rights file gives the catalogue team no delete rights, so products can only be taken off sale.",
+   "yes_no": true,
+   "today": "no",
+   "if_yes": "The catalogue team may remove products and collections.",
+   "if_no": "The catalogue team may not remove products or collections.",
+   "answer": ""
+  },
+  {
+   "id": "926f2f7c",
+   "about": "Cross-brand promotion limits",
+   "question": "Should the 30% limit on promotions that reach the same products and customers also apply across different brands?",
+   "why_it_matters": "A customer shopping across brands could otherwise stack discounts past 30% without the limit catching it.",
+   "yes_no": true,
+   "today": "unknown",
+   "if_yes": "The combined 30% limit applies to promotions from all brands that reach the same products and customers.",
+   "if_no": "The combined 30% limit applies only within one brand.",
+   "answer": ""
+  },
+  {
+   "id": "89e47812",
+   "about": "Buy-get and the maximum discount",
+   "question": "Should a buy-get promotion be checked against the 30% maximum discount as well as the buy-rule requirements?",
+   "why_it_matters": "The API refused a 100% buy-get for missing buy rules and never tested the 30% limit on it, so the team needs to say which check the buy-get must pass.",
+   "yes_no": false,
+   "today": "unknown",
+   "if_yes": "",
+   "if_no": "",
+   "answer": ""
+  }
+ ]
+}
