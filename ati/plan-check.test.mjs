@@ -5,7 +5,7 @@ import { createServer } from "node:http"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { checkPlan, afterCheck, overMaximum, planState, planMode, PLAN_CHECKS } from "./plan-check.mjs"
+import { checkPlan, afterCheck, overMaximum, rulesToAsk, planState, planMode, PLAN_CHECKS } from "./plan-check.mjs"
 import { readPercentage, readPeriod } from "./request-words.mjs"
 import { loadSets, loadCharter, validate, judgeCase, AGENTS } from "./evals.mjs"
 
@@ -42,7 +42,7 @@ test("a plan that differs is asked about, a doubt too, and an answer that is mis
   assert.equal(watched.c.passed, false); assert.equal(watched.after, null)
   assert.equal(await checkPlan({ text, understood }, { mode: "off", judge: async () => { throw new Error("must not be asked") } }), null)
   assert.equal(await checkPlan({ text: "", understood }, { mode: "on", judge: async () => { throw new Error("must not be asked") } }), null)
-  assert.deepEqual([planMode("on"), planMode("off")], ["on", "off"])
+  assert.deepEqual([planMode("watch"), planMode("off"), planMode("")], ["watch", "off", "on"], "on unless a setting says otherwise")
 })
 
 test("a discount above the confirmed maximum is held by code", () => {
@@ -51,6 +51,14 @@ test("a discount above the confirmed maximum is held by code", () => {
   assert.equal(overMaximum(70, undefined), null)
   assert.equal(overMaximum(30.5, rule).verdict, "refused")
   assert.match(overMaximum(70, rule).reason, /at most 30% discount\." I read 70% off/)
+})
+
+test("the maximum is not asked again where the request says what customers pay", () => {
+  const max = { statement: "A promotion may give at most 30% discount." }, own = { statement: "Only for its own brand." }
+  assert.deepEqual(rulesToAsk([max, own], { percentage: 20, pays: 80 }, [max]), [own])
+  assert.deepEqual(rulesToAsk([max, own], { percentage: 20 }, [max]), [max, own])
+  assert.equal(readPercentage("Members pay 80% next week").pays, 80)
+  assert.equal(readPercentage("20% off next week").pays, undefined)
 })
 
 test("the test set is valid, holds both kinds, and code itself reads every right plan in it", () => {
@@ -86,7 +94,7 @@ test("on a running server a plan that is not what was asked is not prepared, and
   const shopPort = await listen(shop), jevPort = await listen(jev), spare = createServer(), port = await listen(spare)
   await new Promise((r) => spare.close(r))
   const dir = mkdtempSync(join(tmpdir(), "plan-"))
-  const env = { PATH: process.env.PATH, ATI_PORT: String(port), JEV_KEY: "a-test-secret", ATI_JUDGE: "jev", JEV_URL: `http://127.0.0.1:${jevPort}/`, PLAN_CHECK: "on", HARBOUR_API: `http://127.0.0.1:${shopPort}`, ACTS_FILE: join(dir, "acts"), STOP_FILE: join(dir, "stop") }
+  const env = { PATH: process.env.PATH, ATI_PORT: String(port), JEV_KEY: "a-test-secret", ATI_JUDGE: "jev", JEV_URL: `http://127.0.0.1:${jevPort}/`, HARBOUR_API: `http://127.0.0.1:${shopPort}`, ACTS_FILE: join(dir, "acts"), STOP_FILE: join(dir, "stop") }
   const server = spawn(process.execPath, [new URL("./server.mjs", import.meta.url).pathname], { env, stdio: "ignore" })
   const at = `http://127.0.0.1:${port}`
   const post = async (path, b, headers = {}) => { const r = await fetch(at + path, { method: "POST", headers, body: JSON.stringify(b) }); return { status: r.status, json: await r.json() } }

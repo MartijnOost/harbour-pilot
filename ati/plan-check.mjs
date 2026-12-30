@@ -11,13 +11,13 @@
  *
  * When the plan differs, the one who asked is asked: only they know what they meant. Nothing is prepared.
  *
- * Two modes (PLAN_CHECK): "watch" asks and records, and stops nothing; "on" stops. It starts in watch, until
- * its test set (evals/plan-check.json) shows with the live TypeSafe that right plans pass and wrong ones do not.
+ * Two modes (PLAN_CHECK): "on" stops, "watch" asks and records only. It is on since its test set
+ * (evals/plan-check.json) held on both servers with the live TypeSafe, 22 of 22, on 30 December 2026.
  */
 import { judgeCalls, weighCalls } from "./translate.mjs"
 import { inFull, todayOf, readPeriod } from "./request-words.mjs"
 
-export const planMode = (value = process.env.PLAN_CHECK) => (["on", "off"].includes(value) ? value : "watch")
+export const planMode = (value = process.env.PLAN_CHECK) => (["watch", "off"].includes(value) ? value : "on")
 
 export const PLAN_CHECKS = {
   other_discount: {
@@ -104,6 +104,12 @@ export function afterCheck(check, understood) {
     questions: [`I read your request as ${inWords(understood)}, and I am not sure about ${PLAN_CHECKS[check.on].label}. Can you say it in other words? For example: "10% off for members from 11 January 2027 until 17 January 2027".`],
   }
 }
+
+/**
+ * The rules TypeSafe is still asked about. Where the request says what customers pay, it reads "pay 80%" as 80%
+ * off and refused a right plan of 20% off (0.72, 30 Dec 2026). Code has held the maximum by then.
+ */
+export const rulesToAsk = (rules, understood, byCode) => (understood?.pays == null ? rules : rules.filter((r) => !byCode.some((c) => c.statement === r.statement)))
 
 /** The confirmed maximum, held by code before anything is asked. Null when the plan stays within it. */
 export function overMaximum(percentage, rule) {
