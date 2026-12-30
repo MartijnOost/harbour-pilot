@@ -34,5 +34,14 @@
     "labels": [
       "shop-front"
     ]
+  },
+  {
+    "id": "shop-limits-on-changes-2026-12-30",
+    "product": "shop",
+    "summary": "Hold the team's rules for promotions and campaigns everywhere in the shop",
+    "description": "Asked by Martijn on 30 December 2026.\nThe rules of Promotions & Pricing stay as they are: the maximum discount, the maximum together, the campaign and its length. The shop checks them in more places than before.\nNothing changes for a promotion or a campaign that keeps to the rules. One that does not is refused, with the reason in plain words.\nTo check before Validated: do these rules hold for everybody who works in the shop, also on the admin screen?",
+    "labels": [
+      "rules-in-shop"
+    ]
   }
 ]
