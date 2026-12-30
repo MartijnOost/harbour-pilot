@@ -41,7 +41,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
 ## Test first (30 Dec 2026)
-- A check that fails is a question to a person before it is a finding (`ati/test-answers.mjs`, page `/ati/tests`). One named person of the team that owns the part answers: the test is right, the test is wrong (with the reason), or right, but not now (until a day). Until then it waits, and the developer agent does not get it. Only "the test is right" makes a finding: tickets, dashboards and counts of findings follow that answer, not `status`.
+- A check that fails is a question to a person before it is a finding (`ati/test-answers.mjs`, page `/ati/tests`). One named person of the team that owns the part answers: the test is right, the test is wrong (with the reason), or right, but not now (until a day). Until then it waits, and the developer agent does not get it. Only "the test is right" makes a finding: tickets, dashboards, counts of findings and the public GitHub issues (`.github/scripts/tester-issues.mjs`) follow that answer, not `status`.
 - A new kind of check gets an owner that `serviceOf` knows, or nobody but an admin can answer it. `ati/test-answers.test.mjs` holds the owners.
 - The QA agent's report is open to anyone (`/ati/health`): per failing check it says where it stands (`asked`) and numbers, never who answered or why. Names and reasons are on `/ati/tests`, behind a sign-in with a role.
 - "Wrong" on a contract check holds for the differences the person saw (`ati/contract-check.mjs` names each one by its place, without the number of an item). A new difference is a new question.
