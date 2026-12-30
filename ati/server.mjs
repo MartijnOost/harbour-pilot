@@ -111,6 +111,7 @@ const waits = (fn) => async (...args) => { await stop.running(); return fn(...ar
 /** A round that comes back by itself is left out while the agents are stopped. */
 const round = (fn) => () => { if (!stop.on()) fn().catch(() => {}) }
 // The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
+const UP_SINCE = new Date().toISOString()
 const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
 useBands(cockpit.bands)
 // The key in an asker's own link to their trail. Without the server's secret (a try-out) a link lasts until the restart.
@@ -1233,6 +1234,8 @@ createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/ati/health") {
       const file = new URL("./health.json", import.meta.url)
+      // Since when this layer runs. The QA agent asks: after a change of the system it always runs (how-often.mjs).
+      res.setHeader("x-up-since", UP_SINCE)
       return send(200, existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { run_at: null, summary: null, checks: [] })
     }
     // Messages from Microsoft Teams. The answer goes out first; the work follows, and shows in Teams when it is done.
@@ -1458,7 +1461,7 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(cockpitPage({ ...view, nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a> · <a href="/ati/signin?to=/ati/cockpit">Sign in or out</a></nav>` }))
+      return res.end(cockpitPage({ ...view, copy: process.env.WORKSHOP === "on", nonce, style: DESK_STYLE, switcher: `<nav style="margin:.6rem 0 1rem"><a href="/ati/control">Control room</a> · <a href="/ati/desk">The rules desk</a> · <a href="/ati/signin?to=/ati/cockpit">Sign in or out</a></nav>` }))
     }
     if (req.method === "POST" && ["/ati/cockpit/set", "/ati/cockpit/undo", "/ati/cockpit/replay"].includes(path)) {
       if (limited(ip, "ck", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
@@ -1472,7 +1475,7 @@ createServer(async (req, res) => {
       const known = who(keyOf(req), "cockpit")
       const person = known ? { ...known, expert: true } : null
       if (!person) return send(403, { error: "Only an expert can use the cockpit's sliders. Others can look." })
-      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}) }
+      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}), ...(typeof input.runs === "number" ? { runs: input.runs } : {}), ...(typeof input.thinks === "number" ? { thinks: input.thinks } : {}) }
       if (path.endsWith("/replay")) {
         const next = checkedSettings(asked, cockpit.get())
         if (!next.ok) return send(400, { error: next.why })

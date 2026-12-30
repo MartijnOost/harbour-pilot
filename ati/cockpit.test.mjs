@@ -10,7 +10,7 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 
 test("the cockpit starts where the system was: 0.70, 0.30, and the AI prepares changes within the rules", () => {
   const c = makeCockpit({ now: () => NOW })
-  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2 })
+  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, runs: 24, thinks: 2 })
   assert.deepEqual(c.bands(), { low: 0.3, high: 0.7 })
 })
 
@@ -26,7 +26,7 @@ test("a change holds at once, is kept with who made it and what it was, and one 
   const c = makeCockpit({ now: () => NOW })
   assert.equal(c.set({ sure: 0.85, does: 1 }, expert).status, 200)
   assert.deepEqual(c.bands(), { low: 0.3, high: 0.85 })
-  assert.deepEqual(c.history()[0], { at: NOW.toISOString(), by: "Anna", what: "changed the cockpit", before: { sure: 0.7, doubt: 0.3, does: 2 }, after: { sure: 0.85, doubt: 0.3, does: 1 } })
+  assert.deepEqual(c.history()[0], { at: NOW.toISOString(), by: "Anna", what: "changed the cockpit", before: { ...DEFAULTS }, after: { ...DEFAULTS, sure: 0.85, does: 1 } })
   assert.equal(c.undo(expert).status, 200)
   assert.deepEqual(c.get(), DEFAULTS)
   assert.equal(c.history().length, 2, "going back is a change too, and is kept")
@@ -72,7 +72,7 @@ test("the page shows the settings, the changes and what is not a setting; its ow
   assert.ok(page.includes(DOES[1]))
   assert.match(page, /who handles a request 2 → 1/)
   assert.match(page, /code produces it, not AI/)
-  assert.equal((page.match(/type="range"[^>]*disabled/g) ?? []).length, 3)
+  assert.equal((page.match(/type="range"[^>]*disabled/g) ?? []).length, 5)
   const script = /<script nonce="n">([\s\S]*?)<\/script>/.exec(page)[1]
   const el = () => ({ disabled: true, hidden: true, value: "1", textContent: "", addEventListener() {}, appendChild() {} })
   const els = {}

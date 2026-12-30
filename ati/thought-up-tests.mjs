@@ -1,5 +1,5 @@
 /**
- * Tests the QA agent thinks up itself, twice a day (Martijn, 30 Dec 2026: the smaller model, twice, over the larger
+ * Tests the QA agent thinks up itself, twice a day unless the cockpit says otherwise (Martijn, 30 Dec 2026: the smaller model, twice, over the larger
  * one, once; the comparison is in CLAUDE.md, "Tests a model thinks up").
  *
  * The model gets the team's rules with their settings and writes tests in one fixed form: promotions that are there
@@ -21,8 +21,8 @@ import { maxPercentage } from "./rules-in-force.mjs"
 import { farStart, tryGeneral } from "./general-questions.mjs"
 import { cut, keptFile, readKept, UNSURE } from "./proposed-tests.mjs"
 import { standingOf } from "./test-answers.mjs"
+import { between, OFTEN } from "./how-often.mjs"
 
-export const EVERY = 11.5 * 36e5 // twice a day, on a round that comes every hour
 export const MOST = 20 // tests in one go
 const OPEN = 20 // failing tests kept that nobody answered yet
 const WRONG = 100 // tests a person called wrong, kept so they are not raised again
@@ -183,7 +183,7 @@ export const rulesInWords = ({ max, days, register = deskRegister() }) => [
  * { tests, stats }: every kept test in the form askGeneral takes, and numbers for the report. When it is not time, or
  * the model gives nothing, the tests that were kept still come back.
  */
-export async function thoughtUp({ admin, tokens, channels, ids, now, answers = {}, file = keptFile(), again, model = null, judge = rightByRules, max = maxPercentage(), days, register = deskRegister() }) {
+export async function thoughtUp({ admin, tokens, channels, ids, now, answers = {}, file = keptFile(), again, model = null, judge = rightByRules, max = maxPercentage(), days, register = deskRegister(), thinks = OFTEN.thinks }) {
   const state = readKept(file)
   days ??= register.rules.find((r) => r.id === "campaign-window")?.setting?.value ?? 31
   const recordOf = (id) => state.general.find((g) => g.test === id)
@@ -193,7 +193,8 @@ export async function thoughtUp({ admin, tokens, channels, ids, now, answers = {
   const stats = { last_asked: last, ...(state.thought.stats ?? {}) }
   const shape = (extra = {}) => ({ tests: mine().map((k) => asTest(k, { now: new Date(now), register })), stats: { ...stats, kept: mine().length, ...extra } })
   const fixture = process.env.THOUGHT_FIXTURE
-  if (last && Date.parse(now) - Date.parse(last) < EVERY) return shape()
+  if (last && Date.parse(now) - Date.parse(last) < between(thinks)) return shape()
+  if (!thinks) return shape()
   if (!model && !process.env.AGENT_URL && !fixture) return shape()
 
   const wrong = mine().filter((k) => standing(k) === "not a test")

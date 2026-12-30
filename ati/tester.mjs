@@ -1,6 +1,6 @@
 /**
  * The Harbour tester. Explores the setup the way its users do and reports what
- * does not hold. It runs after every deploy and once an hour.
+ * does not hold. It runs after every deploy and as often a day as the cockpit says (how-often.mjs).
  *
  * Three kinds of finding:
  *   contract – the API answers differently from its published contract
@@ -23,7 +23,8 @@
  * shop's contract: every call in it, and wrong input (contract-questions.mjs).
  * And on the pages: whether everybody can use them, links and speed (page-checks.mjs).
  *
- *   node tester.mjs        (writes health.json next to this file)
+ *   node tester.mjs        (writes health.json next to this file; does nothing when it is not yet time)
+ *   node tester.mjs now    (runs whatever the cockpit says)
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
@@ -53,6 +54,7 @@ import { makeActs } from "./acts.mjs"
 import { openTicket } from "./visitor-agent.mjs"
 import { makeContractCheck } from "./contract-check.mjs"
 import { answersNow, stateOf, countsOf } from "./test-answers.mjs"
+import { howOften, timeToRun } from "./how-often.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -121,6 +123,11 @@ function check(id, kind, owner, title, fn) {
 
 async function main() {
   if (isStopped()) return console.log("All agents are stopped: the QA agent does nothing.")
+  // Its timer starts it every hour. The cockpit says how often it works; after a change of the system it always does.
+  const often = howOften()
+  const last = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")).run_at : null
+  const started = await fetch(`${ATI}/ati/health`, { signal: AbortSignal.timeout(10000) }).then((r) => r.headers.get("x-up-since")).catch(() => null)
+  if (process.argv[2] !== "now" && !timeToRun({ runs: often.runs, last, started, now: new Date() })) return console.log(`Not yet: the cockpit says ${often.runs} a day, and the last run was ${last}.`)
   acts.add({ agent: "qa", did: "started its checks, with trial promotions it removes again", for: "Promotions & Pricing", access: "every team it tests" })
   const env = (name) => process.env[name] ?? ""
   const platform = await login("user", "promotions@harbour.test", env("HARBOUR_PW_PLATFORM"))
@@ -490,8 +497,8 @@ async function main() {
   const twoProducts = ((await admin(platform, "GET", "/admin/products?limit=2&fields=id&order=created_at")).json?.products ?? []).map((p) => p.id)
   const trying = { admin: adminOnce, tokens: { fresh, market, platform }, channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts } }
   const fixed = generalTests({ max: MAX, now: new Date(now) })
-  // Twice a day a model writes whole tests: a situation, a change, two requests at once. What fails is a proposed test.
-  const thought = await thoughtUp({ ...trying, now, answers, max: MAX })
+  // As often as the cockpit says a model writes whole tests: a situation, a change, two requests at once. What fails is a proposed test.
+  const thought = await thoughtUp({ ...trying, now, answers, max: MAX, thinks: often.thinks })
     .catch((error) => ({ tests: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   const general = await askGeneral({
     ...trying, now, answers,
@@ -578,6 +585,8 @@ async function main() {
     own_score: ownScore(),
     // The tests a model thinks up twice a day (thought-up-tests.mjs). Numbers only: what they are can show a way past a rule.
     thought_up: thought.stats,
+    // How often a day it runs and thinks up tests, as set in the cockpit.
+    how_often: often,
     checks: results,
   }
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.

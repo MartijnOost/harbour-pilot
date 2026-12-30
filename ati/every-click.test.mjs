@@ -94,11 +94,11 @@ test("a decision: choosing, approving, sending back and asking the rules agent",
 test("the cockpit: looking back, applying, one step back", async () => {
   const html = cockpitPage({ settings: { ...DEFAULTS }, history: [], nonce: "n" })
   const answers = { "/ati/cockpit/replay": { looked: 4, same: 3, moved: [] }, "/ati/cockpit/set": { message: "Set." }, "/ati/cockpit/undo": { message: "One step back." } }
-  for (const [id, words, doing] of [["look", "Look first", "Looking…"], ["apply", "Apply", "Applying…"], ["undo", "One step back", "Going back…"]]) {
+  for (const [id, words, doing] of [["look", "Look first", "Looking…"], ["apply", "Apply", "Applying…"], ["undo", "One step back", "Going back…"], ["apply-qa", "Apply", "Applying…"]]) {
     for (const how of ["ok", "refused", "down"]) {
       const page = runPage(html, { stored: KEY, answer: (p) => me(p) ?? (how === "down" ? "down" : how === "ok" ? { status: 200, body: answers[p] } : { status: 403, body: { error: "That is not allowed." } }) })
       await page.settle()
-      for (const [f, v] of [["does", "2"], ["sure", "0.7"], ["doubt", "0.3"]]) page.$(f).value = v
+      for (const [f, v] of [["does", "2"], ["sure", "0.7"], ["doubt", "0.3"], ["runs", "7"], ["thinks", "2"]]) page.$(f).value = v
       const b = label(page, id, words)
       const before = page.seen()
       const going = b.click()
