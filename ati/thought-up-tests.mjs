@@ -9,7 +9,7 @@
  *
  * A test that holds is dropped: it asks nothing. One that fails is either a fault in the shop or a mistake of the
  * model, so TypeSafe is asked whether what must follow is right by the rules. What it does not call wrong is kept as a
- * proposed test: it comes in front of a person after two runs in a row, within the team's five a week
+ * proposed test: it comes in front of a person after two runs in a row, when there is room in the team's queue
  * (proposed-tests.mjs). Once a person said it is right, it is a check like any other. When the shop passes it before
  * anybody answered, it leaves. One that a person called wrong is kept, is not tried again, and the model reads why.
  */

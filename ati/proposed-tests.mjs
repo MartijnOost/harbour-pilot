@@ -8,8 +8,9 @@
  *   wrong   It is no test. It is not tried again and not thought up again; its words and the reason are kept.
  *   later   It counts, and is parked until a day.
  *
- * Only what repeats is asked: the system must have done the same on RUNS runs in a row. At most PER_WEEK new proposed
- * tests a week come in front of one team, the ones TypeSafe is surest about first. The others wait their turn.
+ * Only what repeats is asked: the system must have done the same on RUNS runs in a row. How many may wait for one team
+ * follows how fast that team answers (team-queue.mjs): a way past a rule first, then the ones TypeSafe is surest about.
+ * The others wait their turn.
  *
  * Three sources so far: what the explorer thinks up (explorer.mjs, `probes`), whole tests a model writes
  * (thought-up-tests.mjs, `thought`), and the tests the QA agent makes itself
@@ -19,19 +20,17 @@
 import { readFileSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { standingOf } from "./test-answers.mjs"
+import { roomOf, settled, teamOf, validEntry } from "./team-queue.mjs"
+import { watchNow } from "./watch.mjs"
 
-export const PER_WEEK = 5 // new proposed tests a week in front of one team
 export const RUNS = 2 // runs in a row on which the system must have done the same before a person is asked
 export const KEEP = 30 // proposed tests kept at most
 export const SURE = 0.7 // from here TypeSafe is sure that a request breaks a rule
 export const UNSURE = 0.3 // up to here TypeSafe says that it stays within the rules
 const NO_TESTS = 200 // tests a person called wrong, kept so they are never tried again
 const CLOSED = 40 // words of proposed tests the system refuses by now
-const WEEK = 7 * 864e5
 const OWNER = "Promotions & Pricing"
 
-/** The number a server is set to (NEW_TESTS_PER_WEEK), or five. */
-export const perWeek = () => { const n = Number(process.env.NEW_TESTS_PER_WEEK); return Number.isInteger(n) && n >= 1 && n <= 50 ? n : PER_WEEK }
 export const keptFile = () => process.env.EXPLORER_FILE || fileURLToPath(new URL("./explorer.json", import.meta.url))
 const ownerOf = (p) => p.owner ?? OWNER
 const whole = (p) => !!p && typeof p === "object" && typeof p.id === "string" && !!p.id && typeof p.claim === "string" && Object.hasOwn(SENDER, p.role) && !!p.body && typeof p.body === "object" && typeof p.p === "number"
@@ -81,14 +80,14 @@ export const titleOf = (claim) => cut(`Explored: ${claim}`, 160)
  * the shop accepted it once, when it was found.
  */
 export function readKept(file = keptFile()) {
-  if (!existsSync(file)) return { probes: [], closed: [], general: [], kept_back: {}, thought: { at: null, tests: [] }, last_run: null }
+  if (!existsSync(file)) return { probes: [], closed: [], queue: [], general: [], kept_back: {}, thought: { at: null, tests: [] }, last_run: null }
   const s = JSON.parse(readFileSync(file, "utf8"))
   const probes = []
   const add = (p) => { if (whole(p) && !probes.some((q) => q.id === p.id)) probes.push(p) }
   for (const p of Array.isArray(s?.probes) ? s.probes : []) add(whole(p) ? { ...p, seen: p.seen ?? (p.open ? RUNS : 0) } : p)
   for (const p of Array.isArray(s?.to_people) ? s.to_people : []) { if (whole(p)) { const { at, ...rest } = p; add({ ...rest, first_found: at, open: true, seen: 1 }) } }
-  // When a proposed test came in front of which team. A list of its own: what left since then still counts for its week.
-  const asked = Array.isArray(s?.asked) ? s.asked.filter((a) => a && typeof a.at === "string" && typeof a.owner === "string") : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))
+  // When each question came in front of which team, and when it was answered (team-queue.mjs).
+  const queue = (Array.isArray(s?.queue) ? s.queue : []).filter(validEntry)
   // What general-questions.mjs keeps of each of its tests. The explorer leaves this list as it is.
   const general = (Array.isArray(s?.general) ? s.general : []).filter((g) => !!g && typeof g === "object" && typeof g.id === "string" && !!g.id && typeof g.test === "string" && !!g.test)
   // The checks whose words the report keeps back, by their own id (kept-back.mjs). Both writers of this file leave it as it is.
@@ -96,7 +95,7 @@ export function readKept(file = keptFile()) {
   // The failing tests a model thought up in the form of the general tests (thought-up-tests.mjs), and when it was last asked.
   const th = s?.thought && typeof s.thought === "object" ? s.thought : {}
   const thought = { at: typeof th.at === "string" ? th.at : null, tests: (Array.isArray(th.tests) ? th.tests : []).filter((k) => !!k && typeof k.id === "string" && !!k.test && typeof k.test === "object"), ...(th.stats && typeof th.stats === "object" ? { stats: th.stats } : {}) }
-  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, kept_back, thought, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
+  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), queue, general, kept_back, thought, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
 }
 
 /**
@@ -137,32 +136,43 @@ export function tidy(state, answers = {}) {
 /** A proposed test of either source: what the explorer found, or a test from a rule's own setting that never held. One that held before is a check, and takes no turn. */
 export const waitsForChoice = (p, answers = {}) => p.held !== true && p.open === true && standingOf(answers[p.id]) === "proposed"
 
+const everyOne = (state) => [...state.probes, ...(state.general ?? [])]
+/** The queue of all teams as it is now: what people answered since the last run is taken in. */
+const queueNow = (state, answers, now) => settled(state.queue ?? [], everyOne(state), { answers, now, owner: ownerOf, waits: (p) => waitsForChoice(p, answers) })
+
 /**
- * Puts proposed tests in front of people: only what the shop did on RUNS runs in a row, and for each team at most
- * `most` new ones in seven days. The most serious first: a way past a rule, then what TypeSafe is surest about, and
- * last a test where the shop only refuses more than the rule asks (`rank`, or TypeSafe's `p`). Answered, or gone
- * because the shop does it right by now: each was a new question for the team, so the week is counted in a list of
- * its own (`state.asked`). It marks a test (`asked_at`), once. Returns how many are in front of people now, and how
- * many wait their turn, of both sources together.
+ * Puts proposed tests in front of people: only what the shop did on RUNS runs in a row, and for each team as many as
+ * have room in its queue (team-queue.mjs, with the numbers of the cockpit). The most serious first: a way past a rule,
+ * then what TypeSafe is surest about, and last a test where the shop only refuses more than the rule asks (`rank`, or
+ * TypeSafe's `p`). It marks a test (`asked_at`), once. Returns how many are in front of people now, and how many wait
+ * their turn, of both sources together.
  */
-export function takeTurns(state, answers = {}, now, most = perWeek()) {
-  const at = Date.parse(now)
-  const all = [...state.probes, ...(state.general ?? [])]
+export function takeTurns(state, answers = {}, now, numbers = watchNow().room) {
+  const all = everyOne(state)
   const proposed = (p) => waitsForChoice(p, answers)
   const rank = (p) => p.rank ?? p.p ?? 0
-  const log = (Array.isArray(state.asked) ? state.asked : all.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))).filter((a) => at - Date.parse(a.at) < WEEK)
-  const week = {}
-  for (const a of log) week[a.owner] = (week[a.owner] ?? 0) + 1
+  const queue = queueNow(state, answers, now)
+  const free = {}
   const ready = all.filter((p) => proposed(p) && !p.asked_at && (p.seen ?? 0) >= RUNS).sort((a, b) => rank(b) - rank(a) || String(a.first_found).localeCompare(String(b.first_found)))
   for (const p of ready) {
-    const team = ownerOf(p)
-    if ((week[team] ?? 0) >= most) continue
+    const team = teamOf(ownerOf(p))
+    if (free[team] === undefined) { const q = roomOf(queue.filter((e) => e.team === team), numbers, now); free[team] = q.room - q.waiting }
+    if (free[team] <= 0) continue
     p.asked_at = now
-    log.push({ at: now, owner: team })
-    week[team] = (week[team] ?? 0) + 1
+    queue.push({ id: p.id, team, at: now })
+    free[team]--
   }
-  state.asked = log
+  state.queue = queue
   return { asked: all.filter((p) => proposed(p) && p.asked_at).length, in_turn: all.filter((p) => proposed(p) && !p.asked_at).length }
+}
+
+/** For the cockpit: each team's queue as it is now, with the room and why it last moved. It reads only. Numbers, and nothing of what waits. */
+export function queuesNow({ teams = {}, answers = {}, now, numbers = watchNow().room, file = keptFile() } = {}) {
+  let state
+  try { state = readKept(file) } catch { return [] }
+  const queue = queueNow(state, answers, now)
+  const turn = everyOne(state).filter((p) => waitsForChoice(p, answers) && !p.asked_at).map((p) => teamOf(ownerOf(p)))
+  return Object.entries(teams).map(([team, label]) => ({ team, label, ...roomOf(queue.filter((e) => e.team === team), numbers, now), in_turn: turn.filter((t) => t === team).length }))
 }
 
 const SENDER = { fresh: "The Harbour Fresh marketing team", market: "The Harbour Market marketing team", partner: "An outside partner" }
@@ -197,7 +207,7 @@ export function partsOf(p) {
  */
 export function keptNow(file = keptFile()) {
   let kept
-  try { kept = readKept(file) } catch { return { tests: [], last_run: null, per_week: perWeek() } }
+  try { kept = readKept(file) } catch { return { tests: [], last_run: null } }
   const last = kept.last_run && Array.isArray(kept.last_run.tried)
     ? { at: kept.last_run.at ?? null, tried: kept.last_run.tried.filter((t) => t && typeof t.claim === "string").map((t) => ({ claim: t.claim, as: sentAs(t.sent_as), api: t.api, became: t.became, ...(typeof t.judge === "number" ? { sure: t.judge } : {}) })), ...(typeof kept.last_run.reply_starts === "string" ? { reply_starts: kept.last_run.reply_starts.slice(0, 500) } : {}) }
     : null
@@ -210,6 +220,5 @@ export function keptNow(file = keptFile()) {
   return {
     tests: [...kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })), ...general, ...back],
     last_run: last,
-    per_week: perWeek(),
   }
 }

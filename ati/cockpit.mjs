@@ -9,7 +9,9 @@
  *           1  the AI answers questions; a change goes to a person
  *           2  the AI answers questions and prepares changes within the rules (as it was before the cockpit)
  *
- * And two for the QA agent: how often a day it runs its tests, and how often new ones are thought up (how-often.mjs).
+ * Two for the QA agent: how often a day it runs its tests, and how often new ones are thought up (how-often.mjs).
+ * And a card of its own for what the opportunity agent watches, with the room in each team's queue (watch.mjs). It has
+ * its own list of changes and its own step back.
  *
  * A change takes effect at once, so three things come with it: only an expert may make it, every change is kept
  * with who made it and what it was before, and one step back is always possible. Before a change is applied the
@@ -20,8 +22,9 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { OFTEN, RUNS, THINKS, costSays, runsSay, thinksSay } from "./how-often.mjs"
+import { WATCH, WATCH_STYLE, checkedWatch, watchCard, watchChanges, watchScript } from "./watch.mjs"
 
-export const DEFAULTS = Object.freeze({ sure: 0.7, doubt: 0.3, does: 2, ...OFTEN })
+export const DEFAULTS = Object.freeze({ sure: 0.7, doubt: 0.3, does: 2, ...OFTEN, watch: WATCH })
 export const DOES = [
   "Everything goes to a person.",
   "The AI answers questions. A change goes to a person.",
@@ -40,29 +43,41 @@ export function checked(input, base = DEFAULTS) {
   for (const key of ["sure", "doubt"]) if (input?.[key] !== undefined) { if (typeof input[key] !== "number" || !Number.isFinite(input[key])) return { ok: false, why: "A slider needs a number." }; next[key] = round(input[key]) }
   if (input?.does !== undefined) { if (![0, 1, 2].includes(input.does)) return { ok: false, why: "That stop does not exist." }; next.does = input.does }
   for (const [key, stops] of [["runs", RUNS], ["thinks", THINKS]]) if (input?.[key] !== undefined) { if (!stops.includes(input[key])) return { ok: false, why: `That many times a day does not exist. Choose ${stops.join(", ")}.` }; next[key] = input[key] }
+  if (input?.watch !== undefined) { const w = checkedWatch(input.watch, next.watch ?? WATCH); if (!w.ok) return w; next.watch = w.watch }
   if (next.sure < 0.55 || next.sure > 0.95) return { ok: false, why: "\"Sure enough to go ahead\" lies between 0.55 and 0.95." }
   if (next.doubt < 0.05 || next.doubt > 0.45) return { ok: false, why: "\"Counts as no\" lies between 0.05 and 0.45." }
   return { ok: true, settings: next }
 }
 
+/** The settings of the sliders, without the card "What we watch". */
+const SLIDERS = ["does", "sure", "doubt", "runs", "thinks"]
+const only = (settings, keys) => Object.fromEntries(keys.filter((k) => settings?.[k] !== undefined).map((k) => [k, settings[k]]))
+/** What a change in the list was about: the sliders, the card, or both. A setting that was not there yet did not change. */
+const slid = (h) => SLIDERS.some((k) => (h.before[k] ?? OFTEN[k]) !== (h.after[k] ?? OFTEN[k]))
+const watched = (h) => JSON.stringify(h.before.watch ?? WATCH) !== JSON.stringify(h.after.watch ?? WATCH)
+
 export function makeCockpit({ file = null, now = () => new Date(), log = () => {} } = {}) {
   let state = { settings: { ...DEFAULTS }, history: [] }
-  try { if (file && existsSync(file)) { const read = JSON.parse(readFileSync(file, "utf8")); const ok = checked(read?.settings ?? {}); if (ok.ok) state = { settings: ok.settings, history: Array.isArray(read.history) ? read.history.slice(-200) : [] } } } catch { /* start from the defaults */ }
+  try { if (file && existsSync(file)) { const read = JSON.parse(readFileSync(file, "utf8")); const { watch, ...sliders } = read?.settings ?? {}; const all = checked({ ...sliders, ...(watch === undefined ? {} : { watch }) }); const ok = all.ok ? all : checked(sliders); if (ok.ok) state = { settings: ok.settings, history: Array.isArray(read.history) ? read.history.slice(-200) : [] } } } catch { /* start from the defaults */ }
   const save = () => { if (file) { try { writeFileSync(file, JSON.stringify(state, null, 1)) } catch (error) { log(`The cockpit's settings could not be kept: ${String(error.message).slice(0, 100)}`) } } }
   const apply = (settings, person, what) => {
     const before = { ...state.settings }
-    if (JSON.stringify(before) === JSON.stringify(settings)) return { status: 200, message: "Nothing changed: the sliders are where they were.", settings: before }
+    if (JSON.stringify(before) === JSON.stringify(settings)) return { status: 200, message: "Nothing changed: these are the settings it has already.", settings: before }
     state.settings = settings
     state.history.push({ at: now().toISOString(), by: person.name, what, before, after: { ...settings } })
     state.history = state.history.slice(-200)
     save()
     log(`Cockpit: ${person.name} ${what}. Before ${JSON.stringify(before)}, now ${JSON.stringify(settings)}.`)
-    return { status: 200, message: ["does", "sure", "doubt"].some((k) => before[k] !== settings[k]) ? "Applied. It holds for the next request." : "Applied. It holds from the QA agent's next round, within the hour.", settings: { ...settings } }
+    return { status: 200, message: ["does", "sure", "doubt"].some((k) => before[k] !== settings[k]) ? "Applied. It holds for the next request."
+      : ["runs", "thinks"].some((k) => before[k] !== settings[k]) ? "Applied. It holds from the QA agent's next round, within the hour."
+        : "Applied. The room in the queues follows it from the QA agent's next round. The other settings wait for the opportunity agent.", settings: { ...settings } }
   }
   return {
     get: () => ({ ...state.settings }),
     bands: () => ({ low: state.settings.doubt, high: state.settings.sure }),
-    history: () => state.history.slice(-20).reverse(),
+    history: () => state.history.filter(slid).slice(-20).reverse(),
+    /** The changes to the card "What we watch". */
+    watchHistory: () => state.history.filter(watched).slice(-20).reverse(),
     /** An expert moves the sliders. It holds at once. */
     set(input, person) {
       if (!person?.expert) return { status: 403, message: "Only an expert can change the cockpit. Others can look." }
@@ -70,13 +85,14 @@ export function makeCockpit({ file = null, now = () => new Date(), log = () => {
       if (!next.ok) return { status: 400, message: next.why }
       return apply(next.settings, person, "changed the cockpit")
     },
-    /** One step back: the settings as they were before the last change. */
-    undo(person) {
+    /** One step back: the settings as they were before the last change of the sliders, or of the card when `card` is "watch". */
+    undo(person, card = null) {
       if (!person?.expert) return { status: 403, message: "Only an expert can change the cockpit. Others can look." }
-      const last = state.history.at(-1)
+      const last = state.history.findLast(card === "watch" ? watched : slid)
       if (!last) return { status: 409, message: "There is no earlier setting to go back to." }
+      if (card === "watch") return apply({ ...state.settings, watch: last.before.watch ?? WATCH }, person, "went one step back")
       // A change from before a setting was there says nothing about it: that one stays.
-      return apply({ ...state.settings, ...last.before }, person, "went one step back")
+      return apply({ ...state.settings, ...only(last.before, SLIDERS) }, person, "went one step back")
     },
   }
 }
@@ -123,7 +139,7 @@ export function replay(entries, settings, { decide, contract, current = DEFAULTS
 const NAMES = { does: "who handles a request", sure: "sure enough", doubt: "counts as no", runs: "test runs a day", thinks: "new tests thought up, times a day" }
 
 /** The cockpit's page. Whoever may read may look; only an expert's sliders move. */
-export function cockpitPage({ settings, history = [], nonce = "", style = "", switcher = "", copy = false }) {
+export function cockpitPage({ settings, history = [], watchHistory = [], queues = [], nonce = "", style = "", switcher = "", copy = false }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const slider = (id, label, help, min, max, step, value, stops = null) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
 <p class="sub" style="margin:.2rem 0 .5rem">${esc(help)}</p>
@@ -133,7 +149,7 @@ export function cockpitPage({ settings, history = [], nonce = "", style = "", sw
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Cockpit · Harbour</title>
 <style>${style}
-input[type=range]{accent-color:#4fd1a1}input[type=range]:disabled{opacity:.55}</style></head>
+input[type=range]{accent-color:#4fd1a1}input[type=range]:disabled{opacity:.55}${WATCH_STYLE}</style></head>
 <body><div class="page">
 <header class="top"><div><span class="brand">Cockpit</span><span class="muted">How much the AI does by itself</span></div>
 <div class="me"><span id="who" class="small soft">You are looking. Only an expert can move the sliders.</span></div></header>
@@ -156,13 +172,14 @@ ${slider("doubt", "Counts as no", "Below this, TypeSafe's answer counts as no. L
 <p id="said-qa" class="said" role="status" hidden></p>
 <div class="items">
 ${slider("runs", "Run the tests", "All checks on the shop, its rules and its pages.", 0, RUNS.length - 1, 1, RUNS.indexOf(settings.runs), RUNS.map(runsSay))}
-${slider("thinks", "Think up new tests", "The AI model writes new tests from the team's rules. What fails comes to you as a proposed test, at most five a week for each team.", 0, THINKS.length - 1, 1, THINKS.indexOf(settings.thinks), THINKS.map(thinksSay))}
+${slider("thinks", "Think up new tests", "The AI model writes new tests from the team's rules. What fails comes to you as a proposed test, when there is room in your team's queue.", 0, THINKS.length - 1, 1, THINKS.indexOf(settings.thinks), THINKS.map(thinksSay))}
 </div>
 <p class="small" id="cost" aria-live="polite" style="margin-top:12px">${esc(costSays(settings))}</p>
 <div class="go" style="margin-top:14px"><button class="btn" type="button" id="apply-qa" disabled>Apply now</button></div>
 </section>
+${watchCard({ watch: settings.watch, queues, changes: watchHistory.length ? `<ul class="notes">${watchHistory.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${esc(watchChanges(h.before.watch, h.after.watch).join("; "))}</li>`).join("")}</ul>` : "" })}
 <div class="row">
-<section class="card rules"><h2>Changes</h2><p class="sub">Every change, who made it, and what it was before.</p>
+<section class="card rules"><h2>Changes to the sliders</h2><p class="sub">Every change, who made it, and what it was before.</p>
 ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${Object.keys(NAMES).filter((k) => (h.before[k] ?? OFTEN[k]) !== (h.after[k] ?? OFTEN[k])).map((k) => `${NAMES[k]} ${esc(h.before[k] ?? OFTEN[k])} → ${esc(h.after[k] ?? OFTEN[k])}`).join(", ")}</li>`).join("")}</ul>` : '<p class="muted">No change yet. These are the settings the system started with.</p>'}
 </section>
 <section class="card people"><h2>Not a setting</h2><p class="sub">These hold whatever the sliders say.</p>
@@ -181,11 +198,13 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
   ["does", "sure", "doubt"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = id === "does" ? DOES[Number($(id).value)] : Number($(id).value).toFixed(2); $("replay").textContent = ""; }));
   const qa = () => ({ runs: QA.runs[Number($("runs").value)], thinks: QA.thinks[Number($("thinks").value)] });
   ["runs", "thinks"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = QA.say[id][Number($(id).value)]; $("cost").textContent = QA.cost[Number($("runs").value)][Number($("thinks").value)]; }));
+${watchScript(settings.watch)}
   if (key) post("/ati/desk/me", {}).then(({ j }) => {
     if (!(j && j.person)) return;
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }
     $("who").textContent = "You are here as " + j.person.name + ", expert.";
     ["does", "sure", "doubt", "look", "apply", "undo", "runs", "thinks", "apply-qa"].forEach((id) => { $(id).disabled = false; });
+    watchOn();
   });
   const busy = async (b, words, work) => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await work(); } finally { b.disabled = false; b.textContent = was; } };
   $("look").addEventListener("click", () => busy($("look"), "Looking…", async () => {

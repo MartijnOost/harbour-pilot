@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import { makeCockpit, checked, heldBy, replay, cockpitPage, DEFAULTS, DOES } from "./cockpit.mjs"
 import { decide } from "./decide.mjs"
+import { WATCH } from "./watch.mjs"
 
 const NOW = new Date("2026-12-23T10:00:00Z")
 const expert = { name: "Anna", expert: true }
@@ -10,7 +11,7 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 
 test("the cockpit starts where the system was: 0.70, 0.30, and the AI prepares changes within the rules", () => {
   const c = makeCockpit({ now: () => NOW })
-  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, runs: 24, thinks: 2 })
+  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, runs: 24, thinks: 2, watch: WATCH })
   assert.deepEqual(c.bands(), { low: 0.3, high: 0.7 })
 })
 
@@ -30,7 +31,7 @@ test("a change holds at once, is kept with who made it and what it was, and one 
   assert.equal(c.undo(expert).status, 200)
   assert.deepEqual(c.get(), DEFAULTS)
   assert.equal(c.history().length, 2, "going back is a change too, and is kept")
-  assert.equal(c.set({ sure: 0.7 }, expert).message, "Nothing changed: the sliders are where they were.")
+  assert.equal(c.set({ sure: 0.7 }, expert).message, "Nothing changed: these are the settings it has already.")
 })
 
 test("a slider cannot leave its range, and takes numbers only", () => {
@@ -72,7 +73,7 @@ test("the page shows the settings, the changes and what is not a setting; its ow
   assert.ok(page.includes(DOES[1]))
   assert.match(page, /who handles a request 2 → 1/)
   assert.match(page, /code produces it, not AI/)
-  assert.equal((page.match(/type="range"[^>]*disabled/g) ?? []).length, 5)
+  assert.equal((page.match(/type="range"[^>]*disabled/g) ?? []).length, 11, "five sliders, and six on the card What we watch")
   const script = /<script nonce="n">([\s\S]*?)<\/script>/.exec(page)[1]
   const el = () => ({ disabled: true, hidden: true, value: "1", textContent: "", addEventListener() {}, appendChild() {} })
   const els = {}

@@ -94,14 +94,14 @@ test("a site that is down says nothing about its pages, and holds back no other 
   assert.ok(got.checks.some((c) => c.id === "other" && c.status === "pass"))
 })
 
-test("a test on pages belongs to the team of the pages, which has its own five a week", async () => {
+test("a test on pages belongs to the team of the pages, which has a queue of its own", async () => {
   const s = site({ "/fr": page("<button></button>") }), file = join(mkdtempSync(join(tmpdir(), "pages-")), "kept.json")
   const go = (now) => askGeneral({ admin: null, tokens: {}, channels: {}, now, file, tests: testsOf(s) })
   await go("2026-12-30T12:00:00.000Z")
   const { checks, proposed } = await go("2026-12-30T13:00:00.000Z")
   assert.equal(proposed, 1)
   assert.deepEqual([...new Set(checks.filter((c) => c.id.startsWith("pages-")).map((c) => c.owner))], ["Harbour Fresh shop"])
-  assert.deepEqual(readKept(file).asked.map((a) => a.owner), ["Harbour Fresh shop"])
+  assert.deepEqual(readKept(file).queue.map((q) => [q.id, q.team, q.at]), [["pages-shop-names", "shop", "2026-12-30T13:00:00.000Z"]])
   const asked = keptNow(file).tests[0]
   assert.deepEqual([asked.id, asked.kind, asked.owner], ["pages-shop-names", "flow", "Harbour Fresh shop"])
   assert.equal(asked.parts.request, "<button>: on /fr")

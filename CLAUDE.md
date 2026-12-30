@@ -52,7 +52,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - What the QA agent thinks up itself is a proposed test, no check (`ati/proposed-tests.mjs`, in the explorer). It counts only after a named person of the owning team answered on `/ati/tests`: right or not now make it a check from the next run, wrong ends it. What was called wrong is not tried again, and the model reads the reason.
 - The report says how many tests are proposed and nothing of what they are; neither does a page that is read without a sign-in. Of a request the QA agent thought up, anyone may read the words only when the shop refused it (`shownWords`, `forReport`); the draft of the team's terms at `/ati/ontology`, which anyone can read, is drawn without the others (`forDraft`). A new place that shows such a request goes through these.
 - A proposed test that a person called right is a finding. While the shop still accepts its request, anyone may know that there is a finding and nothing of what it is (Martijn, 30 Dec 2026). The report holds `FINDING` in place of its words, so what is made from the report follows by itself: the public issue, the site, the dashboards. The developer agent writes its ticket on the team's own board and never a draft (`KEPT_IN`): a draft can be fetched by anyone and becomes a public pull request. A new place that shows a finding takes its words from the report, or stays behind the sign-in (`ati/finding-words.test.mjs`).
-- A proposed test comes in front of people only when the system did the same on two runs in a row, and at most five new ones a week for one team (`takeTurns`; the server's setting `NEW_TESTS_PER_WEEK`). One that was answered or left still counts for its week. A new source of proposed tests goes through it.
+- A proposed test comes in front of people only when the system did the same on two runs in a row, and when its team has room for one more (`takeTurns`; see "What we watch"). A way past a rule goes first. A new source of proposed tests goes through it.
 - A shop that is down, busy or does not know the sender says nothing about a request (`answerOf`). A check must not turn green, a proposed test must not leave, and a new request must not count as refused, because of a 502.
 
 ## General questions (30 Dec 2026)
@@ -79,7 +79,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## Tests a model thinks up (30 Dec 2026)
 - `ati/thought-up-tests.mjs`: twice a day the smaller model writes 20 whole tests from the desk's rules: a situation, an action or two at the same moment, and what must follow. Code reads them in one strict form and puts them in words; the model's own sentence stands only under "why". `ati/explorer.mjs` goes on next to it, for other forms of one promotion.
-- What holds is dropped. What fails goes past TypeSafe and is then a proposed test like any other: two runs in a row, five a week, and nothing of what it is in the report.
+- What holds is dropped. What fails goes past TypeSafe and is then a proposed test like any other: two runs in a row, room in the team's queue, and nothing of what it is in the report.
 - Martijn chose the smaller model twice over the larger one once: on the 37 planted faults two runs of Haiku 5.5 together noticed 24, one of Sonnet 5.5 23, at a fifteenth of the price a run. Before the model or its instructions change, measure them on the planted faults again.
 - Two things the measure showed: a rule the instructions left out (the two brands are separate shops) came back as wrong tests; and a list of what was tried before made the model think until its answer was cut off. The relay stops an answer at 8,000 tokens.
 
@@ -93,7 +93,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - `ati/page-checks.mjs` reads the shop front's pages and the open pages of the control room as the server sends them: names, labels, nested buttons, pictures, title and language, broken links, and the server's time. What must hold comes from WCAG 2.2 (A and AA) and web.dev, never from what a page does today.
 - There is no browser on the server. Contrast, the size of a button and what only appears after a click are not seen. A page that is green here is not proved accessible, and no text may say so.
 - On 30 Dec 2026 it was held to axe-core in a real browser on five live pages: it found the same nameless button, unlabelled field, nested link and broken link, and nothing axe did not. After a change in how it reads a page, compare again.
-- These tests belong to the team that owns the pages, so they take their turn within that team's five a week.
+- These tests belong to the team that owns the pages, so they take their turn in that team's queue.
 
 ## Reading a request (30 Dec 2026)
 - `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
@@ -107,6 +107,14 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 - How often a day the QA agent runs, and how often new tests are thought up, are settings there too (`ati/how-often.mjs`, 30 Dec 2026). The server's timer still starts it every hour: it looks at the clock and stops when it is not yet time. After a restart of the AI layer it always runs. By hand: `node tester.mjs now`.
 - A setting that is added later is missing in what the server kept: give it a default, and let a step back over an older change leave it alone. What it costs a day stands next to it, measured from the relay's log.
+
+## What we watch (30 Dec 2026)
+- The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. The agent is not built, and nothing looks outside: the card says so in its first lines. Those words change in the same pull request that builds a part of it. A function on AWS and a search service wait for Martijn's yes.
+- Each team has one queue for what agents ask it (`ati/team-queue.mjs`), in place of five proposed tests a week. The opportunity agent's suggestions join it. "Promotions & Pricing" and "Promotions & Pricing: ATI" are one team. A failing check is not in it.
+- The room is worked out from when each question was asked and answered, never kept. It grows only after a full queue: a queue that was not full says nothing of a team's limit. What left by itself is no answer.
+- How often the QA agent thinks up tests does not follow the queue: what it finds waits, the most serious first.
+- The card has its own list of changes and its own step back. A step back of the sliders leaves it alone, and the other way round.
+- A source is a page on the open web (`webAddress`): whatever reads it later must check the address again, also after a redirect.
 
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.
