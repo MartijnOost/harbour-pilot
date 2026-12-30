@@ -50,13 +50,18 @@ export const NO_ANSWER = "A request the shop gave no clear answer to. What it wa
 /** The words of a request the QA agent thought up, as anyone may read them: only of what the system refused. */
 export const shownWords = (words, status) => ({ refused: words, accepted: WITHHELD, unknown: NO_ANSWER })[answerOf(status)]
 /** What the QA agent observed, as the report shows it. */
-export const forReport = (observations = []) => observations.map((o) => (o?.explored ? { ...o, tried: shownWords(o.tried, o.api) } : o))
+export const forReport = (observations = []) => observations.map((o) => {
+  if (o?.explored) return { ...o, tried: shownWords(o.tried, o.api) }
+  // A check of a person's own that found a way past a rule: its words are kept back as well (kept-back.mjs).
+  if (o?.past) { const { past: _, ...rest } = o; return { ...rest, tried: WITHHELD, said: null } }
+  return o
+})
 /**
  * What the draft of the team's terms and rules is drawn from (ontology.mjs). Anyone can read that draft, so a request
  * the QA agent thought up comes in only when the system refused it. One it accepted is a proposed test: a question
  * on the page with the tests, in one place.
  */
-export const forDraft = (observations = []) => observations.filter((o) => !o?.explored || answerOf(o.api) === "refused")
+export const forDraft = (observations = []) => observations.filter((o) => !o?.past && (!o?.explored || answerOf(o.api) === "refused"))
 
 /** A text cut at a word, never inside one. */
 export function cut(text, most) {
@@ -75,7 +80,7 @@ export const titleOf = (claim) => cut(`Explored: ${claim}`, 160)
  * the shop accepted it once, when it was found.
  */
 export function readKept(file = keptFile()) {
-  if (!existsSync(file)) return { probes: [], closed: [], general: [], last_run: null }
+  if (!existsSync(file)) return { probes: [], closed: [], general: [], kept_back: {}, last_run: null }
   const s = JSON.parse(readFileSync(file, "utf8"))
   const probes = []
   const add = (p) => { if (whole(p) && !probes.some((q) => q.id === p.id)) probes.push(p) }
@@ -85,7 +90,9 @@ export function readKept(file = keptFile()) {
   const asked = Array.isArray(s?.asked) ? s.asked.filter((a) => a && typeof a.at === "string" && typeof a.owner === "string") : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))
   // What general-questions.mjs keeps of each of its tests. The explorer leaves this list as it is.
   const general = (Array.isArray(s?.general) ? s.general : []).filter((g) => !!g && typeof g === "object" && typeof g.id === "string" && !!g.id && typeof g.test === "string" && !!g.test)
-  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
+  // The checks whose words the report keeps back, by their own id (kept-back.mjs). Both writers of this file leave it as it is.
+  const kept_back = Object.fromEntries(Object.entries(s?.kept_back && typeof s.kept_back === "object" ? s.kept_back : {}).filter(([, k]) => !!k && typeof k.hidden === "string" && !!k.hidden))
+  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, kept_back, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
 }
 
 /**
@@ -194,8 +201,10 @@ export function keptNow(file = keptFile()) {
   // fails (`check`), whose words the report may keep back. One that holds is in the report as a check, with its words.
   const general = kept.general.filter((g) => g.open === true && typeof g.title === "string" && !!g.parts && typeof g.parts === "object")
     .map((g) => ({ id: g.id, kind: "rule", owner: ownerOf(g), title: g.title, parts: g.parts, sure: g.rank ?? 0, found: g.first_found ?? null, open: true, asked_at: g.asked_at ?? null, ...(g.held === true ? { check: true } : {}) }))
+  const back = Object.values(kept.kept_back).filter((k) => k.open === true && typeof k.title === "string")
+    .map((k) => ({ id: k.hidden, kind: k.kind, owner: ownerOf(k), title: k.title, evidence: k.evidence ?? null, sure: 1, found: k.since ?? null, open: true, asked_at: null, check: true }))
   return {
-    tests: [...kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })), ...general],
+    tests: [...kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })), ...general, ...back],
     last_run: last,
     per_week: perWeek(),
   }

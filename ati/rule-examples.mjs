@@ -28,7 +28,7 @@ const promotion = (p, channel, now) => ({
   rules: [{ attribute: "sales_channel_id", operator: "in", values: [channel] }],
 })
 
-/** Tries one example. Resolves to { ok, got }: whether the shop did what the example says, and what it did. */
+/** Tries one example. Resolves to { ok, got }: whether the shop did what the example says, and what it did. `past`: it did what the example says it must refuse. */
 export async function tryExample(example, { admin, tokens, channels, now = new Date(), again }) {
   const run = example.run
   if (run?.kind !== "promotion") return { ok: null, got: "This kind of example cannot be tried yet." }
@@ -44,7 +44,7 @@ export async function tryExample(example, { admin, tokens, channels, now = new D
     if (r.status === 200) kept.push(r.json.promotion)
     const did = r.status === 200 ? "allowed" : r.status === 400 || r.status === 403 ? "refused" : `answered ${r.status}`
     const said = String(r.json?.message ?? "")
-    if (did !== run.expect) return { ok: false, got: did === "allowed" ? "The shop made the promotion." : `The shop ${did === "refused" ? "refused it" : did}${said ? `: ${said.slice(0, 200)}` : "."}` }
+    if (did !== run.expect) return { ok: false, got: did === "allowed" ? "The shop made the promotion." : `The shop ${did === "refused" ? "refused it" : did}${said ? `: ${said.slice(0, 200)}` : "."}`, ...(did === "allowed" && run.expect === "refused" ? { past: true } : {}) }
     if (run.expect === "refused" && run.names_the_other && !codes.every((code) => said.includes(code))) return { ok: false, got: `The shop refused it, but did not name what it adds up with: ${said.slice(0, 200)}` }
     return { ok: true, got: did === "allowed" ? "The shop made the promotion." : "The shop refused it." }
   } catch (error) {
