@@ -42,7 +42,7 @@ export const mayAnswer = (person, owner) => !!person && (person.admin === true |
 export const valid = (a) => !!a && typeof a === "object" && typeof a.id === "string" && !!a.id && (a.said === null || Object.hasOwn(ANSWERS, a.said))
   && typeof a.by === "string" && !!a.by.trim() && typeof a.how === "string" && !!a.how.trim() && !Number.isNaN(Date.parse(a.at))
   && (a.said !== "later" || isDay(a.until)) && (a.said !== "wrong" || clip(a.reason, 300).length >= 10)
-  && [a.accepts, a.accepts_like].every((list) => list === undefined || (Array.isArray(list) && list.every((d) => typeof d === "string")))
+  && (a.accepts === undefined || (Array.isArray(a.accepts) && a.accepts.every((d) => typeof d === "string")))
 
 function read(file) {
   if (!existsSync(file)) return { answers: {}, history: [] }
@@ -65,14 +65,13 @@ export function inForce({ kept = {}, given = [] } = {}) {
 export const answersNow = ({ file = answersFile(), given = givenAnswers() } = {}) => inForce({ kept: read(file).answers, given })
 
 /**
- * What an answer "wrong" on a contract check holds for: the differences it names (`accepts`), and, only in an answer
- * from the repository, every difference of a form (`accepts_like`, where * stands for anything). The page never
- * writes a form: a person there answers for what is on the screen.
+ * What an answer "wrong" on a contract check holds for: exactly the differences it names (`accepts`), which are the
+ * ones the person saw. A form of difference ("every empty field") is not taken: when the shop leaves a field empty,
+ * our copy of the contract is corrected, so the contract keeps saying what the shop does.
  */
-const like = (form, text) => new RegExp(`^${form.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*")}$`).test(text)
-const accepted = (answer, d) => (answer.accepts ?? []).includes(d) || (answer.accepts_like ?? []).some((form) => like(form, d))
-const limited = (answer) => !!(answer.accepts || answer.accepts_like)
-const within = (check, answer) => Array.isArray(check.differences) && check.differences.length > 0 && check.differences.every((d) => accepted(answer, d))
+const accepted = (answer, d) => (answer.accepts ?? []).includes(d)
+const limited = (answer) => Array.isArray(answer.accepts)
+const named = (check) => Array.isArray(check.differences) && check.differences.length > 0
 
 /** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked" or "set aside". */
 export function stateOf(check, answer, now = new Date()) {
@@ -80,7 +79,10 @@ export function stateOf(check, answer, now = new Date()) {
   if (!valid(answer) || !answer.said) return "waiting"
   if (answer.said === "right") return "to fix"
   if (answer.said === "later") return day(now) < answer.until ? "parked" : "waiting"
-  return limited(answer) && !within(check, answer) ? "waiting" : "set aside"
+  // "Wrong" holds for what the person saw. A check that names its differences is set aside only while the answer names
+  // every one of them; an answer given on differences does not hold for a check that now fails in another way.
+  if (named(check)) return check.differences.every((d) => accepted(answer, d)) ? "set aside" : "waiting"
+  return limited(answer) ? "waiting" : "set aside"
 }
 /** Why a check that had its answer waits for one again, in a sentence. Null when it does not. */
 export function again(check, answer, now = new Date()) {
@@ -170,7 +172,7 @@ export function testsView({ health = null, answers = {}, history = [], now = new
       id: c.id, kind: c.kind, owner: c.owner, title: c.title, seen: clip(c.evidence, 700), since: c.first_failed ?? null,
       days: c.first_failed && !Number.isNaN(Date.parse(c.first_failed)) ? Math.max(0, Math.floor((now - new Date(c.first_failed)) / DAY)) : null,
       state: stateOf(c, answers[c.id], now),
-      ...(a ? { answer: { said: a.said, by: by_(a.by), how: names ? a.how : String(a.how).replace(/entered by .+ with a pull request/, "entered with a pull request"), at: a.at, ...(a.reason ? { reason: a.reason } : {}), ...(a.until ? { until: a.until } : {}), ...(limited(a) ? { holds_for: [...(a.accepts_like ?? []).map((form) => `Every difference of this form: ${form}`), ...(a.accepts ?? [])] } : {}) } } : {}),
+      ...(a ? { answer: { said: a.said, by: by_(a.by), how: names ? a.how : String(a.how).replace(/entered by .+ with a pull request/, "entered with a pull request"), at: a.at, ...(a.reason ? { reason: a.reason } : {}), ...(a.until ? { until: a.until } : {}), ...(limited(a) ? { holds_for: a.accepts } : {}) } } : {}),
       ...(asked ? { again: asked } : {}),
     }
   })
