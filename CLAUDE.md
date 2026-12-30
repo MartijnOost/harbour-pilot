@@ -77,6 +77,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - That file and these tests are public. Something that is a way past a rule does not go in them.
 - What the shop makes a thing without is not `required` in our copy of the contract (`ati/contract-copy.test.mjs`).
 
+## The pages people use (30 Dec 2026)
+- `ati/page-checks.mjs` reads the shop front's pages and the open pages of the control room as the server sends them: names, labels, nested buttons, pictures, title and language, broken links, and the server's time. What must hold comes from WCAG 2.2 (A and AA) and web.dev, never from what a page does today.
+- There is no browser on the server. Contrast, the size of a button and what only appears after a click are not seen. A page that is green here is not proved accessible, and no text may say so.
+- On 30 Dec 2026 it was held to axe-core in a real browser on five live pages: it found the same nameless button, unlabelled field, nested link and broken link, and nothing axe did not. After a change in how it reads a page, compare again.
+- These tests belong to the team that owns the pages, so they take their turn within that team's five a week.
+
 ## Reading a request (30 Dec 2026)
 - `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
 - `ati/plan-check.mjs` holds the prepared plan next to the request. A check on the request, or on the rules, does not see a plan that was read wrong: "pay 70%" passed as 70% off. Before its questions change, look at the set `evals/plan-check.json` on the live server, because only there TypeSafe answers.

@@ -21,6 +21,7 @@
  * setting it makes tests for three general questions: at the edge, changed
  * afterwards, two at the same moment (general-questions.mjs). And from the
  * shop's contract: every call in it, and wrong input (contract-questions.mjs).
+ * And on the pages: whether everybody can use them, links and speed (page-checks.mjs).
  *
  *   node tester.mjs        (writes health.json next to this file)
  */
@@ -28,8 +29,9 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
-import { askGeneral, generalTests, tryGeneral } from "./general-questions.mjs"
+import { askGeneral, differencesOf, generalTests, tryGeneral } from "./general-questions.mjs"
 import { contractTests, forAsking, tryContract } from "./contract-questions.mjs"
+import { getPage, lookAt, pageTests } from "./page-checks.mjs"
 import { secondLook, withRuns } from "./wavers.mjs"
 import { keepBack } from "./kept-back.mjs"
 import { forReport, forDraft } from "./proposed-tests.mjs"
@@ -477,11 +479,17 @@ async function main() {
   // copy of the shop, and its outcome is read from a file.
   const asContract = (method, path, { body, signed } = {}) => call(method, API + path, { body, ...(signed ? { token: platform, key: SHOP_KEY } : {}) })
   const fromContract = contractTests({ spec, now: new Date(now) })
+  // The pages, as a visitor's browser asks for them. A second try looks at them anew, so these are made by a function.
+  const get = (url) => { if (cutShort ||= isStopped()) throw stoppedError(); return getPage(url) }
+  const aboutPages = () => [
+    ...pageTests({ site: "shop", get, look: () => lookAt({ start: `${SHOP}/fr`, get }), timed: ["/fr", "/fr/store", "/fr/cart"].map((p) => SHOP + p) }),
+    ...pageTests({ site: "ati", get, look: () => lookAt({ start: `${ATI}/ati/public`, extra: [`${ATI}/ati/signin`], most: 2, get }), timed: [`${ATI}/ati/public`] }),
+  ]
   const general = await askGeneral({
     admin: adminOnce, now, answers,
     tokens: { fresh, platform },
     channels: { fresh: freshChannel },
-    tests: [...generalTests({ max: MAX, now: new Date(now) }), ...forAsking(fromContract, { call: asContract, spec })],
+    tests: [...generalTests({ max: MAX, now: new Date(now) }), ...forAsking(fromContract, { call: asContract, spec }), ...aboutPages()],
   }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...general.checks)
   // What failed is tried once more, with the time of the other checks in between. One that holds then wavers: it is set
@@ -489,7 +497,8 @@ async function main() {
   // report, which anyone can read (kept-back.mjs).
   const again = Object.fromEntries(checks.map((c) => [c.id, c.fn]))
   for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
-  for (const t of fromContract.filter((x) => x.reads)) again[t.id] = async () => { const got = await tryContract(t, { call: asContract, spec }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: got.fails.map((f) => `${f.what}: ${f.wrong}`) } : {}) } }
+  for (const t of fromContract.filter((x) => x.reads)) again[t.id] = async () => { const got = await tryContract(t, { call: asContract, spec }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
+  for (const t of aboutPages()) again[t.id] = async () => { const got = await t.run(); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
   results = await secondLook(results, again)
   const back = keepBack(results, { now })
   results = withRuns(back.checks, previous.checks, now)
