@@ -15,6 +15,8 @@ import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules, useBands } from "./decide.mjs"
+import { checkPlan, afterCheck, overMaximum } from "./plan-check.mjs"
+import { confirmedRules } from "./rules-in-force.mjs"
 import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
 import { controlView, controlPage } from "./control.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
@@ -26,7 +28,6 @@ import { clients, AGENTS } from "./clients.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
-import { confirmedRules } from "./rules-in-force.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
@@ -548,6 +549,20 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     return [200, base]
   }
   const writes = decision.plan.some((c) => c.method !== "GET")
+  // The plan next to the request: first what code can count, then what TypeSafe reads (plan-check.mjs).
+  if (writes && decision.understood) {
+    let held = overMaximum(decision.understood.percentage, confirmedRules()[0])
+    if (!held && !agent) {
+      const check = await checkPlan({ text, understood: decision.understood })
+      if (check) base.plan_check = check
+      held = afterCheck(check, decision.understood)
+    }
+    if (held) {
+      const body = { ...base, verdict: held.verdict, reason: held.reason, questions: held.questions, plan: undefined }
+      if (base.source !== "sandbox") audit(body)
+      return [200, body]
+    }
+  }
   // Some requesters may look and propose, not change: Purchasing, and any role a visitor typed.
   // For them no change is prepared. The request becomes a proposal for the people who may.
   if (writes && (role.proposes || playing)) {
@@ -1703,6 +1718,22 @@ createServer(async (req, res) => {
       if (typeof input.request !== "string" || !Array.isArray(input.calls)) return send(400, { error: "Send request and calls" })
       const { plan, ...result } = await checkTranslation({ calls: input.calls }, { text: input.request.slice(0, 500), reads: READS })
       return send(200, { translation: result })
+    }
+    // For this server's own QA agent only: put one prepared discount next to its request, with the live judge.
+    if (req.method === "POST" && path === "/ati/plan/check") {
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own) return send(404, { error: "Not found" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      const day = (v) => typeof v === "string" && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v))
+      if (typeof input.request !== "string" || typeof input.percentage !== "number" || ![input.today, input.from, input.until].every(day)) return send(400, { error: "Send request, today, percentage, audience, from and until" })
+      const understood = { percentage: input.percentage, audience: input.audience, period: { starts_at: `${input.from}T00:00:00`, ends_at: `${input.until}T23:59:59` } }
+      const check = await checkPlan({ text: input.request.slice(0, 500), understood }, { now: new Date(`${input.today}T12:00:00Z`) })
+      return send(200, { plan: check ?? { passed: false, why: "not checked: no judge connected" } })
     }
     if (req.method === "GET" && path === "/ati/wording") {
       // How the worded answers do: how many passed their checks, what held the others, and the last few.

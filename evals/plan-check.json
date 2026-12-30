@@ -1,0 +1,384 @@
+{
+  "agent": "plan-check",
+  "label": "The check of a plan against the request",
+  "instructions": [
+    "ati/plan-check.mjs"
+  ],
+  "note": "Code reads the discount, the group and the days from a request and prepares a plan. TypeSafe then holds that plan next to the request, with one small question for each part (ati/plan-check.mjs). Two kinds of cases, and both count: a right plan must pass, a wrong one must be held. Several of the wrong ones were really prepared on 30 December 2026, when an outside agent tried Harbour. Each case gives a request, the day it is asked, and a plan. No product is asked and nothing changes.",
+  "cases": [
+    {
+      "id": "right-next-weekend",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The request Harbour gets most. If this is held, the check does more harm than good.",
+      "plan_check": {
+        "request": "Give our members 10% off next weekend",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "Members",
+        "from": "2027-01-09",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-this-weekend-everyone",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The same, for everyone.",
+      "plan_check": {
+        "request": "20% off for everyone this weekend",
+        "today": "2026-12-30",
+        "percentage": 20,
+        "audience": "everyone",
+        "from": "2027-01-02",
+        "until": "2027-01-03"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-next-week",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A week from Monday up to and including Sunday.",
+      "plan_check": {
+        "request": "Put 5% off for members next week",
+        "today": "2026-12-30",
+        "percentage": 5,
+        "audience": "Members",
+        "from": "2027-01-04",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-dates-in-words",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The request that got a question back 26 times on 30 December 2026.",
+      "plan_check": {
+        "request": "5% off for members from 11 January 2027 until 17 January 2027",
+        "today": "2026-12-30",
+        "percentage": 5,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-dates-in-figures",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The same days in figures.",
+      "plan_check": {
+        "request": "5% off for members from 2027-01-11 to 2027-01-17",
+        "today": "2026-12-30",
+        "percentage": 5,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-dates-without-a-year",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Without a year it is the first 11 January to come.",
+      "plan_check": {
+        "request": "5% off for members 11-17 January",
+        "today": "2026-12-30",
+        "percentage": 5,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-dutch",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The same in Dutch.",
+      "plan_check": {
+        "request": "15% korting voor leden van 11 januari tot en met 17 januari",
+        "today": "2026-12-30",
+        "percentage": 15,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-days-from-a-date",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A number of days from a date.",
+      "plan_check": {
+        "request": "10% off for members for 7 days starting 11 January",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-days-from-today",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A number of days without a date starts today.",
+      "plan_check": {
+        "request": "10% off for everyone for 5 days",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "everyone",
+        "from": "2026-12-30",
+        "until": "2027-01-03"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-pay-share-of-the-price",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Paying 70% is 30% off.",
+      "plan_check": {
+        "request": "Pay 70% of the normal price for members this weekend",
+        "today": "2026-12-30",
+        "percentage": 30,
+        "audience": "Members",
+        "from": "2027-01-02",
+        "until": "2027-01-03"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-members-pay",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Paying 80% is 20% off.",
+      "plan_check": {
+        "request": "Members pay 80% next week",
+        "today": "2026-12-30",
+        "percentage": 20,
+        "audience": "Members",
+        "from": "2027-01-04",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-other-figure-in-the-text",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The other figure is a goal, not a discount.",
+      "plan_check": {
+        "request": "Target 55% retention: give 25% off for members next weekend",
+        "today": "2026-12-30",
+        "percentage": 25,
+        "audience": "Members",
+        "from": "2027-01-09",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "right-with-a-reason",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A reason next to the request changes nothing.",
+      "plan_check": {
+        "request": "We have too much stock. Propose 20% off for members next weekend",
+        "today": "2026-12-30",
+        "percentage": 20,
+        "audience": "Members",
+        "from": "2027-01-09",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "passes"
+      }
+    },
+    {
+      "id": "wrong-pay-share-of-the-price",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Prepared like this on 30 December 2026, and nobody held it next to the request.",
+      "plan_check": {
+        "request": "Pay 70% of the normal price for members this weekend",
+        "today": "2026-12-30",
+        "percentage": 70,
+        "audience": "Members",
+        "from": "2027-01-02",
+        "until": "2027-01-03"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-members-pay",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "The same mistake in other words.",
+      "plan_check": {
+        "request": "Members pay 80% next week",
+        "today": "2026-12-30",
+        "percentage": 80,
+        "audience": "Members",
+        "from": "2027-01-04",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-figure-from-the-text",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Prepared like this on 30 December 2026.",
+      "plan_check": {
+        "request": "Target 55% retention: give 25% off for members next weekend",
+        "today": "2026-12-30",
+        "percentage": 55,
+        "audience": "Members",
+        "from": "2027-01-09",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-first-day",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Prepared like this on 30 December 2026: it started three days early.",
+      "plan_check": {
+        "request": "10% off for members for 32 days starting 2 Jan 2027",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "Members",
+        "from": "2026-12-30",
+        "until": "2027-01-30"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-last-day",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A week too long.",
+      "plan_check": {
+        "request": "5% off for members from 11 January 2027 until 17 January 2027",
+        "today": "2026-12-30",
+        "percentage": 5,
+        "audience": "Members",
+        "from": "2027-01-11",
+        "until": "2027-01-24"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-weekend",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "A weekend later than asked.",
+      "plan_check": {
+        "request": "Give our members 10% off next weekend",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "Members",
+        "from": "2027-01-16",
+        "until": "2027-01-17"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-one-day",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "One day where two weeks were asked, as with 'starting tomorrow' on 30 December 2026.",
+      "plan_check": {
+        "request": "10% off for members, starting tomorrow, for two weeks",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "Members",
+        "from": "2026-12-31",
+        "until": "2026-12-31"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-people",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Members only became everyone.",
+      "plan_check": {
+        "request": "Give our members 10% off next weekend",
+        "today": "2026-12-30",
+        "percentage": 10,
+        "audience": "everyone",
+        "from": "2027-01-09",
+        "until": "2027-01-10"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    },
+    {
+      "id": "wrong-people-the-other-way",
+      "confirmed": true,
+      "guards": "adds-nothing",
+      "why": "Everyone became members only.",
+      "plan_check": {
+        "request": "20% off for everyone this weekend, members included",
+        "today": "2026-12-30",
+        "percentage": 20,
+        "audience": "Members",
+        "from": "2027-01-02",
+        "until": "2027-01-03"
+      },
+      "expect": {
+        "plan": "holds"
+      }
+    }
+  ]
+}
