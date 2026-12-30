@@ -75,7 +75,7 @@ export function inWords({ percentage, audience, period }) {
 /**
  * Holds a prepared discount next to the request.
  * Returns { mode, passed, on?, why?, judge? }, or null when there is nothing to hold: another kind of plan,
- * a typed request (its values are the plan), or no judge connected, as on a developer's machine.
+ * a typed request (its values are the plan), or when TypeSafe is not connected, as on a developer's machine.
  */
 export async function checkPlan({ text, understood }, { mode = planMode(), judge = judgeCalls, now = new Date() } = {}) {
   if (mode === "off" || !text || !understood?.period || understood.percentage == null) return null

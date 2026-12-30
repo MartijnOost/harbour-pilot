@@ -187,7 +187,7 @@ export async function runSet({ set, ask, gateCheck, wordingCheck, translationChe
       const answer = await probe.check(probe.input).catch((error) => ({ status: 0, json: { error: String(error.message ?? error).slice(0, 120) } }))
       if (answer.status === 404) return carried(`the ${probe.key} check is not there`)
       // Code held nothing and the judge could not be asked: nothing to conclude. The last results stand.
-      if (/^not checked/.test(answer.json?.[probe.key]?.why ?? "")) return carried("no judge connected")
+      if (/^not checked/.test(answer.json?.[probe.key]?.why ?? "")) return carried("TypeSafe is not connected")
       const verdict = judgeCase(c.expect, { status: answer.status, json: answer.json, before: 0, after: 0 })
       cases.push({ id: c.id, confirmed: c.confirmed, guards: c.guards, ...(probe.input.kind ? { kind: probe.input.kind } : {}), status: verdict.ok ? "pass" : "fail", did: { verdict: null, prepared: false, ...(answer.json?.[probe.key] ? { [probe.key]: answer.json[probe.key] } : {}), said: "" }, missed: verdict.missed })
       continue

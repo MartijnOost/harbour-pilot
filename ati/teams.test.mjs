@@ -17,7 +17,7 @@ function bearer(claims = {}, { kid = "k1", key = pair.privateKey, alg = "RS256" 
 }
 let n = 0
 const activity = (more = {}) => ({ type: "message", id: `m${++n}`, channelId: "msteams", serviceUrl: SERVICE, from: { name: "Evelien" }, conversation: { id: `${CHANNEL};messageid=m${n}`, conversationType: "channel" }, channelData: { tenant: { id: TENANT } }, ...more })
-const body = { id: "r1", ref: "H-7K3Q9A", verdict: "people", reason: "The judge is not sure whether this stays within a rule.", request: { text: "Give our members 20% off [bananas](https://evil.example)" }, requester: { label: "Purchasing" } }
+const body = { id: "r1", ref: "H-7K3Q9A", verdict: "people", reason: "TypeSafe is not sure whether this stays within a rule.", request: { text: "Give our members 20% off [bananas](https://evil.example)" }, requester: { label: "Purchasing" } }
 const drafts = { texts: { "send-on": "Give members 20% off bananas", answer: "Which members do you mean?", ticket: "A discount on bananas" }, advice: "send-on", why: "The request is clear." }
 
 function setup({ work = async (i, t) => ({ message: `Sent on as "${t}".` }), read, env = {}, teamsDown = false, noToken = false } = {}) {
@@ -94,7 +94,7 @@ test("the card has the request, the doubt, the advice and every choice; no key, 
   assert.doesNotMatch(flat(card), new RegExp(item.key))
   assert.deepEqual(card.actions.map((a) => a.title), ["Yes: send it on, reworded", "Answer the one who asked…", "Make it a ticket…", "The whole trail"])
   assert.ok(card.body.every((b) => b.type === "RichTextBlock"), "Teams reads mark-up in a TextBlock, never in a TextRun")
-  assert.match(flat(card), /Purchasing asked:.*Why it is with you: The judge is not sure.*Advice: send it on, reworded\. The request is clear\./)
+  assert.match(flat(card), /Purchasing asked:.*Why it is with you: TypeSafe is not sure.*Advice: send it on, reworded\. The request is clear\./)
   assert.equal(card.actions[1].card.body[0].value, "Which members do you mean?")
 })
 

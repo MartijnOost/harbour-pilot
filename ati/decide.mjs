@@ -60,7 +60,7 @@ export function decide({ text, agent, answers, requester, contract, products = n
       return { verdict: "questions", questions: ["The request seems to contradict itself. What exactly should happen?"] }
     }
     if ([a.asks_discount, a.asks_read, a.asks_personal_data].some(unsure) && !(a.asks_discount >= HIGH || a.asks_read >= HIGH)) {
-      return { verdict: "people", reason: `The judge is not sure what is being asked (an answer between ${LOW.toFixed(2)} and ${HIGH.toFixed(2)}).` }
+      return { verdict: "people", reason: `TypeSafe is not sure what is being asked (an answer between ${LOW.toFixed(2)} and ${HIGH.toFixed(2)}).` }
     }
   }
 
@@ -71,7 +71,7 @@ export function decide({ text, agent, answers, requester, contract, products = n
     // Unless the products were picked from the shop's own list and checked (translate.mjs): then code limits the discount to them.
     const only = !agent && Array.isArray(products) && products.length ? products : null
     if (some && !only) return { verdict: "escalate", kind: "product", reason: ONLY_EVERYTHING }
-    if (!agent && !only && unsure(a.names_products)) return { verdict: "people", reason: "The judge is not sure whether this discount is meant for particular products only (an answer between 0.30 and 0.70). The service can only give a discount on everything a brand sells." }
+    if (!agent && !only && unsure(a.names_products)) return { verdict: "people", reason: "TypeSafe is not sure whether this discount is meant for particular products only (an answer between 0.30 and 0.70). The service can only give a discount on everything a brand sells." }
     const { p, ask } = agent ? fromAgent(agent, now) : fromText(text, now)
     const questions = []
     if (p.percentage == null) questions.push(ask.percentage ?? "How much discount, as a percentage?")
@@ -153,6 +153,6 @@ export function againstRules(rules, probabilities) {
   const broken = rules.filter((_, i) => probabilities[i] >= HIGH)
   if (broken.length) return { verdict: "refused", reason: `The owning team confirmed a rule that this request would break: "${broken[0].statement}" The API itself would still accept it today; ATI holds to what the team means.` }
   const unsure = rules.filter((_, i) => probabilities[i] > LOW)
-  if (unsure.length) return { verdict: "people", reason: `The judge is not sure whether this stays within a rule the owning team confirmed: "${unsure[0].statement}" People decide.` }
+  if (unsure.length) return { verdict: "people", reason: `TypeSafe is not sure whether this stays within a rule the owning team confirmed: "${unsure[0].statement}" People decide.` }
   return null
 }

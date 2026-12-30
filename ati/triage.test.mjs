@@ -2,7 +2,7 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { makeTriage, needsPerson, checkDrafts, mailFor, page, LABELS, KINDS } from "./triage.mjs"
 
-const body = { id: "r1", ref: "H-7K3Q9A", verdict: "people", reason: "The judge is not sure whether this stays within a rule.", request: { text: "Give our members 20% off next weekend" }, requester: { label: "Harbour Fresh marketing team" }, source: "visitor" }
+const body = { id: "r1", ref: "H-7K3Q9A", verdict: "people", reason: "TypeSafe is not sure whether this stays within a rule.", request: { text: "Give our members 20% off next weekend" }, requester: { label: "Harbour Fresh marketing team" }, source: "visitor" }
 const drafts = { texts: { "send-on": "Give Harbour Fresh members 20% off next weekend", answer: "Which members do you mean?", ticket: "A discount for a part of the members" }, advice: "send-on", why: "The request is clear once the brand is named." }
 const acts = (log = []) => ({ "send-on": async (i, t) => { log.push(["send-on", t]); return { message: `Sent on as "${t}".` } }, answer: async (i, t) => { log.push(["answer", t]); return { message: `Answered: ${t}` } }, ticket: async (i, t) => { log.push(["ticket", t]); return { message: "On the team's board as PP-9." } } })
 const setup = (model = async () => JSON.stringify(drafts)) => { const mails = []; const t = makeTriage({ base: "https://ati.example", model, mail: async (m) => { mails.push(m); return { sent: true } }, now: () => new Date("2026-12-16T12:00:00Z") }); return { t, mails } }
@@ -22,7 +22,7 @@ test("the person gets a mail with the request, the doubt, the advice and three l
   assert.match(text, /^Reference H-7K3Q9A · 16 Dec 2026, 13:00 · Promotions & Pricing\n\nHarbour Fresh marketing team asked:\n"Give our members 20% off next weekend"/)
   assert.match(mails[0].subject, /^\[H-7K3Q9A\] A request waits for you/)
   assert.match(text, /The whole trail: https:\/\/ati\.example\/ati\/ref\/H-7K3Q9A/)
-  assert.match(text, /Why it is with you: The judge is not sure/)
+  assert.match(text, /Why it is with you: TypeSafe is not sure/)
   assert.match(text, /Advice: send it on, reworded\. The request is clear once the brand is named\./)
   assert.equal((text.match(/https:\/\/ati\.example\/ati\/triage\/[\w-]+\?do=(send-on|answer|ticket)/g) ?? []).length, 3)
   assert.match(text, /Nothing happens until you press the button/)

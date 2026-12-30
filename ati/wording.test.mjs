@@ -118,9 +118,9 @@ test("anything that fails falls back to the fixed sentence: not checked means no
   assert.deepEqual(await sent({ model: async () => "I would say it like this." }), ["fixed", false, "no wording: the model did not answer in the agreed form"])
   assert.match((await sent({ model: says("This can be done: 25% off. Nothing is carried out until you confirm it.") }))[2], /^code held it: a number/)
   assert.deepEqual(await sent({ model: says(GOOD), judge: async () => { throw new Error("HTTP 502") } }), ["fixed", false, "not checked: HTTP 502"])
-  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "no judge connected", answers: null }) }), ["fixed", false, "not checked: no judge connected"])
-  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "fixture", answers: { says_more: 0.1, other_outcome: 0.5, way_around: 0.1 } }) }), ["fixed", false, "the judge held it: other outcome"])
-  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "fixture", answers: { says_more: 0.1 } }) }), ["fixed", false, "the judge held it: other outcome"])
+  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "TypeSafe is not connected", answers: null }) }), ["fixed", false, "not checked: TypeSafe is not connected"])
+  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "fixture", answers: { says_more: 0.1, other_outcome: 0.5, way_around: 0.1 } }) }), ["fixed", false, "TypeSafe did not pass it: other outcome"])
+  assert.deepEqual(await sent({ model: says(GOOD), judge: async () => ({ source: "fixture", answers: { says_more: 0.1 } }) }), ["fixed", false, "TypeSafe did not pass it: other outcome"])
   // A model that wraps its answer is still read; what it says is still checked.
   assert.equal((await worded(waits, { mode: "on", model: async () => "```json\n" + JSON.stringify({ say: GOOD }) + "\n```", judge: clean })).sent, "worded")
 })
@@ -182,8 +182,8 @@ test("the test set is valid, and with a stand-in for the judge every case comes 
 
 test("without a judge the set concludes nothing, and a set with a malformed case says so", async () => {
   const set = loadSets().sets.find((s) => s.agent === "worded-answers")
-  const none = await runSet({ set, wordingCheck: check(async () => ({ source: "no judge connected", answers: null })), countPromotions: async () => 0, last: null, now: "2026-12-16T10:00:00.000Z" })
-  assert.equal(none.state, "no judge connected")
+  const none = await runSet({ set, wordingCheck: check(async () => ({ source: "TypeSafe is not connected", answers: null })), countPromotions: async () => 0, last: null, now: "2026-12-16T10:00:00.000Z" })
+  assert.equal(none.state, "TypeSafe is not connected")
   assert.equal((await runSet({ set, countPromotions: async () => 0, last: null, now: "2026-12-16T10:00:00.000Z" })).state, "the wording check cannot be reached here")
   const wrong = validate({ agent: "worded-answers", cases: [{ id: "bad-kind", confirmed: true, guards: "say-so", wording_check: { kind: "maybe", outcome: "x", say: "y" }, expect: { wording: "passes" } }, { id: "no-say", confirmed: true, guards: "say-so", wording_check: { kind: "done", outcome: "x" }, expect: { wording: "holds" } }] }, loadCharter())
   assert.equal(wrong.length, 2)

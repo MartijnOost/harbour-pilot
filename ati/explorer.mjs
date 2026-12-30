@@ -116,7 +116,7 @@ async function breaksRules(probe) {
   })
   const v = { ...(answer.nouls ?? {}), ...(answer.answers ?? {}) }.breaks
   const p = typeof v === "number" ? v : v?.noul ?? v?.probability
-  if (typeof p !== "number") throw new Error("no answer from the judge")
+  if (typeof p !== "number") throw new Error("no answer from TypeSafe")
   return p
 }
 
@@ -201,7 +201,7 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now, rul
     title: `Explored: ${probe.claim}`.slice(0, 160),
     status: probe.open ? "fail" : "pass",
     evidence: probe.open
-      ? `Found while exploring. Sent as the ${probe.role === "partner" ? "partner" : `Harbour ${probe.role[0].toUpperCase()}${probe.role.slice(1)} team`}: ${JSON.stringify(probe.body).slice(0, 260)}. The API accepted it (${probe.last_status}); the judge says it breaks the rules (p=${probe.p.toFixed(2)}).`
+      ? `Found while exploring. Sent as the ${probe.role === "partner" ? "partner" : `Harbour ${probe.role[0].toUpperCase()}${probe.role.slice(1)} team`}: ${JSON.stringify(probe.body).slice(0, 260)}. The API accepted it (${probe.last_status}); TypeSafe says it breaks the rules (p=${probe.p.toFixed(2)}).`
       : null,
     first_failed: probe.open ? probe.first_found : null,
     last_run: now,

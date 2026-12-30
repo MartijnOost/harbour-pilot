@@ -412,7 +412,7 @@ async function main() {
   const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)
-    return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (judge: ${short(r.json.judge.answers)})` : ""}` }
+    return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (TypeSafe: ${short(r.json.judge.answers)})` : ""}` }
   }
   check("ati-question", "flow", "ati", "ATI sends an incomplete request back with questions", expectVerdict("questions", { role: "fresh-marketing", text: "Give members a 15% discount" }))
   check("ati-backlog", "flow", "ati", "ATI sends what the contract cannot express to the backlog", expectVerdict("escalate", { role: "fresh-marketing", text: "We need the loyalty points balance in the app" }))
