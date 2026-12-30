@@ -77,6 +77,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The score stands in `ontology/own-score.json`, in the report and on `/ati/tests`. It counts only faults somebody thought of; no text may call it proof.
 - "What counts" and "In another form" are the general questions that came out of it: a rule must count everything it should and nothing else, and hold for a draft, a missing or turned-around date, two brands, and a team without the right.
 
+## Tests a model thinks up (30 Dec 2026)
+- `ati/thought-up-tests.mjs`: twice a day the smaller model writes 20 whole tests from the desk's rules: a situation, an action or two at the same moment, and what must follow. Code reads them in one strict form and puts them in words; the model's own sentence stands only under "why". `ati/explorer.mjs` goes on next to it, for other forms of one promotion.
+- What holds is dropped. What fails goes past TypeSafe and is then a proposed test like any other: two runs in a row, five a week, and nothing of what it is in the report.
+- Martijn chose the smaller model twice over the larger one once: on the 37 planted faults two runs of Haiku 5.5 together noticed 24, one of Sonnet 5.5 23, at a fifteenth of the price a run. Before the model or its instructions change, measure them on the planted faults again.
+- Two things the measure showed: a rule the instructions left out (the two brands are separate shops) came back as wrong tests; and a list of what was tried before made the model think until its answer was cut off. The relay stops an answer at 8,000 tokens.
+
 ## Every call in the contract, and wrong input (30 Dec 2026)
 - `ati/contract-questions.mjs` makes its requests from our copy of the contract: every call as the contract says it, and with wrong input. A call that is new in the contract gets them by itself; one that makes something needs one right request in `right`, or the tests stop. One test holds all requests with one cause, so a person answers once.
 - On the shop itself the QA agent only reads. What makes something is tried on the fresh copy in the job `Real shop`, and its outcome stands in `ontology/copy-tests.json`. That job is red when the file and the shop differ, also after a fix in the shop: run `ati/real-shop.check.mjs` with `COPY_TESTS_OUT` and `COPY_TESTS_ON`, and commit the file. Between two pull requests here nobody sees a change in the shop.

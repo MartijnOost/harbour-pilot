@@ -29,6 +29,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
+import { thoughtUp } from "./thought-up-tests.mjs"
 import { ownScore } from "./planted-faults.mjs"
 import { askGeneral, differencesOf, generalTests, tryGeneral } from "./general-questions.mjs"
 import { contractTests, forAsking, tryContract } from "./contract-questions.mjs"
@@ -487,18 +488,21 @@ async function main() {
     ...pageTests({ site: "ati", get, look: () => lookAt({ start: `${ATI}/ati/public`, extra: [`${ATI}/ati/signin`], most: 2, get }), timed: [`${ATI}/ati/public`] }),
   ]
   const twoProducts = ((await admin(platform, "GET", "/admin/products?limit=2&fields=id&order=created_at")).json?.products ?? []).map((p) => p.id)
+  const trying = { admin: adminOnce, tokens: { fresh, market, platform }, channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts } }
+  const fixed = generalTests({ max: MAX, now: new Date(now) })
+  // Twice a day a model writes whole tests: a situation, a change, two requests at once. What fails is a proposed test.
+  const thought = await thoughtUp({ ...trying, now, answers, max: MAX })
+    .catch((error) => ({ tests: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   const general = await askGeneral({
-    admin: adminOnce, now, answers,
-    tokens: { fresh, platform },
-    channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts },
-    tests: [...generalTests({ max: MAX, now: new Date(now) }), ...forAsking(fromContract, { call: asContract, spec }), ...aboutPages()],
+    ...trying, now, answers,
+    tests: [...fixed, ...thought.tests, ...forAsking(fromContract, { call: asContract, spec }), ...aboutPages()],
   }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...general.checks)
   // What failed is tried once more, with the time of the other checks in between. One that holds then wavers: it is set
   // apart and nobody is asked (wavers.mjs). What shows a way past a rule is not excused, and its words stay out of the
   // report, which anyone can read (kept-back.mjs).
   const again = Object.fromEntries(checks.map((c) => [c.id, c.fn]))
-  for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
+  for (const t of [...fixed, ...thought.tests]) again[t.id] = async () => { const got = await tryGeneral(t, trying); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
   for (const t of fromContract.filter((x) => x.reads)) again[t.id] = async () => { const got = await tryContract(t, { call: asContract, spec }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
   for (const t of aboutPages()) again[t.id] = async () => { const got = await t.run(); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
   results = await secondLook(results, again)
@@ -572,6 +576,8 @@ async function main() {
     general: { ...general.stats, wait_their_turn: general.in_turn ?? 0 },
     // How many faults, planted on purpose in a stand-in for the shop, these tests notice (planted-faults.mjs).
     own_score: ownScore(),
+    // The tests a model thinks up twice a day (thought-up-tests.mjs). Numbers only: what they are can show a way past a rule.
+    thought_up: thought.stats,
     checks: results,
   }
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.

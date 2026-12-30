@@ -11,7 +11,8 @@
  * Only what repeats is asked: the system must have done the same on RUNS runs in a row. At most PER_WEEK new proposed
  * tests a week come in front of one team, the ones TypeSafe is surest about first. The others wait their turn.
  *
- * Two sources so far: what the explorer thinks up (explorer.mjs, `probes`), and the tests the QA agent makes itself
+ * Three sources so far: what the explorer thinks up (explorer.mjs, `probes`), whole tests a model writes
+ * (thought-up-tests.mjs, `thought`), and the tests the QA agent makes itself
  * from a rule's own setting or from the shop's contract (general-questions.mjs, `general`; contract-questions.mjs). They take their turns together, in one file that the
  * QA agent keeps and the server reads here and never writes.
  */
@@ -80,7 +81,7 @@ export const titleOf = (claim) => cut(`Explored: ${claim}`, 160)
  * the shop accepted it once, when it was found.
  */
 export function readKept(file = keptFile()) {
-  if (!existsSync(file)) return { probes: [], closed: [], general: [], kept_back: {}, last_run: null }
+  if (!existsSync(file)) return { probes: [], closed: [], general: [], kept_back: {}, thought: { at: null, tests: [] }, last_run: null }
   const s = JSON.parse(readFileSync(file, "utf8"))
   const probes = []
   const add = (p) => { if (whole(p) && !probes.some((q) => q.id === p.id)) probes.push(p) }
@@ -92,7 +93,10 @@ export function readKept(file = keptFile()) {
   const general = (Array.isArray(s?.general) ? s.general : []).filter((g) => !!g && typeof g === "object" && typeof g.id === "string" && !!g.id && typeof g.test === "string" && !!g.test)
   // The checks whose words the report keeps back, by their own id (kept-back.mjs). Both writers of this file leave it as it is.
   const kept_back = Object.fromEntries(Object.entries(s?.kept_back && typeof s.kept_back === "object" ? s.kept_back : {}).filter(([, k]) => !!k && typeof k.hidden === "string" && !!k.hidden))
-  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, kept_back, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
+  // The failing tests a model thought up in the form of the general tests (thought-up-tests.mjs), and when it was last asked.
+  const th = s?.thought && typeof s.thought === "object" ? s.thought : {}
+  const thought = { at: typeof th.at === "string" ? th.at : null, tests: (Array.isArray(th.tests) ? th.tests : []).filter((k) => !!k && typeof k.id === "string" && !!k.test && typeof k.test === "object"), ...(th.stats && typeof th.stats === "object" ? { stats: th.stats } : {}) }
+  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, kept_back, thought, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
 }
 
 /**

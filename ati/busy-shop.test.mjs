@@ -102,5 +102,7 @@ test("the QA agent's own script asks a busy shop again, and removes with the cal
   assert.match(tester, /const remove = \(p\) => removeTrial\(adminOnce, platform, p\)/)
   assert.match(tester, /removeLeftOver\(adminOnce, platform\)/)
   // The tests from the rules' own settings ask again themselves (tryGeneral), so they get the call that is made once too.
-  assert.match(tester, /askGeneral\(\{\s+admin: adminOnce,/)
+  assert.match(tester, /const trying = \{ admin: adminOnce,/)
+  assert.match(tester, /askGeneral\(\{\s+\.\.\.trying,/)
+  assert.match(tester, /thoughtUp\(\{ \.\.\.trying,/)
 })

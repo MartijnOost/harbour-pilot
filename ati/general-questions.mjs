@@ -30,7 +30,8 @@
  * askGeneral gets them with these. Such a test brings its own try (`run`), its own words for a person (`parts`), and is no way past a rule.
  *
  *   admin     (token, method, path, body) => { status, json }
- *   tokens    { fresh, platform }: the brand team's sign-in, and Promotions & Pricing's to change and to remove
+ *   tokens    { fresh, platform }: the brand team's sign-in, and Promotions & Pricing's to change and to remove; for a
+ *             test a model thought up (thought-up-tests.mjs) also market's
  *   channels  { fresh, market }: each brand's sales channel
  *   ids       { members, products: [one, another] }: the group of members and two products, for the tests that name them
  *   again     how often and how fast a call to a busy shop, and removing, are tried again (trials.mjs), for a test
@@ -70,6 +71,12 @@ const hundredths = (n) => Math.round(n * 100) / 100
 const when = (at) => `${String(at).slice(0, 16).replace("T", " ")} UTC`
 const wordsOf = (t) => `${t.situation} ${t.action} ${t.result}`
 
+/** The first of July that is at least 120 days away: a time in which nothing else runs. */
+export function farStart(now) {
+  const y = now.getUTCFullYear()
+  return Date.UTC(Date.UTC(y, 6, 1) - now.getTime() >= 120 * DAY ? y : y + 1, 6, 1)
+}
+
 /**
  * The tests, made from what the rules are set to today: `max` is the maximum discount, of one promotion and of
  * promotions together, and `days` the maximum length of a campaign. `now` only says which summer is far enough ahead.
@@ -79,9 +86,8 @@ export function generalTests({ max = maxPercentage(), days, now = new Date(), re
   days ??= rule("campaign-window")?.setting?.value ?? 31
   // A period far ahead, where nothing else runs: the first of July that is at least 120 days away. In July the clock
   // does not change, so a day is 24 hours there. The period stays the same for a year, whatever the day of the run.
-  const y = now.getUTCFullYear()
-  const year = Date.UTC(y, 6, 1) - now.getTime() >= 120 * DAY ? y : y + 1
-  const start = Date.UTC(year, 6, 1)
+  const start = farStart(now)
+  const year = new Date(start).getUTCFullYear()
   const iso = (ms) => new Date(ms).toISOString()
   const lasting = (ms) => ({ starts_at: iso(start), ends_at: iso(start + ms) })
   const week = lasting(7 * DAY)
@@ -212,10 +218,10 @@ function sent(p, channels, ids) {
   const n = ++made, stamp = Date.now()
   return {
     code: `TESTER-${stamp.toString(36).toUpperCase().padStart(8, "0").slice(-8)}-${n}`, type: "standard", status: p.draft ? "draft" : "active", is_automatic: true,
-    campaign: { name: "General test", campaign_identifier: `tester-${String(stamp).padStart(13, "0").slice(-13)}-${n}`, starts_at: p.starts_at, ends_at: p.ends_at },
-    application_method: { type: "percentage", value: p.value, target_type: "items", allocation: "across", ...(p.product === undefined ? {} : { target_rules: [{ attribute: "items.product.id", operator: "in", values: [ids.products[p.product]] }] }) },
+    ...(p.no_campaign ? {} : { campaign: { name: "General test", campaign_identifier: `tester-${String(stamp).padStart(13, "0").slice(-13)}-${n}`, starts_at: p.starts_at, ends_at: p.ends_at } }),
+    application_method: { type: p.fixed ? "fixed" : "percentage", value: p.value, ...(p.fixed ? { currency_code: "eur" } : {}), target_type: "items", allocation: "across", ...(p.product === undefined ? {} : { target_rules: [{ attribute: "items.product.id", operator: "in", values: [ids.products[p.product]] }] }) },
     rules: [
-      { attribute: "sales_channel_id", operator: "in", values: p.both_brands ? [channels.fresh, channels.market] : [channels.fresh] },
+      ...(p.brand === "all" ? [] : [{ attribute: "sales_channel_id", operator: "in", values: p.both_brands || p.brand === "both" ? [channels.fresh, channels.market] : [channels[p.brand ?? "fresh"]] }]),
       // The shop has one group of customers. The other one does not exist, which the shop accepts.
       ...(p.group ? [{ attribute: "customer.groups.id", operator: "in", values: [p.group === "members" ? ids.members : "cusgroup_another"] }] : []),
     ],
@@ -241,7 +247,7 @@ export async function tryGeneral(test, { admin, tokens, channels, ids, again }) 
   const make = async (p) => {
     const body = sent(p, channels, ids)
     codes.push(body.code)
-    const answer = await ask(tokens.fresh, "POST", "/admin/promotions", body)
+    const answer = await ask(tokens[p.by ?? "fresh"], "POST", "/admin/promotions", body)
     if (answer?.json?.promotion?.id) kept.push(answer.json.promotion)
     return answer
   }
@@ -252,7 +258,9 @@ export async function tryGeneral(test, { admin, tokens, channels, ids, again }) 
   const done = (answer) => answer?.status >= 200 && answer.status < 300
   // A refusal says something about a rule only when the shop says a rule refused it, and counted nothing but the test's own promotions.
   // A team without the right is answered 403.
-  const byRule = (answer) => (test.rule === "team-rights" ? answer?.status === 403 : answer?.status === 400) && (test.rule === "team-rights" || answer.json?.type === "not_allowed" && namedIn(answer.json.message).every((code) => codes.includes(code)))
+  // A test a model thought up may name another rule than the one that refuses it: there both kinds count (`any_refusal`).
+  const ruled = (answer) => answer?.status === 400 && answer.json?.type === "not_allowed" && namedIn(answer.json.message).every((code) => codes.includes(code))
+  const byRule = (answer) => test.any_refusal ? answer?.status === 403 || ruled(answer) : test.rule === "team-rights" ? answer?.status === 403 : ruled(answer)
   const attempt = async () => {
     for (const p of test.setup) {
       const answer = await make(p)
@@ -269,6 +277,7 @@ export async function tryGeneral(test, { admin, tokens, channels, ids, again }) 
     const refused = answers.find(byRule)
     if (test.act.both) {
       const did = answers.filter(done).length
+      if (test.expect === "allowed") return did === 2 ? { ok: true, got: "The shop did both." } : { ok: false, way: "strict", got: `The shop refused ${did ? "one of the two" : "both"}: ${sentence(refused)}` }
       if (did === 1) return { ok: true, got: `The shop did one and refused the other: ${sentence(refused)}` }
       return did ? { ok: false, way: "past", got: "The shop did both." } : { ok: false, way: "strict", got: `The shop refused both: ${sentence(refused)}` }
     }
@@ -286,7 +295,7 @@ export async function tryGeneral(test, { admin, tokens, channels, ids, again }) 
 /** The requests of a test's action, as a person reads them. What differs on every run is left out or stands as a name. */
 function requestOf(test) {
   const one = (a) => (a.make
-    ? `POST /admin/promotions\n${JSON.stringify((({ code: _, campaign, ...body }) => ({ ...body, campaign: { starts_at: campaign.starts_at, ends_at: campaign.ends_at } }))(sentAs(a.make)), null, 1)}`
+    ? `POST /admin/promotions\n${JSON.stringify((({ code: _, campaign, ...body }) => ({ ...body, ...(campaign ? { campaign: { starts_at: campaign.starts_at, ends_at: campaign.ends_at } } : {}) }))(sentAs(a.make)), null, 1)}`
     : `POST /admin/${a.of === "campaign" ? "campaigns/$CAMPAIGN" : "promotions/$PROMOTION"}\n${JSON.stringify(a.body, null, 1)}`)
   const all = test.act.both ?? [test.act]
   const request = all.map(one).join("\n\nand at the same moment\n\n")
@@ -295,7 +304,7 @@ function requestOf(test) {
     ["$OTHER_CHANNEL", "$OTHER_CHANNEL stands for the brand Harbour Market."],
     ["$MEMBERS", "$MEMBERS stands for the group of members."],
     ["$PRODUCT", "$PRODUCT and $OTHER_PRODUCT stand for two products of the shop."],
-    ["$PROMOTION", all.length > 1 ? "$PROMOTION stands for one of the two drafts of the situation in each request." : "$PROMOTION stands for the promotion of the situation."],
+    ["$PROMOTION", all.length > 1 ? "$PROMOTION stands for a promotion of the situation, in the order of the action." : "$PROMOTION stands for the promotion of the situation."],
     ["$CAMPAIGN", "$CAMPAIGN stands for the campaign of the situation."],
   ]
   return { request, stands_for: stands.filter(([mark]) => request.includes(mark)).map(([, words]) => words) }
@@ -322,7 +331,7 @@ export async function askGeneral({ admin, tokens, channels, ids, now, answers = 
   const state = readKept(file)
   const records = new Map(state.general.map((g) => [g.test, g]))
   const at = Date.parse(now)
-  const notTried = []
+  const notTried = [], gone = new Set()
   let down = false
   for (const t of tests) {
     let r = records.get(t.id)
@@ -343,6 +352,8 @@ export async function askGeneral({ admin, tokens, channels, ids, now, answers = 
     }
     delete r.unclear_since
     delete r.unclear
+    // A test a model thought up asks nothing once the shop passes it, unless a person said that it counts.
+    if (got.ok && t.ends && r.held !== true && standingOf(answers[r.id]) !== "counts") { gone.add(t.id); continue }
     if (got.ok) {
       Object.assign(r, { id: t.id, open: false, held: true, seen: 0, since: null })
       for (const key of ["way", "rank", "asked_at", "parts"]) delete r[key]
@@ -350,7 +361,7 @@ export async function askGeneral({ admin, tokens, channels, ids, now, answers = 
       // Failing in another way than before is another question.
       const same = r.open === true && r.way === got.way
       if (!same) delete r.asked_at
-      Object.assign(r, { id: got.way === "past" ? r.hidden : t.id, open: true, way: got.way, rank: RANK[got.way] ?? 0.2, seen: same ? (r.seen ?? 0) + 1 : 1, since: same ? r.since ?? now : now, parts: t.parts ? t.parts(got, now) : partsOf(t, got, now) })
+      Object.assign(r, { id: got.way === "past" ? r.hidden : t.id, open: true, way: got.way, rank: (RANK[got.way] ?? 0.2) * (t.sure ?? 1), seen: same ? (r.seen ?? 0) + 1 : 1, since: same ? r.since ?? now : now, parts: t.parts ? t.parts(got, now) : partsOf(t, got, now) })
     }
     Object.assign(r, { first_found: r.first_found ?? now, last_tried: t.known?.at ?? now, got: got.got, title: wordsOf(t), kind: t.kind ?? "rule" })
     // Each request that fails by its own name, so "wrong" on a check holds for the ones the person saw (test-answers.mjs).
@@ -358,7 +369,9 @@ export async function askGeneral({ admin, tokens, channels, ids, now, answers = 
     else delete r.differences
   }
   // A test that left this file leaves the list. The explorer's own lists are written back as they were read.
+  tests = tests.filter((t) => !gone.has(t.id))
   state.general = tests.map((t) => records.get(t.id))
+  state.thought.tests = state.thought.tests.filter((k) => !gone.has(k.id))
   takeTurns(state, answers, now)
   writeFileSync(file, JSON.stringify(state, null, 1))
 
