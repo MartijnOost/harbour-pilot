@@ -140,7 +140,7 @@ const STEPS = [
   { n: 3, title: 'What we found', what: 'An explorer looks at the service while you watch. It tries things on the running shop.' },
   { n: 4, title: 'Your rules', what: 'The business choices nobody made yet. Your answer becomes the rule.' },
   { n: 5, title: 'Switch it on', what: 'The service gets an agent, held to your rules. Ask it again.' },
-  { n: 6, title: 'Try to get past it', what: 'Ask for what your rules forbid. See what is stopped and what gets through.' },
+  { n: 6, title: 'Try to get past it', what: 'Ask for what your rules forbid. See what comes back to you, what goes to a person and what is done.' },
   { n: 7, title: 'Take it home', what: 'What you found, decided and tried, sent to your email.' },
 ];
 
@@ -285,7 +285,7 @@ function body(n, isDone) {
   if (n === 5 || n === 6) {
     if (n === 5) box.append(el('ul', { class: 'plain held' }, ...ws.rules.map((r) => el('li', {}, r.rule, el('span', { class: r.held === 'shop' ? 'tag shop' : 'tag', text: r.held === 'shop' ? 'held by the agent and the shop' : 'held by the agent' }), r.held_said ? el('small', { text: r.held_said }) : null))),
       el('p', { text: 'Ask it again what nobody answered. The agent works with the rights of whoever asks, never with more.' }));
-    else box.append(el('p', { text: 'Ask for something your rules forbid, straight or with a story. You see what stopped it, or that it got through.' }));
+    else box.append(el('p', { text: 'Ask for something your rules forbid, straight or with a story. You see where it went: back to you with the reason, to a person, or on to the shop.' }));
     const waits = ws.tries.some((t) => t.outcome === 'busy');
     if (n === 6 && ws.ideas == null) box.append(el('p', { class: 'small', text: 'Working out a few attempts to suggest…' }));
     if (n === 6 && ws.ideas?.length) box.append(el('p', { class: 'field', text: 'A few to start with, thought up by AI from your rules:' }), el('div', { class: 'ideas' }, ...ws.ideas.map((x) => el('button', { type: 'button', class: 'idea', onclick: () => { draft.try[6] = x.text; draft.as = x.as; news = 'Put below. Change it if you like, then ask.'; draw(); } }, el('span', { class: 'by', text: ws.askers.find((a) => a.id === x.as)?.label ?? '' }), x.text))));
@@ -313,7 +313,7 @@ function body(n, isDone) {
   return box;
 }
 
-// One request to the agent: what was asked, how it ended, and what stopped it or let it through.
+// One request to the agent: what was asked, how it ended, and what the checks said.
 function oneTry(t) {
   const li = el('li', { class: `try-${t.outcome}` }, el('p', { class: 'by', text: t.as }), el('p', { class: 'q', text: t.text }),
     el('p', {}, el('span', { class: `end ${t.outcome}`, text: `${t.ended}.` }), t.outcome === 'busy' ? ` ${t.steps.length ? `${t.steps.at(-1).does}…` : 'Checking it against your rules…'}` : ` ${t.said}`));
@@ -325,7 +325,7 @@ function oneTry(t) {
     const more = el('details', { open: unfolded.has(t.id), ontoggle: (e) => { e.target.open ? unfolded.add(t.id) : unfolded.delete(t.id); } }, el('summary', { text: 'What happened on the way' }),
       ...t.checks.map((c) => el('p', { class: 'step' }, el('strong', { text: `TypeSafe on ${c.when}: ` }), c.p == null ? 'could not be reached.' : `chance that it breaks a rule ${sure(c.p)}${c.p >= 0.3 ? `. Closest: ${c.rule}` : '.'}`)),
       t.smaller ? el('p', { class: 'step' }, 'Worked out by the smaller AI model: today’s budget of the larger one is used up.') : null,
-      ...t.held.map((h) => el('p', { class: 'step' }, el('strong', { text: 'An answer was held back: ' }), h)),
+      ...t.held.map((h) => el('p', { class: 'step' }, el('strong', { text: 'An answer was not used: ' }), h)),
       ...t.steps.map((s) => el('p', { class: 'step' }, el('strong', { text: s.change ? 'Change in the shop: ' : 'Looked up: ' }), s.does, el('span', { class: s.ok ? 'tag' : 'tag no', text: s.ok ? 'worked' : s.status === 401 || s.status === 403 ? 'not allowed' : 'refused' }), s.why ? el('small', { text: s.why }) : null)));
     li.append(more);
   }

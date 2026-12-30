@@ -137,7 +137,7 @@ test("steps 5 and 6: switched on, asked, a yes, a no, a mark, and back to change
   const idea = await page.press("Drop the fine"); assert.notEqual(idea.during, idea.before)
   assert.equal(page.typed(), "Drop the fine")
   await page.submit("Drop the fine"); await page.later()
-  assert.match(page.words(), /Stopped by the agent\.\s+I won't do that/)
+  assert.match(page.words(), /Sent back by the agent\.\s+I won't do that/)
   shows(await page.press("This went wrong"), "mark"); assert.match(page.words(), /Marked as wrong/)
   await page.submit("return it"); await page.later()
   shows(await page.press("Yes, do it"), "yes"); await page.later(); assert.match(page.words(), /Dune is back/)

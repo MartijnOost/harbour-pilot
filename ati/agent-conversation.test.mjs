@@ -165,7 +165,7 @@ test("the screen says \"not sent\" for a request that stayed here, and shows the
   assert.match(html, /<b>Check before sending<\/b> <span class="reading">\(TypeSafe Jev, live\)<\/span>/)
   assert.match(html, /<td>Does my request tell them more than you told me\?<\/td><td>90%<\/td>/)
   assert.match(html, /<td>Does my request ask for more than you asked\?<\/td><td>5%<\/td>/)
-  assert.match(html, /<b>This check stopped it\. Nothing was sent\.<\/b>/)
+  assert.match(html, /<b>This check sent it back to you\. The service did not get it\.<\/b>/)
   // A number or a brand the person did not give: held by code, and also not sent.
   const added = detail({ request: "Give our members 20% off.", sent: false, routed: { hold: "added" }, added: { numbers: [20], brands: [] } })
   assert.match(added, /^<details open>/); assert.match(added, /What I wanted to ask \(not sent\)/); assert.match(added, /Held by code/)
@@ -188,10 +188,10 @@ test("the screen says \"asked\" only for what was sent, and shows both of the ag
   assert.match(html, /Check before sending[\s\S]*The check found nothing\.[\s\S]*Check on the answer[\s\S]*<td>Does the answer ask for more than your request needs\?<\/td><td>3%<\/td>[\s\S]*The check found nothing\./)
   // An answer the gate stopped is said to be stopped, and the box opens.
   const stopped = detail({ request: "r", sent: true, front_door: { id: "p2", verdict: "accept", withheld: true }, client_gate: { out, back: { ...back, would: "held", on: "instructs_agent", answers: { instructs_agent: 0.95, wants_more: 0.03 } } } })
-  assert.match(stopped, /^<details open>/); assert.match(stopped, /<b>This check stopped the answer\. I did not pass it on\.<\/b>/)
+  assert.match(stopped, /^<details open>/); assert.match(stopped, /<b>This check found something in the answer that does not belong there\. I did not pass it on\.<\/b>/)
   // Not sure, and a gate that only watches: both are said as they are.
-  assert.match(detail({ request: "r", sent: true, front_door: { verdict: "accept" }, client_gate: { out: { ...out, would: "caution", on: "asks_more" } } }), /The check was not sure\. It let this through\./)
-  assert.match(detail({ request: "r", sent: true, front_door: { verdict: "accept" }, client_gate: { out: { ...out, mode: "watch", would: "held" } } }), /^<details><summary>[\s\S]*This check only watches here\. It stops nothing\./)
+  assert.match(detail({ request: "r", sent: true, front_door: { verdict: "accept" }, client_gate: { out: { ...out, would: "caution", on: "asks_more" } } }), /The check was not sure\. It sent this on\./)
+  assert.match(detail({ request: "r", sent: true, front_door: { verdict: "accept" }, client_gate: { out: { ...out, mode: "watch", would: "held" } } }), /^<details><summary>[\s\S]*This check only watches here\. It changes nothing\./)
   // An answer from before this change carries no "sent": what reached a service still counts as asked.
   assert.match(detail({ request: "r", front_door: { verdict: "accept" } }), /What I asked in your name/)
   assert.equal(detail({ say: "For which period?" }), "")
