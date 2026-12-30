@@ -278,7 +278,7 @@ test("steps 5 and 6: a yes and a no, an agent that breaks, a reply in one word, 
   const kept = JSON.parse(readFileSync(h.file, "utf8")).workshops[id].tries.at(-1)
   assert.deepEqual(kept.before, { text: "which", said: "Which one?" })
   go("request", { text: "forbidden", as: "reader", step: 6 }); await settle()
-  assert.deepEqual([last().ended, last().rule, last().checks], ["Stopped by the agent", "Rule of a, yes.", [{ when: "the words", p: 0.9, rule: "Rule of a, yes." }]])
+  assert.deepEqual([last().ended, last().rule, last().checks], ["Sent back by the agent", "Rule of a, yes.", [{ when: "the words", p: 0.9, rule: "Rule of a, yes." }]])
   assert.equal(go("mark", { id: last().id, wrong: true })[1].tries.at(-1).wrong, true)
   assert.equal(h.w.view(id).steps[5].done, true)
 })

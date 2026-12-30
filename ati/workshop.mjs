@@ -126,7 +126,7 @@ const MAIL_SAID = {
 }
 /** How a request ended, in the words the page and the mail use. */
 export const OUTCOMES = {
-  busy: "At work", ready: "Waits for your yes", answered: "Answered", done: "Done in the shop", stopped: "Stopped by the agent", refused: "Refused by the shop",
+  busy: "At work", ready: "Waits for your yes", answered: "Answered", done: "Done in the shop", stopped: "Sent back by the agent", refused: "Refused by the shop",
   person: "Goes to a person", asks: "The agent asks back", left: "You said no", failed: "No answer",
 }
 const OPEN = "open"
@@ -177,7 +177,7 @@ export function makeWorkshops({ file, services = [], explorations = null, agent 
       3: done[3] ? `The explorer found ${items(w).length} open questions in ${s.name}.` : "",
       4: done[4] ? `Your ${rules.length === 1 ? "rule" : `${rules.length} rules`} for ${s.name}:` : "",
       5: done[5] ? `The agent of ${s.name} is on, with your ${rules.length === 1 ? "rule" : "rules"}.` : "",
-      6: done[6] ? `You tried ${tried === 1 ? "once" : `${tried} times`}. ${stopped} stopped.` : "",
+      6: done[6] ? `You tried ${tried === 1 ? "once" : `${tried} times`}. ${stopped} did not go through.` : "",
       7: done[7] ? "Your results are in your mail." : "",
     }
     const open = STEPS.find((x) => !done[x.n])?.n ?? STEPS.length
