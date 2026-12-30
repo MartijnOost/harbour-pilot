@@ -35,3 +35,7 @@ One light ontology per team: what the product's things are, how they relate, whi
 - A test fails when an answer here names a place the contract does not have, or a difference the contract cannot give.
 - Where the shop leaves a field empty that the contract calls filled, our copy of the contract is corrected (`ati/harbour-contract.openapi.json`), not answered here: the check `Real shop` holds that copy to the real shop on every pull request, and `ati/contract-copy.test.mjs` keeps a fresh cut from bringing the old words back.
 - This repository is public: a reason here says why the test is wrong, and nothing that is still open in the shop.
+
+## Outcomes on a copy of the shop
+
+`copy-tests.json` holds what a fresh copy of the shop did with the QA agent's tests that make something: right requests from the contract, and wrong input (`ati/contract-questions.mjs`). They are never tried on the shop itself. The job `Real shop` tries them on every pull request and is red when this file says something else than the shop does; it is made by `ati/real-shop.check.mjs` with `COPY_TESTS_OUT`, never by hand. A test that fails here is a question to the team on `/ati/tests`.

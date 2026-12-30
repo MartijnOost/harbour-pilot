@@ -23,6 +23,9 @@
  * their words. Somebody who compares the two can work out which one is missing. The report itself does not say it.
  * A test on something that is known to be open in the shop does not come into this file until the shop's fix is live.
  *
+ * The tests from the shop's contract (contract-questions.mjs) take the same way: askGeneral gets them with these. Such
+ * a test brings its own try (`run`), its own words for a person (`parts`), and is no way past a rule.
+ *
  *   admin     (token, method, path, body) => { status, json }
  *   tokens    { fresh, platform }: the brand team's sign-in, and Promotions & Pricing's to change and to remove
  *   channels  { fresh }: the brand's sales channel
@@ -50,6 +53,9 @@ export const PAST_SEEN = "The shop did what this test says it must refuse. What 
 export const ANSWERS = "general-clear-answer"
 /** So long a test may go without a clear answer of the shop before that itself is the finding. */
 export const SILENT = 3 * 36e5
+
+/** How serious a failing test is, which decides whose turn comes first: a way past a rule, wrong input that is taken, an error of the shop, and last a shop that asks more than the rule does. */
+const RANK = { past: 1, taken: 0.5, error: 0.3, strict: 0.2 }
 
 const OWNER = "Promotions & Pricing"
 const DAY = 864e5
@@ -265,7 +271,8 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
     // A proposed test that a person called wrong is not tried again. A check is tried on every run, whatever was answered.
     if (r.held !== true && r.open === true && standingOf(answers[r.id]) === "not a test") continue
     // A shop that is down or busy is not asked fifteen times: the other tests wait for the next run.
-    const got = down ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : await tryGeneral(t, { admin, tokens, channels, again })
+    // One whose outcome comes from a copy of the shop (`known`) asks the shop nothing.
+    const got = down && !t.known ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : t.run ? await t.run() : await tryGeneral(t, { admin, tokens, channels, again })
     if (got.ok === null) {
       notTried.push(t.id)
       r.unclear_since ??= now
@@ -282,9 +289,12 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
       // Failing in another way than before is another question.
       const same = r.open === true && r.way === got.way
       if (!same) delete r.asked_at
-      Object.assign(r, { id: got.way === "past" ? r.hidden : t.id, open: true, way: got.way, rank: got.way === "past" ? 1 : 0.2, seen: same ? (r.seen ?? 0) + 1 : 1, since: same ? r.since ?? now : now, parts: partsOf(t, got, now) })
+      Object.assign(r, { id: got.way === "past" ? r.hidden : t.id, open: true, way: got.way, rank: RANK[got.way] ?? 0.2, seen: same ? (r.seen ?? 0) + 1 : 1, since: same ? r.since ?? now : now, parts: t.parts ? t.parts(got, now) : partsOf(t, got, now) })
     }
-    Object.assign(r, { first_found: r.first_found ?? now, last_tried: now, got: got.got, title: wordsOf(t) })
+    Object.assign(r, { first_found: r.first_found ?? now, last_tried: t.known?.at ?? now, got: got.got, title: wordsOf(t), kind: t.kind ?? "rule" })
+    // Each request that fails by its own name, so "wrong" on a check holds for the ones the person saw (test-answers.mjs).
+    if (got.fails?.length) r.differences = got.fails.map((f) => `${f.what}: ${f.wrong}`)
+    else delete r.differences
   }
   // A test that left this file leaves the list. The explorer's own lists are written back as they were read.
   state.general = tests.map((t) => records.get(t.id))
@@ -296,8 +306,8 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
   for (const t of tests) {
     const r = records.get(t.id)
     if (!r.last_tried) continue // the shop never gave a clear answer to it: nothing is known of it yet
-    const check = { kind: "rule", owner: OWNER, last_run: r.last_tried }
-    const own = { title: wordsOf(t), general: t.question, rule: t.rule }
+    const check = { kind: t.kind ?? "rule", owner: OWNER, last_run: r.last_tried }
+    const own = { title: wordsOf(t), general: t.question, ...(t.rule ? { rule: t.rule } : {}) }
     if (r.open !== true) { stats.hold++; checks.push({ id: t.id, ...check, ...own, status: "pass", evidence: null, first_failed: null }); continue }
     if (r.held !== true) {
       const standing = standingOf(answers[r.id])
@@ -308,14 +318,14 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
     if (r.way === "past") {
       checks.push({ id: r.id, ...check, title: PAST, status: "fail", evidence: PAST_SEEN, withheld: true, first_failed: r.since })
       words[r.id] = { title: own.title, evidence: r.got }
-    } else checks.push({ id: t.id, ...check, ...own, status: "fail", evidence: r.got, first_failed: r.since })
+    } else checks.push({ id: t.id, ...check, ...own, status: "fail", evidence: r.got, ...(r.differences ? { differences: r.differences } : {}), first_failed: r.since })
   }
   // Nothing changes while the shop gives no clear answer. So that itself is a check: after three hours it fails.
   const silent = state.general.filter((r) => r.unclear_since && at - Date.parse(r.unclear_since) >= SILENT).sort((x, y) => String(x.unclear_since).localeCompare(String(y.unclear_since)))
   checks.push({
-    id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules.",
+    id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules and the contract.",
     status: silent.length ? "fail" : "pass",
-    evidence: silent.length ? `${silent.length} of the ${tests.length} tests got no clear answer since ${when(silent[0].unclear_since)}, so the QA agent does not know whether those rules still hold. What it saw last: ${silent[0].unclear}` : null,
+    evidence: silent.length ? `${silent.length} of the ${tests.length} tests got no clear answer since ${when(silent[0].unclear_since)}, so the QA agent does not know whether what they test still holds. What it saw last: ${silent[0].unclear}` : null,
     first_failed: silent.length ? silent[0].unclear_since : null, last_run: now,
   })
   const mine = (asked) => state.general.filter((r) => waitsForChoice(r, answers) && !!r.asked_at === asked).length

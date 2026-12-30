@@ -71,6 +71,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The open report holds a check or an example with `past` under a name that says nothing (`ati/kept-back.mjs`), as the QA agent's own tests. Its words are on `/ati/tests`, at the rules desk and on the team's ticket. The coordinator chose this after Martijn's choice for proposed tests; he can still turn it around.
 - The job for the public issues does not know the state `wavers`, so it opens and closes nothing for it. That is meant.
 
+## Every call in the contract, and wrong input (30 Dec 2026)
+- `ati/contract-questions.mjs` makes its requests from our copy of the contract: every call as the contract says it, and with wrong input. A call that is new in the contract gets them by itself; one that makes something needs one right request in `right`, or the tests stop. One test holds all requests with one cause, so a person answers once.
+- On the shop itself the QA agent only reads. What makes something is tried on the fresh copy in the job `Real shop`, and its outcome stands in `ontology/copy-tests.json`. That job is red when the file and the shop differ, also after a fix in the shop: run `ati/real-shop.check.mjs` with `COPY_TESTS_OUT` and `COPY_TESTS_ON`, and commit the file. Between two pull requests here nobody sees a change in the shop.
+- That file and these tests are public. Something that is a way past a rule does not go in them.
+- What the shop makes a thing without is not `required` in our copy of the contract (`ati/contract-copy.test.mjs`).
+
 ## Reading a request (30 Dec 2026)
 - `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
 - `ati/plan-check.mjs` holds the prepared plan next to the request. A check on the request, or on the rules, does not see a plan that was read wrong: "pay 70%" passed as 70% off. Before its questions change, look at the set `evals/plan-check.json` on the live server, because only there TypeSafe answers.

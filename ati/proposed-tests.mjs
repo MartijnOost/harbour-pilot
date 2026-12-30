@@ -12,7 +12,7 @@
  * tests a week come in front of one team, the ones TypeSafe is surest about first. The others wait their turn.
  *
  * Two sources so far: what the explorer thinks up (explorer.mjs, `probes`), and the tests the QA agent makes itself
- * from a rule's own setting (general-questions.mjs, `general`). They take their turns together, in one file that the
+ * from a rule's own setting or from the shop's contract (general-questions.mjs, `general`; contract-questions.mjs). They take their turns together, in one file that the
  * QA agent keeps and the server reads here and never writes.
  */
 import { readFileSync, existsSync } from "node:fs"
@@ -200,7 +200,7 @@ export function keptNow(file = keptFile()) {
   // Of the tests from a rule's own setting, the ones the shop does not pass now: a proposed test, or a check that
   // fails (`check`), whose words the report may keep back. One that holds is in the report as a check, with its words.
   const general = kept.general.filter((g) => g.open === true && typeof g.title === "string" && !!g.parts && typeof g.parts === "object")
-    .map((g) => ({ id: g.id, kind: "rule", owner: ownerOf(g), title: g.title, parts: g.parts, sure: g.rank ?? 0, found: g.first_found ?? null, open: true, asked_at: g.asked_at ?? null, ...(g.held === true ? { check: true } : {}) }))
+    .map((g) => ({ id: g.id, kind: g.kind ?? "rule", owner: ownerOf(g), title: g.title, parts: g.parts, sure: g.rank ?? 0, found: g.first_found ?? null, open: true, asked_at: g.asked_at ?? null, ...(g.held === true ? { check: true } : {}) }))
   const back = Object.values(kept.kept_back).filter((k) => k.open === true && typeof k.title === "string")
     .map((k) => ({ id: k.hidden, kind: k.kind, owner: ownerOf(k), title: k.title, evidence: k.evidence ?? null, sure: 1, found: k.since ?? null, open: true, asked_at: null, check: true }))
   return {

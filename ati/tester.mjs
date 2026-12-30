@@ -19,7 +19,8 @@
  *
  * General quality assurance besides the rules (30 Dec 2026): from each rule's own
  * setting it makes tests for three general questions: at the edge, changed
- * afterwards, two at the same moment (general-questions.mjs).
+ * afterwards, two at the same moment (general-questions.mjs). And from the
+ * shop's contract: every call in it, and wrong input (contract-questions.mjs).
  *
  *   node tester.mjs        (writes health.json next to this file)
  */
@@ -28,6 +29,7 @@ import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
 import { askGeneral, generalTests, tryGeneral } from "./general-questions.mjs"
+import { contractTests, forAsking, tryContract } from "./contract-questions.mjs"
 import { secondLook, withRuns } from "./wavers.mjs"
 import { keepBack } from "./kept-back.mjs"
 import { forReport, forDraft } from "./proposed-tests.mjs"
@@ -471,11 +473,15 @@ async function main() {
   results.push(...explored.checks)
   // General quality assurance besides the rules: tests from each rule's own setting and a general question. One that
   // holds is a check; one that fails and never held is a proposed test, as what the explorer finds.
+  // The tests from the shop's contract go with them: here only the ones that read. What makes something is tried on a
+  // copy of the shop, and its outcome is read from a file.
+  const asContract = (method, path, { body, signed } = {}) => call(method, API + path, { body, ...(signed ? { token: platform, key: SHOP_KEY } : {}) })
+  const fromContract = contractTests({ spec, now: new Date(now) })
   const general = await askGeneral({
     admin: adminOnce, now, answers,
     tokens: { fresh, platform },
     channels: { fresh: freshChannel },
-    tests: generalTests({ max: MAX, now: new Date(now) }),
+    tests: [...generalTests({ max: MAX, now: new Date(now) }), ...forAsking(fromContract, { call: asContract, spec })],
   }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...general.checks)
   // What failed is tried once more, with the time of the other checks in between. One that holds then wavers: it is set
@@ -483,6 +489,7 @@ async function main() {
   // report, which anyone can read (kept-back.mjs).
   const again = Object.fromEntries(checks.map((c) => [c.id, c.fn]))
   for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
+  for (const t of fromContract.filter((x) => x.reads)) again[t.id] = async () => { const got = await tryContract(t, { call: asContract, spec }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: got.fails.map((f) => `${f.what}: ${f.wrong}`) } : {}) } }
   results = await secondLook(results, again)
   const back = keepBack(results, { now })
   results = withRuns(back.checks, previous.checks, now)
