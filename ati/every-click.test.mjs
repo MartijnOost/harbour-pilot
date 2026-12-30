@@ -115,6 +115,54 @@ test("the cockpit: looking back, applying, one step back", async () => {
   }
 })
 
+test("the card What we watch: adding, removing, looking back, applying, one step back", async () => {
+  const html = cockpitPage({ settings: { ...DEFAULTS }, history: [], nonce: "n" })
+  const fields = [["w-far", "2"], ["w-sure", "0.7"], ["w-times", "3"], ["w-start", "3"], ["w-quick", "7"], ["w-late", "7"]]
+  const answers = { "/ati/cockpit/replay": { days: 30, looks: 1, lines: [{ label: "A new ticket", looks: 1, on: true, examples: ["PP-1"] }], rooms: [{ label: "Shop front", now: 3, then: 4 }] }, "/ati/cockpit/set": { message: "Set." }, "/ati/cockpit/undo": { message: "One step back." } }
+  const open = async (how = "ok") => {
+    const page = runPage(html, { stored: KEY, answer: (p) => me(p) ?? (how === "down" ? "down" : how === "ok" ? { status: 200, body: answers[p] } : { status: 403, body: { error: "That is not allowed." } }) })
+    await page.settle()
+    for (const [f, v] of fields) page.$(f).value = v
+    return page
+  }
+  for (const [id, words, doing] of [["look-watch", "Look first", "Looking…"], ["apply-watch", "Apply", "Applying…"], ["undo-watch", "One step back", "Going back…"]]) {
+    for (const how of ["ok", "refused", "down"]) {
+      const page = await open(how)
+      const b = label(page, id, words), before = page.seen(), going = b.click()
+      await new Promise((r) => setImmediate(r))
+      assert.deepEqual([b.textContent, b.disabled], [doing, true])
+      assert.notEqual(page.seen(), before)
+      const during = page.seen()
+      await page.settle(); await going
+      assert.notEqual(page.seen(), during, `${id} (${how}): nothing changed when the answer came`)
+      assert.deepEqual([b.textContent, b.disabled], [words, false])
+      if (id !== "look-watch") assert.equal(page.$("said-watch").className, how === "ok" ? "said ok" : "said no")
+    }
+  }
+  // Adding and removing change the list on the screen and say that nothing is applied yet. What is applied then holds the list.
+  const page = await open()
+  const own = page.$("w-own"), sources = page.$("w-sources"), n = DEFAULTS.watch.sources.length
+  page.$("w-own-add").click()
+  assert.equal(page.$("said-own").className, "said no", "nothing typed: it says what is missing")
+  page.$("w-own-new").value = "Packaging rules"
+  page.$("w-own-add").click()
+  assert.match(page.$("said-own").textContent, /Not applied yet/)
+  assert.equal(own.children.length, 1)
+  page.$("w-source-name").value = "A paper"; page.$("w-source-url").value = "paper.com"; page.$("w-source-about").value = "Trade news"
+  page.$("w-source-add").click()
+  assert.equal(page.$("said-source").className, "said no")
+  page.$("w-source-url").value = "https://paper.com/news"
+  page.$("w-source-add").click()
+  const last = sources.children.at(-1).children.at(-1)
+  assert.equal(last.getAttribute("aria-label"), "Remove A paper")
+  sources.children.at(-1 - n).children.at(-1).click()
+  assert.match(page.$("said-source").textContent, /Medusa is taken off the list\. Not applied yet/)
+  assert.equal(page.calls.filter(([p]) => p.startsWith("/ati/cockpit")).length, 0, "nothing is sent before Apply")
+  await page.press(page.$("apply-watch"))
+  const sent = page.calls.find(([p]) => p === "/ati/cockpit/set")[1].watch
+  assert.deepEqual([sent.subjects.own, sent.sources.length, sent.sources.at(-1).url, sent.room], [["Packaging rules"], n, "https://paper.com/news", { start: 3, quick: 7, late: 7 }])
+})
+
 test("a service's rules: confirming, setting aside, proposing", async () => {
   const rule = { id: "R-1", service: "catalogue", state: "proposed", statement: "Marketing supplies the pictures.", proposed_at: "2026-12-22T08:00:00.000Z" }
   const html = rulesPage({ service: "catalogue", label: "Catalogue and stock", rules: [rule], people: [{ name: "Anna" }], nonce: "n" })

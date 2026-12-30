@@ -61,7 +61,7 @@ export const plain = (text) => String(text ?? "").replace(/\s+/g, " ").trim()
   .replace(new RegExp(`(${DATE})|\\+?\\d(?:(?!${DATE})[\\d ().\\/-]){6,}\\d`, "g"), (n, date) => (date ? n : "[left out]"))
 
 /** Somebody trying the system out says so in the request itself. That is not a request to show as one. */
-const TRIAL = /\b(synthetic|test request|testing only|this is (just |only )?a test)\b/i
+export const TRIAL = /\b(synthetic|test request|testing only|this is (just |only )?a test)\b/i
 
 /**
  * Recent requests for anyone. Only those in plain words from Harbour's own made-up teams and the partner's agent, that

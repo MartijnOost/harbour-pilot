@@ -156,7 +156,7 @@ test("a test that holds is a check at once; one that fails from its first run is
   assert.ok(!JSON.stringify(second.checks).includes("13.8%") && !JSON.stringify(second.checks).includes("October"))
   const kept = readKept(file)
   assert.deepEqual(kept.general.filter((g) => g.asked_at).map((g) => g.id), [DECIMALS, OCTOBER])
-  assert.deepEqual(kept.asked, [{ at: hour(1), owner: OWNER }, { at: hour(1), owner: OWNER }])
+  assert.deepEqual(kept.queue, [DECIMALS, OCTOBER].map((id) => ({ id, team: "promotions-pricing", at: hour(1) })))
 })
 
 test("the page asks a proposed test of this kind in the same five parts, and only where people are signed in", async () => {
@@ -215,8 +215,8 @@ test("a test that shows a way past a rule is not for public places: the report s
   const first = await run(shop, file)
   assert.deepEqual([first.proposed, first.in_turn, ofTests(first.checks).length], [0, 8, 20])
   const second = await run(shop, file, { now: hour(1) })
-  // Five new ones a week for one team: the others wait their turn.
-  assert.deepEqual([second.proposed, second.in_turn], [5, 3])
+  // A team starts with room for three: the others wait their turn.
+  assert.deepEqual([second.proposed, second.in_turn], [3, 5])
   // It is asked under a name of its own, which is not the test's name in this file.
   const name = nameOf(file, id)
   assert.match(name, /^general-finding-[0-9a-f]{10}$/)
@@ -237,7 +237,7 @@ test("a test that shows a way past a rule is not for public places: the report s
   const third = await run(shop, file, { now: hour(2), answers })
   assert.deepEqual(third.checks.find((c) => c.id === name), { id: name, kind: "rule", owner: OWNER, title: PAST, status: "fail", evidence: PAST_SEEN, withheld: true, first_failed: NOW, last_run: hour(2) })
   tellsNothing(third)
-  assert.deepEqual([third.stats.fail, third.proposed, third.in_turn], [1, 4, 3])
+  assert.deepEqual([third.stats.fail, third.proposed, third.in_turn], [1, 3, 4])
   // The words go with the run, for the ticket on the team's own board.
   assert.deepEqual(third.words, { [name]: { title: wordsOf(t), evidence: "The shop made the change." } })
   // People who are signed in read them on the page, and a page that is read without a sign-in does not show them.
@@ -277,9 +277,9 @@ test("a test that held and then fails is a failing check at once, and a way past
   assert.equal(next.checks.some((c) => c.id === id), false)
   assert.equal(next.checks.filter((c) => c.status === "fail").length, 8)
   assert.equal(Object.keys(next.words).length, 8)
-  // It is a check that fails, so it is asked at once: no turn, and no place in the week's five.
+  // It is a check that fails, so it is asked at once: no turn, and no place in the queue.
   assert.deepEqual([next.proposed, next.in_turn], [0, 0])
-  assert.deepEqual(readKept(file).asked, [])
+  assert.deepEqual(readKept(file).queue, [])
   // On the page it waits for an answer with the other failing checks, and is not counted as a proposed test.
   const view = testsView({ health: { run_at: hour(1), checks: next.checks }, answers: {}, now: new Date(hour(2)), names: true, kept: keptNow(file) })
   assert.deepEqual([view.waiting.length, view.proposed.length, view.proposed_hidden, view.in_turn], [8, 0, 0, 0])
@@ -342,18 +342,18 @@ test("a proposed test the shop does right by now is no question any more: it hol
   assert.equal(ofTests(later.checks).length, 28)
   assert.ok(later.checks.every((c) => c.status === "pass"))
   assert.deepEqual([later.proposed, later.in_turn], [0, 0])
-  // It was a new question for the team this week, so it still counts for the week.
-  assert.equal(readKept(file).asked.length, 2)
+  // It left the queue by itself, which says nothing of how fast the team answers.
+  assert.deepEqual(readKept(file).queue.map((q) => [q.done, q.how]), [[hour(2), "left"], [hour(2), "left"]])
   // Should it fail again, it is a check that fails: nobody has to choose it first.
   const again = await run(aShop(), file, { now: hour(3) })
   assert.deepEqual([again.checks.filter((c) => c.status === "fail").map((c) => c.id), again.proposed, again.in_turn], [[DECIMALS, OCTOBER], 0, 0])
 })
 
-test("with the explorer's proposed tests in the same week: a way past a rule comes first, what is only too strict comes last", () => {
+test("with the explorer's proposed tests in the same queue: a way past a rule comes first, what is only too strict comes last", () => {
   const probe = (id, p) => ({ id, claim: `Claim ${id}.`, role: "fresh", body: { a: 1 }, p, first_found: NOW, open: true, seen: 2 })
   const general = (id, way) => ({ id, first_found: NOW, open: true, seen: 2, held: false, way, rank: way === "past" ? 1 : 0.2 })
   const state = { probes: [probe("explore-sure", 0.9), probe("explore-unsure", 0.4)], general: [general("general-strict", "strict"), general("general-past", "past"), { ...general("general-regress", "past"), held: true }], closed: [], asked: [] }
-  const turns = takeTurns(state, {}, hour(1), 3)
+  const turns = takeTurns(state, {}, hour(1), { start: 3, quick: 7, late: 7 })
   assert.deepEqual([...state.probes, ...state.general].filter((p) => p.asked_at).map((p) => p.id).sort(), ["explore-sure", "explore-unsure", "general-past"])
   // A test that held before is a check, not a proposed test: it takes no turn.
   assert.deepEqual(turns, { asked: 3, in_turn: 1 })

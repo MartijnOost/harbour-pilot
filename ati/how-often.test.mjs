@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { BUDGET, OFTEN, RUNS, THINKS, between, cost, costSays, howOften, timeToRun } from "./how-often.mjs"
 import { checked, cockpitPage, makeCockpit } from "./cockpit.mjs"
+import { WATCH } from "./watch.mjs"
 
 const START = Date.parse("2026-12-30T00:00:00Z"), HOUR = 36e5
 const expert = { name: "Anna", expert: true }
@@ -60,9 +61,9 @@ test("a step back over a change from before these settings leaves them as they a
   const file = join(mkdtempSync(join(tmpdir(), "often-")), "cockpit.json")
   writeFileSync(file, JSON.stringify({ settings: { sure: 0.8, doubt: 0.3, does: 2 }, history: [{ at: at(START), by: "Anna", what: "changed the cockpit", before: { sure: 0.7, doubt: 0.3, does: 2 }, after: { sure: 0.8, doubt: 0.3, does: 2 } }] }))
   const c = makeCockpit({ file, now: () => new Date(START) })
-  assert.deepEqual(c.get(), { sure: 0.8, doubt: 0.3, does: 2, ...OFTEN })
+  assert.deepEqual(c.get(), { sure: 0.8, doubt: 0.3, does: 2, ...OFTEN, watch: WATCH })
   c.undo(expert)
-  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, ...OFTEN })
+  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, ...OFTEN, watch: WATCH })
   assert.doesNotMatch(cockpitPage({ settings: c.get(), history: c.history() }), /undefined|NaN/)
 })
 

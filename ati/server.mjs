@@ -18,6 +18,7 @@ import { decide, againstRules, useBands } from "./decide.mjs"
 import { checkPlan, afterCheck, overMaximum, rulesToAsk } from "./plan-check.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
+import { lookBack } from "./watch.mjs"
 import { controlView, controlPage } from "./control.mjs"
 import { currentDraft, confirmed, saveAnswer, effectOf, teamRules, standingQuestions } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
@@ -66,7 +67,7 @@ import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
 import { mayRead, makeTrailKeys, needsSignIn, wayIn, publicRequests, publicRules, publicLog, publicPage } from "./reading.mjs"
 import { makeTestAnswers, testsView, testsPage, askedTest, testsCount } from "./test-answers.mjs"
-import { keptNow } from "./proposed-tests.mjs"
+import { keptNow, queuesNow } from "./proposed-tests.mjs"
 import { withWords } from "./kept-back.mjs"
 import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
@@ -340,6 +341,8 @@ function summarise(decision, result, role) {
 
 /** The last entries of the log, oldest first. */
 const auditTail = (n) => (existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-n).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean) : [])
+
+const linesOf = (file) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((l) => l && typeof l === "object") : [])
 
 function audit(entry) {
   appendFileSync(AUDIT, JSON.stringify({ at: new Date().toISOString(), ...entry }) + "\n")
@@ -742,6 +745,8 @@ const testAnswers = makeTestAnswers({ log: (line) => console.log(line) })
 /** The QA agent's last report, or null when it has not run here. */
 const healthNow = () => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } }
 // With what the QA agent thought up itself: a proposed test is no check, so the report does not hold it (proposed-tests.mjs).
+/** Each team's queue of questions, with its room (team-queue.mjs): with the cockpit's numbers, or with others for a look back. */
+const teamQueues = (numbers = cockpit.get().watch.room) => queuesNow({ teams: Object.fromEntries(["promotions-pricing", "shop"].map((t) => [t, DESK_SERVICES[t]])), answers: testAnswers.all(), now: new Date().toISOString(), numbers })
 const testsNow = () => testsView({ health: healthNow(), answers: testAnswers.all(), history: testAnswers.history(), now: new Date(), names: !READING_OPEN, kept: keptNow() })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
@@ -1454,7 +1459,7 @@ createServer(async (req, res) => {
     }
     // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
-      const view = { settings: cockpit.get(), history: cockpit.history() }
+      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues() }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1468,22 +1473,28 @@ createServer(async (req, res) => {
       let raw = ""
       for await (const chunk of req) {
         raw += chunk
-        if (raw.length > 2000) return send(413, { error: "Request too large" })
+        if (raw.length > 30000) return send(413, { error: "Request too large" }) // the card "What we watch" sends its list of sources
       }
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      if (!input || typeof input !== "object") return send(400, { error: "Send it as JSON." })
       const known = who(keyOf(req), "cockpit")
       const person = known ? { ...known, expert: true } : null
       if (!person) return send(403, { error: "Only an expert can use the cockpit's sliders. Others can look." })
-      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}), ...(typeof input.runs === "number" ? { runs: input.runs } : {}), ...(typeof input.thinks === "number" ? { thinks: input.thinks } : {}) }
+      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}), ...(typeof input.runs === "number" ? { runs: input.runs } : {}), ...(typeof input.thinks === "number" ? { thinks: input.thinks } : {}), ...(input.watch !== undefined ? { watch: input.watch } : {}) }
       if (path.endsWith("/replay")) {
         const next = checkedSettings(asked, cockpit.get())
         if (!next.ok) return send(400, { error: next.why })
         const since = Date.now() - 30 * 864e5
+        // The card "What we watch" looks back at what happened here: what it would have started, and the room in the queues.
+        if (input.watch !== undefined) {
+          const now = new Date(), is = teamQueues(), then = teamQueues(next.settings.watch.room)
+          return send(200, { ...lookBack({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6) }, next.settings.watch, now), rooms: is.map((q, i) => ({ label: q.label, now: q.room, then: then[i]?.room ?? q.room })) })
+        }
         const entries = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-3000).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((e) => e && Date.parse(e.at) >= since) : []
         return send(200, replay(entries, next.settings, { decide, contract, current: cockpit.get(), changes: (answers, bands) => (answers?.asks_discount ?? 0) >= bands.high }))
       }
-      const result = path.endsWith("/set") ? cockpit.set(asked, person) : cockpit.undo(person)
+      const result = path.endsWith("/set") ? cockpit.set(asked, person) : cockpit.undo(person, input.card === "watch" ? "watch" : null)
       if (result.status === 200) byPerson(path.endsWith("/set") ? "changed a setting in the cockpit" : "took a cockpit setting one step back", person)
       return send(result.status, result.status === 200 ? { message: result.message, settings: result.settings } : { error: result.message })
     }

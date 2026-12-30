@@ -2,7 +2,7 @@
  * New tests count only after a person's choice (Martijn, 30 Dec 2026).
  *
  * Held here: what the QA agent thinks up itself is a proposed test and no check; a named person's answer makes it
- * count or ends it; only what the shop did twice is asked, at most five new ones a week; and the report that is
+ * count or ends it; only what the shop did twice is asked, and only as many as the team has room for; and the report that is
  * open to anyone says how many there are and nothing of what they are.
  */
 import { test } from "node:test"
@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { explore } from "./explorer.mjs"
-import { PER_WEEK, RUNS, KEEP, WITHHELD, NO_ANSWER, FINDING, FINDING_SEEN, answerOf, record, takeTurns, readKept, keptNow, titleOf, partsOf, forReport, forDraft } from "./proposed-tests.mjs"
+import { RUNS, KEEP, WITHHELD, NO_ANSWER, FINDING, FINDING_SEEN, answerOf, record, takeTurns, queuesNow, readKept, keptNow, titleOf, partsOf, forReport, forDraft } from "./proposed-tests.mjs"
 import { standingOf, inFront, askedTest, testsCount, makeTestAnswers, testsView, testsPage } from "./test-answers.mjs"
 
 const T0 = "2026-12-30T12:00:00.000Z"
@@ -155,49 +155,38 @@ test("a shop that is down says nothing about a request: what was known stays", a
   assert.deepEqual(record({ open: false, seen: 0, first_found: T0 }, 200, hour(4)), { open: true, seen: 1, first_found: T0, last_status: 200, last_tried: hour(4), since: hour(4) })
 })
 
-test(`at most ${PER_WEEK} new proposed tests a week come in front of a team, the ones TypeSafe is surest about first`, async () => {
-  assert.equal(PER_WEEK, 5)
+test("as many proposed tests come in front of a team as its queue has room for, the ones TypeSafe is surest about first", async () => {
   const file = tmp(), s = aShop(() => true)
-  const seven = [41, 42, 43, 44, 45, 46, 47].map((v) => probe(v))
-  const sure = (p) => p.body.application_method.value / 100 // 0.41 … 0.47: all between "no" and "sure"
-  await run(s, file, { thinksUp: seven.slice(0, 5), sure })
-  const two = await run(s, file, { now: hour(1), thinksUp: seven.slice(5), sure })
-  assert.deepEqual([two.proposed, two.in_turn], [5, 2], "the five that were seen twice are asked; the two new ones were seen once")
-  const three = await run(s, file, { now: hour(2), sure })
-  assert.deepEqual([three.proposed, three.in_turn], [5, 2], "seen twice now, but this week's five are out")
-  // An answer does not make room: five new questions a week is what a team gets.
-  const kept = readKept(file).probes, first = kept.find((p) => p.body.application_method.value === 41)
-  const answered = await run(s, file, { now: hour(3), sure, answers: { [first.id]: said(first.id, "wrong") } })
-  assert.deepEqual([answered.proposed, answered.in_turn], [4, 2])
-  const week = await run(s, file, { now: hour(1 + 7 * 24), sure, answers: { [first.id]: said(first.id, "wrong") } })
-  assert.deepEqual([week.proposed, week.in_turn], [6, 0], "a week after the first five, the others get their turn")
+  const five = [41, 42, 43, 44, 45].map((v) => probe(v))
+  const sure = (p) => p.body.application_method.value / 100 // 0.41 … 0.45: all between "no" and "sure"
+  const front = () => readKept(file).probes.filter((p) => p.asked_at).map((p) => p.body.application_method.value).sort()
+  const key = (value) => readKept(file).probes.find((p) => p.body.application_method.value === value).id
+  await run(s, file, { thinksUp: five, sure })
+  const two = await run(s, file, { now: hour(1), sure })
+  assert.deepEqual([two.proposed, two.in_turn, front()], [3, 2, [43, 44, 45]], "a team starts with room for three")
+  const full = await run(s, file, { now: hour(2), sure })
+  assert.deepEqual([full.proposed, full.in_turn], [3, 2], "the queue is full: nothing new")
+  // An answer makes room for the next one.
+  const answers = { [key(45)]: said(key(45), "wrong", { at: hour(2.5) }) }
+  const one = await run(s, file, { now: hour(3), sure, answers })
+  assert.deepEqual([one.proposed, one.in_turn, front()], [3, 1, [42, 43, 44, 45]])
+  // What the shop refuses by now leaves the queue, and makes room as well.
+  s.accepts = (b) => b.application_method.value !== 44
+  const left = await run(s, file, { now: hour(4), sure, answers })
+  assert.deepEqual([left.proposed, left.in_turn], [3, 0])
+  assert.deepEqual(readKept(file).queue.map((q) => q.how ?? "waits").sort(), ["answered", "left", "waits", "waits", "waits"])
 
-  // takeTurns() by itself: the surest first, the oldest first when they are equally sure, and each team its own five.
+  // takeTurns() by itself: the surest first, the oldest first when they are equally sure, and each team its own queue.
   const p = (id, sureness, over = {}) => ({ id, p: sureness, open: true, seen: 2, first_found: T0, ...over })
-  const list = [p("a", 0.5), p("b", 0.9), p("c", 0.9, { first_found: hour(-5) }), p("d", 0.4, { owner: "Harbour Fresh shop" }), p("e", 0.8, { seen: 1 }), p("f", 0.95, { open: false }), p("g", 0.99)]
-  const state = { probes: list }
-  const turns = takeTurns(state, { g: said("g", "right") }, hour(9), 2)
-  assert.deepEqual(list.filter((x) => x.asked_at).map((x) => x.id), ["b", "c", "d"], "c and b for one team, d for the other; e was seen once, f is refused, g has its answer")
-  assert.deepEqual(turns, { asked: 3, in_turn: 2 })
-  assert.deepEqual(state.asked, [{ at: hour(9), owner: "Promotions & Pricing" }, { at: hour(9), owner: "Promotions & Pricing" }, { at: hour(9), owner: "Harbour Fresh shop" }], "the week is counted in a list of its own")
-  assert.deepEqual(takeTurns(state, {}, hour(9 + 7 * 24 - 1), 2), { asked: 3, in_turn: 3 }, "within the week nothing new, and g waits its turn once its answer is gone")
-  assert.deepEqual(takeTurns(state, {}, hour(9 + 7 * 24), 2), { asked: 5, in_turn: 1 }, "a week later two more for the one team; the other has nothing that waits")
-  assert.deepEqual(state.asked.map((a) => a.at), [hour(9 + 7 * 24), hour(9 + 7 * 24)], "and what is older than a week leaves the list")
-})
-
-test("what left still counts for its week: no sixth new question because the shop began to refuse two of the five", async () => {
-  const file = tmp(), s = aShop(() => true)
-  const seven = [41, 42, 43, 44, 45, 46, 47].map((v) => probe(v))
-  const sure = (p) => p.body.application_method.value / 100
-  await run(s, file, { thinksUp: seven.slice(0, 5), sure })
-  const asked = await run(s, file, { now: hour(1), thinksUp: seven.slice(5), sure })
-  assert.deepEqual([asked.proposed, asked.in_turn], [5, 2])
-  s.accepts = (b) => ![41, 42].includes(b.application_method.value)
-  const left = await run(s, file, { now: hour(2), sure })
-  assert.deepEqual([left.proposed, left.in_turn], [3, 2], "two left, and nothing takes their place this week")
-  assert.equal(readKept(file).asked.length, 5)
-  const week = await run(s, file, { now: hour(1 + 7 * 24), sure })
-  assert.deepEqual([week.proposed, week.in_turn], [5, 0], "a week after the five, the two that waited get their turn")
+  const list = [p("a", 0.5), p("b", 0.9), p("c", 0.9, { first_found: hour(-5) }), p("d", 0.4, { owner: "Harbour Fresh shop" }), p("e", 0.8, { seen: 1 }), p("f", 0.95, { open: false }), p("g", 0.99), p("h", 0.3, { owner: "Promotions & Pricing: ATI" })]
+  const state = { probes: list }, room = { start: 2, quick: 7, late: 7 }
+  const turns = takeTurns(state, { g: said("g", "right") }, hour(9), room)
+  assert.deepEqual(list.filter((x) => x.asked_at).map((x) => x.id), ["b", "c", "d"], "c and b for one team, d for the other; e was seen once, f is refused, g has its answer, and h is for the same team as b and c")
+  assert.deepEqual(turns, { asked: 3, in_turn: 3 })
+  assert.deepEqual(state.queue, [["d", "shop"], ["c", "promotions-pricing"], ["b", "promotions-pricing"]].map(([id, team]) => ({ id, team, at: hour(9) })).sort((x, y) => state.queue.findIndex((q) => q.id === x.id) - state.queue.findIndex((q) => q.id === y.id)))
+  // Nobody answers: no new question, whatever time goes by. Until 30 Dec 2026 five more came every week.
+  assert.deepEqual(takeTurns(state, { g: said("g", "right") }, hour(9 + 30 * 24), room), { asked: 3, in_turn: 3 })
+  assert.deepEqual(queuesNow({ file: tmp(), now: T0, teams: { shop: "Shop front" }, numbers: room }), [{ team: "shop", label: "Shop front", room: 2, waiting: 0, oldest: null, moved: null, in_turn: 0 }])
 })
 
 test("no more proposed tests are kept than people can look at: the ones TypeSafe is least sure about make way", async () => {
@@ -225,8 +214,8 @@ test("the file as it was: what waited “for people” becomes a proposed test, 
   assert.deepEqual([r.proposed, r.in_turn], [2, 0], "the shop did both again: in front of people")
   const now = JSON.parse(readFileSync(file, "utf8"))
   // `general` is the list of the tests from a rule's own setting (general-questions.mjs), which lives in the same file.
-  assert.deepEqual(Object.keys(now).sort(), ["asked", "closed", "general", "kept_back", "last_run", "probes", "thought"], "the list nobody saw is gone")
-  assert.deepEqual(now.asked, [{ at: T0, owner: "Promotions & Pricing" }, { at: T0, owner: "Promotions & Pricing" }], "and the two that came in front of people count for this week")
+  assert.deepEqual(Object.keys(now).sort(), ["closed", "general", "kept_back", "last_run", "probes", "queue", "thought"], "the list nobody saw is gone")
+  assert.deepEqual(now.queue, ["explore-old60", "explore-old55"].map((id) => ({ id, team: "promotions-pricing", at: T0 })), "and the two that came in front of people are in the team's queue")
   assert.deepEqual(now.probes.map((p) => [p.id, !!p.asked_at]), [["explore-old0.6", false], ["explore-old60", true], ["explore-old55", true]])
   assert.deepEqual(now.closed, [probe(77).claim], "the one the shop refuses now is no question")
 })
@@ -370,7 +359,7 @@ test("the page: what waits its turn is counted and not shown, and the page says 
   assert.deepEqual([view.proposed.length, view.in_turn], [0, 1])
   const page = testsPage(view, { nonce: "n", now: NOW })
   assert.match(page, /<h1>No test waits for an answer<\/h1>/)
-  assert.match(page, /<strong>1 more waits its turn\.<\/strong> A proposed test is shown once the shop did the same on two runs in a row, and at most 5 new ones a week\./)
+  assert.match(page, /<strong>1 more waits its turn\.<\/strong> A proposed test is shown once the shop did the same on two runs in a row, and once its team has room for one more\. The room follows how fast the team answers: see “What we watch” in the <a href="\/ati\/cockpit#watch">cockpit<\/a>\./)
   const part = page.slice(page.indexOf("<h2>Proposed tests</h2>"), page.indexOf("<h2>To fix</h2>"))
   assert.doesNotMatch(part, /A discount of 45%/, "it is no question yet")
 })

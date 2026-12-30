@@ -132,7 +132,7 @@ test("one that holds is a check at once; one that fails is a proposed test with 
   assert.ok(second.checks.some((c) => c.id === "contract-call-closed" && c.status === "pass" && c.last_run === later(1)))
   assert.ok(second.checks.every((c) => c.status === "pass"), "what fails is no check yet")
   assert.equal(second.checks.some((c) => c.id === "contract-wrong-points"), false)
-  assert.equal(second.proposed, 5)
+  assert.deepEqual([second.proposed, second.in_turn], [3, 2], "a team starts with room for three")
   const asked = keptNow(file).tests.find((t) => t.id === "contract-wrong-points")
   assert.equal(asked.kind, "contract")
   assert.equal(asked.parts.request, "POST /admin/promotions on a product that does not exist")
