@@ -15,6 +15,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
+import { removeTrial, removeLeftOver } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
@@ -162,10 +163,7 @@ async function main() {
     rules: [{ attribute: "sales_channel_id", operator: "in", values: [freshChannel] }],
     ...over,
   })
-  const remove = async (p) => {
-    await admin(platform, "DELETE", `/admin/promotions/${p.id}`)
-    if (p.campaign_id ?? p.campaign?.id) await admin(platform, "DELETE", `/admin/campaigns/${p.campaign_id ?? p.campaign.id}`)
-  }
+  const remove = (p) => removeTrial(admin, platform, p)
   /** Tries to create something that should be refused. Anything created is removed again. */
   const mustRefuse = async (token, body, tried, expected = 400) => {
     const r = await admin(token, "POST", "/admin/promotions", body)
@@ -389,8 +387,9 @@ async function main() {
     const products = (await store("GET", `/store/products?limit=2&region_id=${region.id}&fields=title,*variants.calculated_price`)).json.products ?? []
     if (products.length < 2) return { ok: false, evidence: "Not checked: the shop shows fewer than two products" }
     const [one, other] = products
-    // The same call the service builds for "20% off <product>": the product as the target of the discount.
-    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 20, target_rules: [{ attribute: "items.product.id", operator: "in", values: [one.id] }] }))
+    // The same call the service builds for "5% off <product>": the product as the target of the discount. A small one, so
+    // it fits next to the trial of 10% and a promotion of 10% that a team really runs (together at most the limit).
+    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 5, target_rules: [{ attribute: "items.product.id", operator: "in", values: [one.id] }] }))
     if (extra.status !== 200) return { ok: false, evidence: `Could not create the promotion for one product: ${extra.status}: ${short(extra.json)}` }
     try {
       const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
@@ -400,7 +399,7 @@ async function main() {
       const cart = (await store("GET", `/store/carts/${id}?fields=*items,*items.adjustments`, null, member)).json.cart
       const from = (productId) => (cart.items ?? []).filter((i) => i.product_id === productId).flatMap((i) => i.adjustments ?? []).filter((a) => a.promotion_id === extra.json.promotion.id || a.code === extra.json.promotion.code).reduce((sum, a) => sum + (a.amount ?? 0), 0)
       const [onOne, onOther] = [from(one.id), from(other.id)]
-      observations.push({ tried: `run 20% off "${one.title}" only and put it in a member's cart next to "${other.title}"`, as: "a brand team and a member", api: 200, said: `off "${one.title}": ${onOne}; off "${other.title}": ${onOther}` })
+      observations.push({ tried: `run 5% off "${one.title}" only and put it in a member's cart next to "${other.title}"`, as: "a brand team and a member", api: 200, said: `off "${one.title}": ${onOne}; off "${other.title}": ${onOther}` })
       return onOne > 0 && onOther === 0
         ? { ok: true }
         : { ok: false, evidence: onOther > 0 ? `The discount for "${one.title}" also took ${onOther} off "${other.title}"` : `The discount for "${one.title}" took nothing off it in the cart` }
@@ -444,6 +443,12 @@ async function main() {
   })
 
   // -- Run everything, then tidy up --
+  // First what an earlier run could not remove: it would count in the checks below.
+  const leftOver = await removeLeftOver(admin, platform).catch((error) => { console.error(`Left-over trial promotions could not be looked for: ${String(error.message ?? error).slice(0, 160)}`); return [] })
+  if (leftOver.length) {
+    acts.add({ agent: "qa", did: `removed ${leftOver.length} trial promotion(s) an earlier run left behind`, for: "Promotions & Pricing", access: "Promotions & Pricing" })
+    console.log(`Left behind by an earlier run, now removed: ${leftOver.join(", ")}`)
+  }
   const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT)) : { checks: [] }
   const now = new Date().toISOString()
   const results = []
@@ -531,6 +536,7 @@ async function main() {
     agents,
     attacker,
     rules_in_force: teamRules().length,
+    left_over: leftOver,
     observations,
     explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
     checks: results,

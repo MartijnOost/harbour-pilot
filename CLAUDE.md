@@ -20,6 +20,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## Side effects
 - Starting a job, sending a mail, writing a ticket or a comment happens once per item. Store that it was done before or as it is done, and check that on every later run: retries and restarts look again, they do not act again.
+- What the QA agent makes in the shop goes through `ati/trials.mjs`: a campaign goes only after its promotion, a call that got no answer is made again, and each run starts by removing what an earlier one left. On 29 Dec 2026 a deploy restarted the shop during the tidying up: two trial promotions stayed without a campaign, so without an end, and twelve checks failed for a day.
 - Every ticket and every comment counts against the ticket relay's daily limit (`PER_DAY`). Retries and comments add up; size the limit for real use and keep comments to what a team needs.
 - A check or status is written only when it changed. GitHub keeps at most 1,000 statuses for one commit and one check; writing the same answer on every look uses them up, and then the check can never turn green.
 

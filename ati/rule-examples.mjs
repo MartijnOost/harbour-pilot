@@ -10,8 +10,10 @@
  *   admin     (token, method, path, body) => { status, json }
  *   tokens    { fresh, market, platform }: the teams' own sign-ins, and the platform's to remove what was made
  *   channels  { fresh, market }: each brand's sales channel
+ *   again     how often and how fast removing is tried again (trials.mjs), for a test
  */
 import { readFileSync } from "node:fs"
+import { removeTrial } from "./trials.mjs"
 
 export const loadExamples = (file = new URL("../ontology/rule-examples.json", import.meta.url)) => {
   try { return JSON.parse(readFileSync(file, "utf8")).rules ?? {} } catch { return {} }
@@ -27,7 +29,7 @@ const promotion = (p, channel, now) => ({
 })
 
 /** Tries one example. Resolves to { ok, got }: whether the shop did what the example says, and what it did. */
-export async function tryExample(example, { admin, tokens, channels, now = new Date() }) {
+export async function tryExample(example, { admin, tokens, channels, now = new Date(), again }) {
   const run = example.run
   if (run?.kind !== "promotion") return { ok: null, got: "This kind of example cannot be tried yet." }
   const kept = []
@@ -49,10 +51,7 @@ export async function tryExample(example, { admin, tokens, channels, now = new D
     return { ok: null, got: `The example could not be tried: ${String(error?.message ?? error).slice(0, 160)}` }
   } finally {
     // What an example made is removed again, so one example never changes the situation of the next.
-    for (const p of kept) {
-      await admin(tokens.platform, "DELETE", `/admin/promotions/${p.id}`).catch(() => {})
-      if (p.campaign_id) await admin(tokens.platform, "DELETE", `/admin/campaigns/${p.campaign_id}`).catch(() => {})
-    }
+    for (const p of kept) await removeTrial(admin, tokens.platform, p, again)
   }
 }
 
