@@ -15,7 +15,7 @@
  * its test set (evals/plan-check.json) shows with the live TypeSafe that right plans pass and wrong ones do not.
  */
 import { judgeCalls, weighCalls } from "./translate.mjs"
-import { inFull, todayOf } from "./request-words.mjs"
+import { inFull, todayOf, readPeriod } from "./request-words.mjs"
 
 export const planMode = (value = process.env.PLAN_CHECK) => (["on", "off"].includes(value) ? value : "watch")
 
@@ -35,20 +35,30 @@ export const PLAN_CHECKS = {
   other_days: {
     label: "the days",
     q: "Does the discount in `plan` run on other days than `request` asks for?",
-    true: "`request` asks for a period that starts or ends on another day than `first_day` and `last_day` say, counted from `today`",
-    false: "`first_day` and `last_day` are the days that `request` asks for, counted from `today`. A weekend is Saturday and Sunday, and a week ends on Sunday",
+    true: "`request` asks for a period that starts or ends on another day than `first_day` and `last_day` say, counted from `today` and with the words of `calendar`",
+    false: "`first_day` and `last_day` are the days that `request` asks for, counted from `today`. What the shop means by this or next week and weekend is in `calendar`",
   },
 }
-const LEAD = "`request` is what someone asked a shop for. `discount`, `for_whom`, `first_day` and `last_day` are together the `plan` that was prepared for it. `today` is the day it was asked."
+const LEAD = "`request` is what someone asked a shop for. `discount`, `for_whom`, `first_day` and `last_day` are together the `plan` that was prepared for it. `today` is the day it was asked, and `calendar` says which days the shop means by its words."
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const named = (ymd) => `${DAYS[new Date(`${ymd}T12:00:00Z`).getUTCDay()]} ${inFull(ymd)}`
+
+/**
+ * Which days the shop means by "next weekend" and the like. People differ on that: on a Wednesday the live
+ * TypeSafe gave the right plan for next weekend 0.36 to 0.50 (30 Dec 2026). The one who asks sees the dates.
+ */
+const calendar = (now) => ["this week", "this weekend", "next week", "next weekend"].map((words) => {
+  const { starts_at, ends_at } = readPeriod(words, now).period
+  return `"${words}" is ${named(starts_at.slice(0, 10))} up to and including ${named(ends_at.slice(0, 10))}`
+}).join("; ")
 
 /** The plan as TypeSafe reads it: one short value for each part. */
 export function planState(text, understood, now = new Date()) {
   return {
     request: text,
     today: named(todayOf(now)),
+    calendar: calendar(now),
     discount: `${understood.percentage}% off the normal price`,
     for_whom: understood.audience === "Members" ? "members only" : "everyone",
     first_day: named(understood.period.starts_at.slice(0, 10)),
