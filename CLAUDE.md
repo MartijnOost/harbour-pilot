@@ -6,6 +6,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - This repository holds the AI layer (the wrap, the agents, the rules desk, the explorers, the relay). The shop itself (Medusa backend, shop front, set-up script) is in its own repository, harbour-shop, which is public too (decided 21 Dec 2026).
 - On the server and for the tests, harbour-shop is checked out under `backend/` (ignored here), so paths such as `backend/apps/storefront/...` stay the same. Before running the tests: `git clone https://github.com/MartijnOost/harbour-shop backend`.
 - The developer agent's drafts are branches and pull requests in harbour-shop, opened by the workflow here with the secret `SHOP_TOKEN`.
+- The folder `site/` here is an old copy that nothing publishes: no job or script reads it, and the live pages are the files of the site's own repository (compared on 30 Dec 2026). What has to change on a page or in the contract the site shows goes to the site's stream, and publishing waits for Martijn.
 
 ## Tests
 - A test must not depend on today's date. Pass a fixed `now` to everything that keeps or expires something, also to a second instance made inside the same test.
@@ -44,6 +45,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A new kind of check gets an owner that `serviceOf` knows, or nobody but an admin can answer it. `ati/test-answers.test.mjs` holds the owners.
 - The QA agent's report is open to anyone (`/ati/health`): per failing check it says where it stands (`asked`) and numbers, never who answered or why. Names and reasons are on `/ati/tests`, behind a sign-in with a role.
 - "Wrong" on a contract check holds for the differences the person saw (`ati/contract-check.mjs` names each one by its place, without the number of an item). A new difference is a new question.
+- Where the shop leaves a field empty or out that our copy of the contract calls filled, the copy is corrected, not answered (`ati/harbour-contract.openapi.json`). `Real shop` holds the copy to the real shop, with promotions of the shapes the teams make, and `ati/contract-copy.test.mjs` keeps a fresh cut from bringing the old words back. Three such checks failed from 6 to 30 Dec 2026 before somebody was asked.
 - An answer given outside the page goes into `ontology/test-answers.json` with who, when and how it got there, never as a sign-in. The later of the two counts.
 - A test on something that is still open in the shop stays out of this repository and out of the report until the shop's fix is live: both are public.
 

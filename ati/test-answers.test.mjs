@@ -51,6 +51,12 @@ test("wrong on a contract check holds for the differences the person saw; a new 
   const down = fails({ id: "contract-list", kind: "contract", evidence: "GET /admin/promotions answered 500" })
   assert.equal(stateOf(down, a, NOW), "waiting", "failing in another way is not what was accepted")
   assert.match(again(down, a, NOW), /fails in another way/)
+  // The other way round: "wrong" said while the call failed names no difference, so it holds for none that show later.
+  const blind = said("wrong", { id: "contract-list" })
+  assert.equal(stateOf(down, blind, NOW), "set aside")
+  assert.equal(stateOf(contract(seen), blind, NOW), "waiting")
+  assert.match(again(contract(seen), blind, NOW), /something that was not there: promotions\[\]\.a: null, contract says string; promotions\[\]\.b/)
+  assert.equal(stateOf(contract(seen), said("wrong", { id: "contract-list", accepts: [] }), NOW), "waiting")
 })
 
 test("the report for anyone gets numbers only", () => {
@@ -194,13 +200,12 @@ test("the answers in the repository: each says who, when and how, and names only
     assert.doesNotMatch(a.how, /signed in/, `${a.id}: an answer in this file never reads as a sign-in`)
     assert.ok(a.owner && serviceOf(a.owner), `${a.id}: the team that owns it`)
     assert.ok(a.title, `${a.id}: the test in words, for when the report no longer has it`)
-    if (!a.accepts && !a.accepts_like) continue
+    assert.equal(a.accepts_like, undefined, `${a.id}: an answer holds for the differences it names, never for a form of difference`)
+    if (!a.accepts) continue
     assert.match(a.id, /^contract-list-[a-z-]+$/, `${a.id}: only a contract check holds for differences`)
     const schema = spec.paths[`/admin/${a.id.slice("contract-list-".length)}`]?.get?.responses?.["200"]?.content?.["application/json"]?.schema
     assert.ok(schema, `${a.id}: the contract has this list`)
     const lists = Object.entries(props(schema)).filter(([, v]) => deref(v)?.type === "array").map(([name]) => name)
-    // A form takes the fields left empty in this check's own list. Nothing wider gets in through this file.
-    for (const form of a.accepts_like ?? []) assert.ok(lists.some((list) => form === `${list}[]*: null, contract says *`), `${a.id}: "${form}" is wider than the empty fields of its own list`)
     for (const d of a.accepts ?? []) {
       const [, path, what] = /^([\w.[\]]+): (null, contract says \w+|missing, contract says required)$/.exec(d) ?? []
       assert.ok(path, `${a.id}: "${d}" is not a difference as the contract check words it`)
@@ -214,19 +219,14 @@ test("the answers in the repository: each says who, when and how, and names only
   }
 })
 
-test("a form of difference takes what has that form and nothing else", () => {
-  const a = said("wrong", { id: "contract-list", accepts_like: ["promotions[]*: null, contract says *"], accepts: ["promotions[].rules[].values[].id: missing, contract says required"] })
-  const state = (...differences) => stateOf(contract(differences), a, NOW)
-  assert.equal(state("promotions[].campaign.budget: null, contract says object", "promotions[].limit: null, contract says number", "promotions[].rules[].values[].id: missing, contract says required"), "set aside")
-  assert.equal(state("promotions[].id: missing, contract says required"), "waiting", "a field that is left out and was not named")
-  assert.equal(state("promotions[].status: number, contract says string"), "waiting", "another kind of difference")
-  assert.equal(state("campaigns[].budget: null, contract says object"), "waiting", "another list")
-  assert.equal(state("promotions.count: null, contract says number"), "waiting", "not inside the list")
-  assert.match(again(contract(["promotions[].limit: null, contract says number", "promotions[].id: missing, contract says required"]), a, NOW), /not there: promotions\[\]\.id: missing, contract says required\.$/)
-  // The page shows what such an answer holds for.
+test("the page shows which differences an answer on a contract check holds for", () => {
+  const a = said("wrong", { id: "contract-list", accepts: ["promotions[].limit: null, contract says number", "promotions[].rules[].values[].id: missing, contract says required"] })
   const view = testsView({ health: { checks: [contract(["promotions[].limit: null, contract says number"])] }, answers: { "contract-list": a }, now: NOW })
-  assert.deepEqual(view.set_aside[0].answer.holds_for, ["Every difference of this form: promotions[]*: null, contract says *", "promotions[].rules[].values[].id: missing, contract says required"])
-  assert.match(testsPage(view, { now: NOW }), /What this answer holds for[\s\S]*Every difference of this form: promotions\[\]\*: null, contract says \*/)
+  assert.deepEqual(view.set_aside[0].answer.holds_for, a.accepts)
+  assert.match(testsPage(view, { now: NOW }), /What this answer holds for[\s\S]*promotions\[\]\.limit: null, contract says number[\s\S]*A difference that is not in this list is a new question/)
+  // An answer on another kind of check holds for the test as a whole: the page lists nothing.
+  const whole = testsView({ health: { checks: [fails()] }, answers: { "rule-max": said("wrong") }, now: NOW })
+  assert.equal(whole.set_aside[0].answer.holds_for, undefined)
 })
 
 test("a contract answer in the repository sets aside exactly what the contract check would report", () => {

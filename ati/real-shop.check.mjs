@@ -4,6 +4,9 @@
 import { standInShop } from "./standin-shop.mjs"
 import { carryOut, checkPlan } from "./catalogue-change.mjs"
 import { loadExamples, tryExamples } from "./rule-examples.mjs"
+import { readFileSync } from "node:fs"
+import { makeContractCheck } from "./contract-check.mjs"
+import { removeTrial } from "./trials.mjs"
 
 const api = process.env.SHOP_API ?? "http://localhost:9000"
 const login = async (base, email, password) => (await (await fetch(`${base}/auth/user/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token
@@ -57,6 +60,46 @@ try {
   const tokens = { fresh: real.brand, market: await login(api, "marketing@market.harbour.test", process.env.HARBOUR_PW_MARKET), platform: await login(api, "promotions@harbour.test", process.env.HARBOUR_PW_PLATFORM) }
   const channel = async (token) => (await admin(token, "GET", "/admin/users/me")).json.user?.metadata?.sales_channel_id
   const channels = { fresh: await channel(tokens.fresh), market: await channel(tokens.market) }
+  // Our copy of the contract, held to the real shop: every list the QA agent checks answers as the contract says, also
+  // with promotions of the shapes the teams make. On 30 Dec 2026 three such checks had failed for weeks, because the
+  // shop leaves a field empty where nothing applies and our copy called it filled.
+  const { check } = makeContractCheck(JSON.parse(readFileSync(new URL("./harbour-contract.openapi.json", import.meta.url), "utf8")))
+  const members = (await admin(tokens.platform, "GET", "/admin/customer-groups?name=Members&fields=id")).json?.customer_groups?.[0]?.id
+  const one = (await admin(tokens.platform, "GET", "/admin/products?limit=1&fields=id")).json?.products?.[0]?.id
+  const day = (n) => new Date(Date.now() + n * 864e5).toISOString()
+  const stamp = Date.now().toString(36).toUpperCase().padStart(8, "0").slice(-8)
+  // Far ahead and two days each, one after the other: they meet no other promotion and keep to every rule.
+  const trial = (n, over = {}, method = {}) => ({
+    code: `TESTER-${stamp}-${n}`, type: "standard", status: "active", is_automatic: true,
+    campaign: { name: "Contract probe", campaign_identifier: `tester-${Date.now()}-${n}`, starts_at: day(200 + n * 5), ends_at: day(202 + n * 5) },
+    application_method: { type: "percentage", value: 5, target_type: "items", allocation: "across", ...method },
+    rules: [{ attribute: "sales_channel_id", operator: "in", values: [channels.fresh] }], ...over,
+  })
+  const shapes = [
+    ["plain", trial(1)],
+    ["for members", trial(2, { rules: [{ attribute: "customer.groups.id", operator: "in", values: [members] }, { attribute: "sales_channel_id", operator: "in", values: [channels.fresh] }] })],
+    ["on one product", trial(3, {}, { target_rules: [{ attribute: "items.product.id", operator: "in", values: [one] }] })],
+    ["with a budget", trial(4, { campaign: { ...trial(4).campaign, budget: { type: "usage", limit: 100 } } })],
+  ]
+  const made = []
+  try {
+    for (const [shape, body] of shapes) {
+      const r = await admin(tokens.fresh, "POST", "/admin/promotions", body)
+      if (r.json?.promotion) made.push(r.json.promotion)
+      say(!!r.json?.promotion, `a trial promotion ${shape} is made in the real shop${r.json?.promotion ? "" : ` (answered ${r.status})`}`)
+    }
+    for (const path of ["/admin/promotions", "/admin/campaigns", "/admin/customer-groups", "/admin/price-lists", "/admin/products"]) {
+      const seen = new Set()
+      for (const query of ["?limit=5", "?limit=5&order=-created_at", "?limit=50"]) {
+        const got = check("GET", path, await admin(tokens.platform, "GET", path + query))
+        for (const d of got.ok ? [] : got.differences ?? [got.evidence]) seen.add(d)
+      }
+      say(seen.size === 0, `the list ${path} answers as our copy of the contract says${seen.size ? `. But: ${[...seen].sort().slice(0, 8).join("; ")}${seen.size > 8 ? `; and ${seen.size - 8} more` : ""}` : ""}`)
+    }
+  } finally {
+    for (const p of made) say(await removeTrial(admin, tokens.platform, p, { tries: 3, pause: 2000 }), `the trial promotion ${p.code} is removed again`)
+  }
+
   for (const e of await tryExamples(loadExamples(), { admin, tokens, channels })) {
     say(e.ok === true, `rule "${e.rule}", example "${e.id}": ${e.situation} ${e.action} Must: ${e.result} ${e.ok === true ? "" : `But: ${e.got}`}`)
   }

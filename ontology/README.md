@@ -31,6 +31,7 @@ One light ontology per team: what the product's things are, how they relate, whi
 
 `test-answers.json` holds answers on failing tests that a person gave outside the page with the tests (`/ati/tests` in the control room): that the test is right, that it is wrong, or that it is right but not now. Each says who answered, when, and how the answer got here, so nobody takes it for a sign-in. The page keeps its own answers on the server; for one test, the later of the two counts.
 
-- "Wrong" on a contract check holds for the differences the answer names (`accepts`), or for every difference of a form (`accepts_like`, where `*` stands for anything). A difference that is not covered is a new question.
-- A test fails when an answer here names a place the contract does not have, or a form wider than the empty fields of its own list.
+- "Wrong" on a contract check holds for the differences the answer names (`accepts`), each worded as the contract check words it. A difference it does not name is a new question.
+- A test fails when an answer here names a place the contract does not have, or a difference the contract cannot give.
+- Where the shop leaves a field empty that the contract calls filled, our copy of the contract is corrected (`ati/harbour-contract.openapi.json`), not answered here: the check `Real shop` holds that copy to the real shop on every pull request, and `ati/contract-copy.test.mjs` keeps a fresh cut from bringing the old words back.
 - This repository is public: a reason here says why the test is wrong, and nothing that is still open in the shop.
