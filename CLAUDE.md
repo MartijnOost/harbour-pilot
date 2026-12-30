@@ -105,6 +105,9 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Floors are not settings: code produces money, law and stock; everything is recorded; a request TypeSafe could not check goes to a person.
 - A slider that only steers a language model says so on the screen. Hard limits stay in code.
 
+- How often a day the QA agent runs, and how often new tests are thought up, are settings there too (`ati/how-often.mjs`, 30 Dec 2026). The server's timer still starts it every hour: it looks at the clock and stops when it is not yet time. After a restart of the AI layer it always runs. By hand: `node tester.mjs now`.
+- A setting that is added later is missing in what the server kept: give it a default, and let a step back over an older change leave it alone. What it costs a day stands next to it, measured from the relay's log.
+
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.
 - While stopped, every address that takes something in is closed, except the list `PEOPLE` in `ati/stop.mjs`. A new address is closed by itself; opening it is a choice, and `ati/stop.test.mjs` names every one that is open.

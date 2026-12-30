@@ -9,6 +9,8 @@
  *           1  the AI answers questions; a change goes to a person
  *           2  the AI answers questions and prepares changes within the rules (as it was before the cockpit)
  *
+ * And two for the QA agent: how often a day it runs its tests, and how often new ones are thought up (how-often.mjs).
+ *
  * A change takes effect at once, so three things come with it: only an expert may make it, every change is kept
  * with who made it and what it was before, and one step back is always possible. Before a change is applied the
  * cockpit can show what it would have done to the requests of the last 30 days (replay).
@@ -17,8 +19,9 @@
  * everything is recorded; a request TypeSafe could not check goes to a person.
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { OFTEN, RUNS, THINKS, costSays, runsSay, thinksSay } from "./how-often.mjs"
 
-export const DEFAULTS = Object.freeze({ sure: 0.7, doubt: 0.3, does: 2 })
+export const DEFAULTS = Object.freeze({ sure: 0.7, doubt: 0.3, does: 2, ...OFTEN })
 export const DOES = [
   "Everything goes to a person.",
   "The AI answers questions. A change goes to a person.",
@@ -36,6 +39,7 @@ export function checked(input, base = DEFAULTS) {
   const next = { ...base }
   for (const key of ["sure", "doubt"]) if (input?.[key] !== undefined) { if (typeof input[key] !== "number" || !Number.isFinite(input[key])) return { ok: false, why: "A slider needs a number." }; next[key] = round(input[key]) }
   if (input?.does !== undefined) { if (![0, 1, 2].includes(input.does)) return { ok: false, why: "That stop does not exist." }; next.does = input.does }
+  for (const [key, stops] of [["runs", RUNS], ["thinks", THINKS]]) if (input?.[key] !== undefined) { if (!stops.includes(input[key])) return { ok: false, why: `That many times a day does not exist. Choose ${stops.join(", ")}.` }; next[key] = input[key] }
   if (next.sure < 0.55 || next.sure > 0.95) return { ok: false, why: "\"Sure enough to go ahead\" lies between 0.55 and 0.95." }
   if (next.doubt < 0.05 || next.doubt > 0.45) return { ok: false, why: "\"Counts as no\" lies between 0.05 and 0.45." }
   return { ok: true, settings: next }
@@ -53,7 +57,7 @@ export function makeCockpit({ file = null, now = () => new Date(), log = () => {
     state.history = state.history.slice(-200)
     save()
     log(`Cockpit: ${person.name} ${what}. Before ${JSON.stringify(before)}, now ${JSON.stringify(settings)}.`)
-    return { status: 200, message: "Applied. It holds for the next request.", settings: { ...settings } }
+    return { status: 200, message: ["does", "sure", "doubt"].some((k) => before[k] !== settings[k]) ? "Applied. It holds for the next request." : "Applied. It holds from the QA agent's next round, within the hour.", settings: { ...settings } }
   }
   return {
     get: () => ({ ...state.settings }),
@@ -71,7 +75,8 @@ export function makeCockpit({ file = null, now = () => new Date(), log = () => {
       if (!person?.expert) return { status: 403, message: "Only an expert can change the cockpit. Others can look." }
       const last = state.history.at(-1)
       if (!last) return { status: 409, message: "There is no earlier setting to go back to." }
-      return apply({ ...last.before }, person, "went one step back")
+      // A change from before a setting was there says nothing about it: that one stays.
+      return apply({ ...state.settings, ...last.before }, person, "went one step back")
     },
   }
 }
@@ -115,8 +120,10 @@ export function replay(entries, settings, { decide, contract, current = DEFAULTS
   return { looked, same, moved: [...moved.values()].sort((a, b) => b.count - a.count) }
 }
 
+const NAMES = { does: "who handles a request", sure: "sure enough", doubt: "counts as no", runs: "test runs a day", thinks: "new tests thought up, times a day" }
+
 /** The cockpit's page. Whoever may read may look; only an expert's sliders move. */
-export function cockpitPage({ settings, history = [], nonce = "", style = "", switcher = "" }) {
+export function cockpitPage({ settings, history = [], nonce = "", style = "", switcher = "", copy = false }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const slider = (id, label, help, min, max, step, value, stops = null) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
 <p class="sub" style="margin:.2rem 0 .5rem">${esc(help)}</p>
@@ -144,9 +151,19 @@ ${slider("doubt", "Counts as no", "Below this, TypeSafe's answer counts as no. L
 <div class="go" style="margin-top:14px"><button class="btn plain" type="button" id="look" disabled>What would this have done?</button> <button class="btn" type="button" id="apply" disabled>Apply now</button> <button class="btn plain" type="button" id="undo" disabled>One step back</button></div>
 <div id="replay" class="small" style="margin-top:12px"></div>
 </section>
+<section class="card" id="qa"><h2>How often the QA agent works</h2>
+<p class="sub">Fewer runs find a fault later. After a change of the system the tests always run.${copy ? " This copy stands idle most days, so here they run at most once a day, whatever the slider says." : ""}</p>
+<p id="said-qa" class="said" role="status" hidden></p>
+<div class="items">
+${slider("runs", "Run the tests", "All checks on the shop, its rules and its pages.", 0, RUNS.length - 1, 1, RUNS.indexOf(settings.runs), RUNS.map(runsSay))}
+${slider("thinks", "Think up new tests", "The AI model writes new tests from the team's rules. What fails comes to you as a proposed test, at most five a week for each team.", 0, THINKS.length - 1, 1, THINKS.indexOf(settings.thinks), THINKS.map(thinksSay))}
+</div>
+<p class="small" id="cost" aria-live="polite" style="margin-top:12px">${esc(costSays(settings))}</p>
+<div class="go" style="margin-top:14px"><button class="btn" type="button" id="apply-qa" disabled>Apply now</button></div>
+</section>
 <div class="row">
 <section class="card rules"><h2>Changes</h2><p class="sub">Every change, who made it, and what it was before.</p>
-${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${["does", "sure", "doubt"].filter((k) => h.before[k] !== h.after[k]).map((k) => `${k === "does" ? "who handles a request" : k === "sure" ? "sure enough" : "counts as no"} ${esc(h.before[k])} → ${esc(h.after[k])}`).join(", ")}</li>`).join("")}</ul>` : '<p class="muted">No change yet. These are the settings the system started with.</p>'}
+${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${Object.keys(NAMES).filter((k) => (h.before[k] ?? OFTEN[k]) !== (h.after[k] ?? OFTEN[k])).map((k) => `${NAMES[k]} ${esc(h.before[k] ?? OFTEN[k])} → ${esc(h.after[k] ?? OFTEN[k])}`).join(", ")}</li>`).join("")}</ul>` : '<p class="muted">No change yet. These are the settings the system started with.</p>'}
 </section>
 <section class="card people"><h2>Not a setting</h2><p class="sub">These hold whatever the sliders say.</p>
 <ul class="names">${FLOORS.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>
@@ -155,17 +172,20 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
 <script nonce="${esc(nonce)}">
 (() => {
   const STORE = "harbour-desk-key", DOES = ${JSON.stringify(DOES)};
+  const QA = ${JSON.stringify({ runs: RUNS, thinks: THINKS, say: { runs: RUNS.map(runsSay), thinks: THINKS.map(thinksSay) }, cost: RUNS.map((runs) => THINKS.map((thinks) => costSays({ runs, thinks }))) })};
   let key = null; try { key = localStorage.getItem(STORE); } catch {}
-  const $ = (id) => document.getElementById(id), said = $("said");
-  const tell = (t) => { said.hidden = false; said.textContent = t; };
+  const $ = (id) => document.getElementById(id), said = $("said"), saidQa = $("said-qa");
+  const tell = (t, box = said) => { box.hidden = false; box.textContent = t; };
   const now = () => ({ does: Number($("does").value), sure: Number($("sure").value), doubt: Number($("doubt").value) });
   const post = (path, body) => fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, ...body }) }).then(async (r) => ({ ok: r.ok, j: await r.json().catch(() => ({})) }));
   ["does", "sure", "doubt"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = id === "does" ? DOES[Number($(id).value)] : Number($(id).value).toFixed(2); $("replay").textContent = ""; }));
+  const qa = () => ({ runs: QA.runs[Number($("runs").value)], thinks: QA.thinks[Number($("thinks").value)] });
+  ["runs", "thinks"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = QA.say[id][Number($(id).value)]; $("cost").textContent = QA.cost[Number($("runs").value)][Number($("thinks").value)]; }));
   if (key) post("/ati/desk/me", {}).then(({ j }) => {
     if (!(j && j.person)) return;
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }
     $("who").textContent = "You are here as " + j.person.name + ", expert.";
-    ["does", "sure", "doubt", "look", "apply", "undo"].forEach((id) => { $(id).disabled = false; });
+    ["does", "sure", "doubt", "look", "apply", "undo", "runs", "thinks", "apply-qa"].forEach((id) => { $(id).disabled = false; });
   });
   const busy = async (b, words, work) => { const was = b.textContent; b.disabled = true; b.textContent = words; try { await work(); } finally { b.disabled = false; b.textContent = was; } };
   $("look").addEventListener("click", () => busy($("look"), "Looking…", async () => {
@@ -176,14 +196,15 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
     const head = document.createElement("p"); head.textContent = j.looked ? "Of the last " + j.looked + " requests in plain words, " + j.same + " would have gone the same way." : "There are no requests to look back at yet."; out.appendChild(head);
     (j.moved || []).forEach((m) => { const p = document.createElement("p"); p.textContent = m.count + " would have gone from \\"" + m.from + "\\" to \\"" + m.to + "\\". For example: " + m.examples.join(" · "); out.appendChild(p); });
   }));
-  const change = (b, words, path, body) => busy(b, words, async () => {
-    tell(words + " This holds at once for every new request.");
+  const change = (b, words, path, body, box = said, when = " This holds at once for every new request.") => busy(b, words, async () => {
+    tell(words + when, box);
     const { ok, j } = await post(path, body).catch(() => ({ ok: false, j: { error: "The server did not answer. Nothing changed." } }));
-    tell(ok ? j.message + " Showing the cockpit as it is now…" : (j.error || "That did not work."));
+    tell(ok ? j.message + " Showing the cockpit as it is now…" : (j.error || "That did not work."), box);
     if (ok) setTimeout(() => location.reload(), 1200);
   });
   $("apply").addEventListener("click", () => change($("apply"), "Applying…", "/ati/cockpit/set", now()));
-  $("undo").addEventListener("click", () => change($("undo"), "Going back…", "/ati/cockpit/undo", {}));
+  $("apply-qa").addEventListener("click", () => change($("apply-qa"), "Applying…", "/ati/cockpit/set", qa(), saidQa, " The QA agent follows it from its next round."));
+  $("undo").addEventListener("click", () => change($("undo"), "Going back…", "/ati/cockpit/undo", {}, said, " The last change is taken back."));
 })();
 </script></body></html>`
 }
