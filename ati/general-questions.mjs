@@ -23,8 +23,8 @@
  * their words. Somebody who compares the two can work out which one is missing. The report itself does not say it.
  * A test on something that is known to be open in the shop does not come into this file until the shop's fix is live.
  *
- * The tests from the shop's contract (contract-questions.mjs) take the same way: askGeneral gets them with these. Such
- * a test brings its own try (`run`), its own words for a person (`parts`), and is no way past a rule.
+ * The tests from the shop's contract (contract-questions.mjs) and on the pages (page-checks.mjs) take the same way:
+ * askGeneral gets them with these. Such a test brings its own try (`run`), its own words for a person (`parts`), and is no way past a rule.
  *
  *   admin     (token, method, path, body) => { status, json }
  *   tokens    { fresh, platform }: the brand team's sign-in, and Promotions & Pricing's to change and to remove
@@ -252,6 +252,9 @@ const partsOf = (test, got, now) => ({
   why: test.why,
 })
 
+/** Each thing that fails by a name that stays the same while the same thing fails. */
+export const differencesOf = (got) => got.fails.map((f) => f.key ?? `${f.what}: ${f.wrong}`)
+
 /**
  * One run over all tests. `answers` are the answers of named people that count now (test-answers.mjs), by the id a
  * test is asked under. It keeps what it saw of each test in the file the explorer keeps its finds in.
@@ -271,8 +274,9 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
     // A proposed test that a person called wrong is not tried again. A check is tried on every run, whatever was answered.
     if (r.held !== true && r.open === true && standingOf(answers[r.id]) === "not a test") continue
     // A shop that is down or busy is not asked fifteen times: the other tests wait for the next run.
-    // One whose outcome comes from a copy of the shop (`known`) asks the shop nothing.
-    const got = down && !t.known ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : t.run ? await t.run() : await tryGeneral(t, { admin, tokens, channels, again })
+    r.owner = t.owner ?? OWNER
+    // One whose outcome comes from a copy of the shop (`known`) asks the shop nothing, and one about pages (`apart`) asks somewhere else.
+    const got = down && !t.known && !t.apart ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : t.run ? await t.run() : await tryGeneral(t, { admin, tokens, channels, again })
     if (got.ok === null) {
       notTried.push(t.id)
       r.unclear_since ??= now
@@ -293,7 +297,7 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
     }
     Object.assign(r, { first_found: r.first_found ?? now, last_tried: t.known?.at ?? now, got: got.got, title: wordsOf(t), kind: t.kind ?? "rule" })
     // Each request that fails by its own name, so "wrong" on a check holds for the ones the person saw (test-answers.mjs).
-    if (got.fails?.length) r.differences = got.fails.map((f) => `${f.what}: ${f.wrong}`)
+    if (got.fails?.length) r.differences = differencesOf(got)
     else delete r.differences
   }
   // A test that left this file leaves the list. The explorer's own lists are written back as they were read.
@@ -306,7 +310,7 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
   for (const t of tests) {
     const r = records.get(t.id)
     if (!r.last_tried) continue // the shop never gave a clear answer to it: nothing is known of it yet
-    const check = { kind: t.kind ?? "rule", owner: OWNER, last_run: r.last_tried }
+    const check = { kind: t.kind ?? "rule", owner: r.owner, last_run: r.last_tried }
     const own = { title: wordsOf(t), general: t.question, ...(t.rule ? { rule: t.rule } : {}) }
     if (r.open !== true) { stats.hold++; checks.push({ id: t.id, ...check, ...own, status: "pass", evidence: null, first_failed: null }); continue }
     if (r.held !== true) {
@@ -323,7 +327,7 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
   // Nothing changes while the shop gives no clear answer. So that itself is a check: after three hours it fails.
   const silent = state.general.filter((r) => r.unclear_since && at - Date.parse(r.unclear_since) >= SILENT).sort((x, y) => String(x.unclear_since).localeCompare(String(y.unclear_since)))
   checks.push({
-    id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules and the contract.",
+    id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules, the contract and the general rules for pages.",
     status: silent.length ? "fail" : "pass",
     evidence: silent.length ? `${silent.length} of the ${tests.length} tests got no clear answer since ${when(silent[0].unclear_since)}, so the QA agent does not know whether what they test still holds. What it saw last: ${silent[0].unclear}` : null,
     first_failed: silent.length ? silent[0].unclear_since : null, last_run: now,

@@ -144,7 +144,7 @@ test("a test that holds is a check at once; one that fails from its first run is
     assert.deepEqual(c, { id: t.id, kind: "rule", owner: OWNER, title: wordsOf(t), status: "pass", evidence: null, first_failed: null, last_run: NOW, general: t.question, rule: t.rule })
   }
   // And one check says that the shop answers these tests at all.
-  assert.deepEqual(first.checks.at(-1), { id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules and the contract.", status: "pass", evidence: null, first_failed: null, last_run: NOW })
+  assert.deepEqual(first.checks.at(-1), { id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules, the contract and the general rules for pages.", status: "pass", evidence: null, first_failed: null, last_run: NOW })
   assert.deepEqual([first.proposed, first.in_turn], [0, 2])
   assert.deepEqual(first.stats, { tests: 15, hold: 13, fail: 0, proposed: 2, ended: 0, not_tried: [] })
 
@@ -326,7 +326,7 @@ test("three hours without a clear answer is a finding of its own: one failing ch
   for (const got of [one, two]) assert.deepEqual([got.checks.at(-1).id, got.checks.at(-1).status, got.checks.filter((c) => c.status === "fail").length], [ANSWERS, "pass", 0])
   n = 4
   const three = await answers()
-  assert.deepEqual(three.checks.at(-1), { id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules and the contract.", status: "fail", evidence: "15 of the 15 tests got no clear answer since 2026-12-30 13:00 UTC, so the QA agent does not know whether what they test still holds. What it saw last: The shop gave no clear answer: it answered 502.", first_failed: hour(1), last_run: hour(4) })
+  assert.deepEqual(three.checks.at(-1), { id: ANSWERS, kind: "flow", owner: OWNER, title: "The shop gives a clear answer to the tests the QA agent made from the rules, the contract and the general rules for pages.", status: "fail", evidence: "15 of the 15 tests got no clear answer since 2026-12-30 13:00 UTC, so the QA agent does not know whether what they test still holds. What it saw last: The shop gave no clear answer: it answered 502.", first_failed: hour(1), last_run: hour(4) })
   assert.equal(three.checks.filter((c) => c.status === "fail").length, 1)
   // The shop answers again: the check holds, and every test is tried as before.
   const back = await run(aShop(), file, { now: hour(5) })
