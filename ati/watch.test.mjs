@@ -22,7 +22,7 @@ test("Harbour starts looking everywhere, with everything on but competitors' pri
 
 test("a source is a page on the open web, with a name and what it is for", () => {
   for (const good of ["https://medusajs.com/blog", "https://www.postgresql.org/about/newsarchive/pgsql/"]) assert.equal(webAddress(good), good)
-  for (const bad of ["http://medusajs.com", "https://localhost/x", "https://127.0.0.1/", "https://2130706433/", "https://[::1]/", "https://169.254.169.254/latest", "https://a:b@medusajs.com/", "https://medusajs.com:8443/", "https://db.internal/", "https://harbour", "javascript:alert(1)", "file:///etc/passwd", "", null, 5, `https://a.com/${"x".repeat(300)}`]) assert.equal(webAddress(bad), null, String(bad))
+  for (const bad of ["http://medusajs.com", "https://localhost/x", "https://127.0.0.1/", "https://2130706433/", "https://[::1]/", "https://169.254.169.254/latest", "https://a:b@example.com/", "https://medusajs.com:8443/", "https://db.internal/", "https://harbour", "javascript:alert(1)", "file:///etc/passwd", "", null, 5, `https://a.com/${"x".repeat(300)}`]) assert.equal(webAddress(bad), null, String(bad))
   const one = { name: "Medusa", url: "https://medusajs.com/blog", about: "News" }
   assert.equal(checkedWatch({ sources: [one] }).ok, true)
   assert.deepEqual(checkedWatch({ sources: [{ ...one, more: "x" }] }).watch.sources, [one], "nothing else is kept")
