@@ -43,9 +43,16 @@ Reply with only strict JSON (double quotes, no comments, no markdown):
 }
 At most 4 edits.`
 
-export function proposals() {
-  try { return existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : { based_on: null, proposals: [], tried: {} } } catch { return { based_on: null, proposals: [], tried: {} } }
+export function proposals(file = OUT) {
+  try { return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { based_on: null, proposals: [], tried: {} } } catch { return { based_on: null, proposals: [], tried: {} } }
 }
+
+/**
+ * Why a finding gets no draft while it is not for public places (`withheld`): a proposed test that a person called
+ * right, whose request the shop still accepts (Martijn, 30 Dec 2026). Anyone can fetch this sentence, so it tells
+ * nothing of the finding. The ticket on the team's own board holds the words.
+ */
+export const KEPT_IN = "The developer agent drafts nothing for this finding: a draft is a public pull request, and the public may only know that there is a finding until the shop refuses the request. A person of the team makes the change."
 
 /** Applies edits to a text; every "find" must occur exactly once. Returns null when one does not. */
 export function apply(text, edits) {
@@ -91,10 +98,10 @@ export function findingTicket({ id, title, seen, proposal, why_not }) {
 
 const board = async (ticket) => (await import("./visitor-agent.mjs")).openTicket(ticket)
 
-export async function develop({ findings, rules, now, ticket = board }) {
+export async function develop({ findings, rules, now, ticket = board, file: kept = OUT }) {
   const sources = files().map((p) => ({ path: p, text: readFileSync(join(REPO, p), "utf8") })).filter((f) => f.text.length < 30000)
   const based_on = createHash("sha1").update(JSON.stringify(sources)).digest("hex").slice(0, 12)
-  let state = proposals()
+  let state = proposals(kept)
   // The code changed: earlier proposals were written against other code.
   // The tickets stay: a finding keeps its ticket when it gets a new draft.
   if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {}, tickets: state.tickets ?? {} }
@@ -103,9 +110,16 @@ export async function develop({ findings, rules, now, ticket = board }) {
   const open = findings.filter((f) => f.status === "fail" && f.owner === OWNER && ["rule", "meaning"].includes(f.kind))
   state.proposals = state.proposals.filter((p) => open.some((f) => f.id === p.finding_id))
   for (const id of Object.keys(state.tickets)) if (!open.some((f) => f.id === id)) delete state.tickets[id]
+  // A finding that is not for public places gets its ticket and never a draft: what is drafted here can be fetched
+  // by anyone, and becomes a pull request in a public repository.
+  for (const f of open.filter((f) => f.withheld)) {
+    state.tried[f.id] ??= now
+    state.declined = { ...(state.declined ?? {}), [f.id]: KEPT_IN }
+    state.proposals = state.proposals.filter((p) => p.finding_id !== f.id)
+  }
   const next = open.find((f) => !state.tried[f.id])
   const stats = { open: open.length, proposed: state.proposals.length, drafted: null, error: null, tickets: 0, no_ticket: null }
-  const save = () => writeFileSync(OUT, JSON.stringify(state, null, 1))
+  const save = () => writeFileSync(kept, JSON.stringify(state, null, 1))
   // The backlog first: every proposal, and every finding the agent had no change for, gets its ticket.
   // What was already written to the board in the same words is not written again.
   const file = async () => {

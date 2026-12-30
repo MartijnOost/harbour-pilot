@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { explore } from "./explorer.mjs"
-import { PER_WEEK, RUNS, KEEP, WITHHELD, NO_ANSWER, answerOf, record, takeTurns, readKept, keptNow, titleOf, partsOf, forReport, forDraft } from "./proposed-tests.mjs"
+import { PER_WEEK, RUNS, KEEP, WITHHELD, NO_ANSWER, FINDING, FINDING_SEEN, answerOf, record, takeTurns, readKept, keptNow, titleOf, partsOf, forReport, forDraft } from "./proposed-tests.mjs"
 import { standingOf, inFront, askedTest, testsCount, makeTestAnswers, testsView, testsPage } from "./test-answers.mjs"
 
 const T0 = "2026-12-30T12:00:00.000Z"
@@ -88,8 +88,9 @@ test("the three answers: right and not now make it a check, wrong ends it, and t
 
   const right = await run(s, file, { now: hour(2), answers: { [id]: said(id, "right") } })
   assert.equal(right.checks.length, 1)
-  assert.deepEqual({ ...right.checks[0], evidence: null }, { id, kind: "rule", owner: "Promotions & Pricing", title: `Explored: ${claim}`, status: "fail", evidence: null, first_failed: T0, last_run: hour(2) })
-  assert.match(right.checks[0].evidence, /a named person chose\. Sent as the Harbour Fresh team: \{"campaign".*The shop accepted it \(200\)\./)
+  // It is a check now, and a finding. What the report says of it while the shop accepts the request: finding-words.test.mjs.
+  assert.deepEqual(right.checks[0], { id, kind: "rule", owner: "Promotions & Pricing", title: FINDING, status: "fail", evidence: FINDING_SEEN, withheld: true, first_failed: T0, last_run: hour(2) })
+  assert.match(right.words[id].evidence, /a named person chose\. Sent as the Harbour Fresh team: \{"campaign".*The shop accepted it \(200\)\./)
   assert.deepEqual([right.proposed, right.in_turn], [0, 0])
 
   const later = await run(s, file, { now: hour(3), answers: { [id]: said(id, "later") } })
