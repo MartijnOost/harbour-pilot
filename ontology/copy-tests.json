@@ -1,0 +1,87 @@
+{
+ "at": "2026-12-30T19:50:01.058Z",
+ "on": "harbour-shop 1ad3fc4",
+ "tests": {
+  "contract-call-make": {
+   "ok": true,
+   "got": "All 3 requests went as they must."
+  },
+  "contract-wrong-missing": {
+   "ok": true,
+   "got": "All 19 requests went as they must."
+  },
+  "contract-wrong-type": {
+   "ok": true,
+   "got": "All 45 requests went as they must."
+  },
+  "contract-wrong-unreadable": {
+   "ok": true,
+   "got": "All 12 requests went as they must."
+  },
+  "contract-wrong-empty": {
+   "ok": false,
+   "way": "taken",
+   "got": "4 of 6 requests did not go as they must. POST /admin/promotions with an empty code; POST /admin/promotions with an empty campaign.name; POST /admin/campaigns with an empty name; and 1 more: the shop took it.",
+   "fails": [
+    {
+     "what": "POST /admin/promotions with an empty code",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/promotions with an empty campaign.name",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/campaigns with an empty name",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/price-lists with an empty title",
+     "wrong": "the shop took it"
+    }
+   ]
+  },
+  "contract-wrong-points": {
+   "ok": false,
+   "way": "taken",
+   "got": "3 of 3 requests did not go as they must. POST /admin/promotions for a customer group that does not exist; POST /admin/promotions for a shop that does not exist; POST /admin/promotions on a product that does not exist: the shop took it.",
+   "fails": [
+    {
+     "what": "POST /admin/promotions for a customer group that does not exist",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/promotions for a shop that does not exist",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/promotions on a product that does not exist",
+     "wrong": "the shop took it"
+    }
+   ]
+  },
+  "contract-wrong-cannot": {
+   "ok": false,
+   "way": "taken",
+   "got": "4 of 4 requests did not go as they must. POST /admin/promotions with a budget of -1 uses; POST /admin/promotions from 30 February to 5 March; POST /admin/campaigns with a budget of -1 uses; and 1 more: the shop took it.",
+   "fails": [
+    {
+     "what": "POST /admin/promotions with a budget of -1 uses",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/promotions from 30 February to 5 March",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/campaigns with a budget of -1 uses",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/campaigns from 30 February to 5 March",
+     "wrong": "the shop took it"
+    }
+   ]
+  }
+ }
+}

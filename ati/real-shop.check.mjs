@@ -4,12 +4,13 @@
 import { standInShop } from "./standin-shop.mjs"
 import { carryOut, checkPlan } from "./catalogue-change.mjs"
 import { loadExamples, tryExamples } from "./rule-examples.mjs"
-import { readFileSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { makeContractCheck } from "./contract-check.mjs"
 import { removeTrial } from "./trials.mjs"
 import { generalTests, tryGeneral } from "./general-questions.mjs"
 import { promotionShop } from "./standin-promotions.mjs"
 import { maxPercentage } from "./rules-in-force.mjs"
+import { contractTests, copyOutcomes, tryContract } from "./contract-questions.mjs"
 
 const api = process.env.SHOP_API ?? "http://localhost:9000"
 const login = async (base, email, password) => (await (await fetch(`${base}/auth/user/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token
@@ -124,6 +125,34 @@ try {
     say(same, `general test "${t.id}": on the real shop ${outcome(onReal)}${same ? "" : `. On the stand-in ${outcome(onCopy)}`}`)
   }
   say(promotionsCopy.promotions.length + promotionsCopy.campaigns.length === 0, "the general tests left nothing behind on the stand-in")
+
+  // The tests from the shop's contract: every call in it, and wrong input (contract-questions.mjs). The ones that make
+  // something are tried here only, and the QA agent on the server reads their outcome from ontology/copy-tests.json. So
+  // that file must say what the shop does. A test that fails here and in the file is a question to a person, not to this
+  // job. When the shop changed: run this with COPY_TESTS_OUT set to that file and COPY_TESTS_ON to the shop's version.
+  const key = (await admin(tokens.platform, "GET", "/admin/api-keys?type=publishable&limit=1")).json?.api_keys?.[0]?.token ?? process.env.HARBOUR_KEY
+  const asContract = async (method, path, { body, raw, signed } = {}) => {
+    const r = await fetch(api + path, { method, headers: { "content-type": "application/json", ...(signed ? { authorization: `Bearer ${tokens.platform}`, ...(key ? { "x-publishable-api-key": key } : {}) } : {}) }, ...(raw !== undefined ? { body: raw } : body !== undefined ? { body: JSON.stringify(body) } : {}) })
+    return { status: r.status, json: await r.json().catch(() => null) }
+  }
+  const removeMade = async (json) => {
+    if (json?.promotion) return void say(await removeTrial(admin, tokens.platform, json.promotion, { tries: 3, pause: 2000 }), "a promotion made by a test from the contract is removed again")
+    const path = json?.campaign ? `/admin/campaigns/${json.campaign.id}` : json?.price_list ? `/admin/price-lists/${json.price_list.id}` : null
+    const status = path ? (await admin(tokens.platform, "DELETE", path)).status : 0
+    say(status === 200, `what a test from the contract made is removed again${status === 200 ? "" : ` (${path} answered ${status})`}`)
+  }
+  const inFile = copyOutcomes(), onCopy = {}
+  for (const t of contractTests({ now: new Date() })) {
+    // The shop's own pages need its key, which the platform team cannot read. The QA agent asks for them on the server.
+    if (!key) t.cases = t.cases.filter((c) => c.signed === false || !c.path.startsWith("/store/"))
+    const got = await tryContract(t, { call: asContract, remove: removeMade })
+    if (t.reads) { say(got.ok !== null, `contract test "${t.id}": ${got.got}`); continue }
+    onCopy[t.id] = { ok: got.ok, ...(got.way ? { way: got.way } : {}), got: got.got, ...(got.fails?.length ? { fails: got.fails } : {}) }
+    const same = got.ok !== null && JSON.stringify(onCopy[t.id]) === JSON.stringify(inFile?.tests?.[t.id])
+    say(same || !!process.env.COPY_TESTS_OUT, `contract test "${t.id}": ${got.got}${same ? "" : ` ontology/copy-tests.json says something else: ${inFile?.tests?.[t.id]?.got ?? "nothing"}`}`)
+  }
+  if (process.env.COPY_TESTS_OUT) writeFileSync(process.env.COPY_TESTS_OUT, `${JSON.stringify({ at: new Date().toISOString(), on: process.env.COPY_TESTS_ON ?? "harbour-shop", tests: onCopy }, null, 1)}\n`)
+
   const leftBehind = ((await admin(tokens.platform, "GET", "/admin/promotions?limit=200&fields=id,code")).json?.promotions ?? []).filter((p) => /^TESTER-/.test(p.code ?? ""))
   say(leftBehind.length === 0, `the general tests left nothing behind in the real shop${leftBehind.length ? ` (${leftBehind.map((p) => p.code).join(", ")})` : ""}`)
   console.log(`     ${hold} of ${general.length} general tests hold on the real shop.`)

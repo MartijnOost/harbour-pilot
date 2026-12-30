@@ -63,6 +63,24 @@ test("a field the shop leaves out of a list is not required in our copy of the c
   }
 })
 
+// What the real shop makes a thing without (30 Dec 2026; contract-questions.mjs leaves each required field out once).
+const NOT_ASKED = {
+  "/admin/promotions": ["campaign_id", "campaign.description", "campaign.budget", "application_method.description", "application_method.currency_code", "application_method.max_quantity", "application_method.apply_to_quantity", "application_method.buy_rules_min_quantity", "rules[].description"],
+  "/admin/campaigns": ["description", "budget"],
+}
+test("what the shop does not ask for is not required of a request in our copy of the contract", () => {
+  for (const [path, places] of Object.entries(NOT_ASKED)) for (const place of places) {
+    const names = place.split(".")
+    let at = spec.paths[path].post.requestBody.content["application/json"].schema
+    for (const part of names.slice(0, -1)) { const next = deref(prop(at, part.replace("[]", ""))); at = part.endsWith("[]") ? next.items : next }
+    assert.ok(prop(at, names.at(-1)), `${path}: the contract has no "${place}"`)
+    assert.equal(requires(at, names.at(-1)), false, `${path}: the shop makes it without "${place}", and the contract requires it`)
+  }
+  const made = deref(spec.paths["/admin/price-lists"].post.responses["200"].content["application/json"].schema), list = deref(prop(made, "price_list"))
+  assert.equal(requires(list, "prices"), false)
+  for (const name of ["starts_at", "ends_at", "metadata"]) assert.equal(deref(prop(list, name)).nullable, true, name)
+})
+
 test("the copy says that it was corrected, and stays a contract a reader can load", () => {
   assert.match(spec.info.description, /this copy says what the shop does/)
   assert.equal(spec.openapi, "3.0.0")

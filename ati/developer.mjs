@@ -107,7 +107,7 @@ export async function develop({ findings, rules, now, ticket = board, file: kept
   if (state.based_on !== based_on) state = { based_on, proposals: [], tried: {}, tickets: state.tickets ?? {} }
   state.tickets ??= {}
   // A finding that holds again needs no proposal any more.
-  const open = findings.filter((f) => f.status === "fail" && f.owner === OWNER && ["rule", "meaning"].includes(f.kind))
+  const open = findings.filter((f) => f.status === "fail" && f.owner === OWNER && (["rule", "meaning"].includes(f.kind) || (f.kind === "contract" && f.general)))
   state.proposals = state.proposals.filter((p) => open.some((f) => f.id === p.finding_id))
   for (const id of Object.keys(state.tickets)) if (!open.some((f) => f.id === id)) delete state.tickets[id]
   // A finding that is not for public places gets its ticket and never a draft: what is drafted here can be fetched
