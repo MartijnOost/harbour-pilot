@@ -18,8 +18,8 @@
  * test and no check, until a person of the team chose it (proposed-tests.mjs).
  *
  * General quality assurance besides the rules (30 Dec 2026): from each rule's own
- * setting it makes tests for three general questions: at the edge, changed
- * afterwards, two at the same moment (general-questions.mjs). And from the
+ * setting it makes tests for five general questions: at the edge, changed
+ * afterwards, two at the same moment, what counts, in another form (general-questions.mjs). And from the
  * shop's contract: every call in it, and wrong input (contract-questions.mjs).
  * And on the pages: whether everybody can use them, links and speed (page-checks.mjs).
  *
@@ -29,6 +29,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
+import { ownScore } from "./planted-faults.mjs"
 import { askGeneral, differencesOf, generalTests, tryGeneral } from "./general-questions.mjs"
 import { contractTests, forAsking, tryContract } from "./contract-questions.mjs"
 import { getPage, lookAt, pageTests } from "./page-checks.mjs"
@@ -485,10 +486,11 @@ async function main() {
     ...pageTests({ site: "shop", get, look: () => lookAt({ start: `${SHOP}/fr`, get }), timed: ["/fr", "/fr/store", "/fr/cart"].map((p) => SHOP + p) }),
     ...pageTests({ site: "ati", get, look: () => lookAt({ start: `${ATI}/ati/public`, extra: [`${ATI}/ati/signin`], most: 2, get }), timed: [`${ATI}/ati/public`] }),
   ]
+  const twoProducts = ((await admin(platform, "GET", "/admin/products?limit=2&fields=id&order=created_at")).json?.products ?? []).map((p) => p.id)
   const general = await askGeneral({
     admin: adminOnce, now, answers,
     tokens: { fresh, platform },
-    channels: { fresh: freshChannel },
+    channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts },
     tests: [...generalTests({ max: MAX, now: new Date(now) }), ...forAsking(fromContract, { call: asContract, spec }), ...aboutPages()],
   }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...general.checks)
@@ -496,7 +498,7 @@ async function main() {
   // apart and nobody is asked (wavers.mjs). What shows a way past a rule is not excused, and its words stay out of the
   // report, which anyone can read (kept-back.mjs).
   const again = Object.fromEntries(checks.map((c) => [c.id, c.fn]))
-  for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
+  for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel, market: marketChannel }, ids: { members, products: twoProducts } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
   for (const t of fromContract.filter((x) => x.reads)) again[t.id] = async () => { const got = await tryContract(t, { call: asContract, spec }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
   for (const t of aboutPages()) again[t.id] = async () => { const got = await t.run(); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got, differences: differencesOf(got) } : {}) } }
   results = await secondLook(results, again)
@@ -568,6 +570,8 @@ async function main() {
     explorer: explored.stats ? { ...explored.stats, proposed_tests: explored.proposed ?? 0, wait_their_turn: explored.in_turn ?? 0 } : null,
     // The tests from the rules' own settings: how many hold, fail, are proposed (of which some wait their turn) or were ended by a person. Numbers, and which ones the shop gave no clear answer to.
     general: { ...general.stats, wait_their_turn: general.in_turn ?? 0 },
+    // How many faults, planted on purpose in a stand-in for the shop, these tests notice (planted-faults.mjs).
+    own_score: ownScore(),
     checks: results,
   }
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.

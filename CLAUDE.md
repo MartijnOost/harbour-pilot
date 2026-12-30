@@ -56,7 +56,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A shop that is down, busy or does not know the sender says nothing about a request (`answerOf`). A check must not turn green, a proposed test must not leave, and a new request must not count as refused, because of a 502.
 
 ## General questions (30 Dec 2026)
-- Besides the rules, the QA agent asks every rule three general questions: does it hold exactly at its limit and just over it, when something is changed afterwards, and when two requests come at the same moment (`ati/general-questions.mjs`). A test comes from the rule's own setting at the desk, never from what the shop does today, and says which question and which rule it comes from.
+- Besides the rules, the QA agent asks every rule five general questions: does it hold exactly at its limit and just over it, when something is changed afterwards, when two requests come at the same moment, does it count what it should and nothing else, and does it hold for a request in another form (`ati/general-questions.mjs`). A test comes from the rule's own setting at the desk, never from what the shop does today, and says which question and which rule it comes from.
 - A test that holds is a check at once. One that fails and never held is a proposed test: it takes its turn with the explorer's (`takeTurns`), a way past a rule first. One that held before and fails is a failing check at once, so a question on `/ati/tests`.
 - A test that shows a way past a rule stands in the report under a name that says nothing, with one fixed sentence (`PAST`), until the shop passes it again. Its words are on `/ati/tests` for people who are signed in, and on the team's ticket. The tests are in this public repository, so somebody who compares them with the report can work out which one is missing: the report itself must never say it.
 - A refusal counts as a rule's only when the shop says so: status 400 with `type: "not_allowed"`, and for "together" only when the answer names no other promotion than the test's own. Everything else is no clear answer and changes nothing: no check turns, no proposed test comes or leaves.
@@ -70,6 +70,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - When the shop did what a rule says it must refuse, that is never called wavering: once is enough. A check that can see this says so with `past: true`, and a new check on a rule does too. Its observation gets `mustNot`.
 - The open report holds a check or an example with `past` under a name that says nothing (`ati/kept-back.mjs`), as the QA agent's own tests. Its words are on `/ati/tests`, at the rules desk and on the team's ticket. The coordinator chose this after Martijn's choice for proposed tests; he can still turn it around.
 - The job for the public issues does not know the state `wavers`, so it opens and closes nothing for it. That is meant.
+
+## Faults planted on purpose (30 Dec 2026)
+- `ati/planted-faults.mjs` plants one fault at a time in the stand-in for the shop's rules and counts how many the QA agent's tests notice. A new rule, or a new way to change a promotion, gets its faults there too. One that nothing notices needs a new test first, never a lower score.
+- The faults are changes in the text of `ati/standin-promotions.mjs`: when that text changes, their places change with it, and the test says which one is lost.
+- The score stands in `ontology/own-score.json`, in the report and on `/ati/tests`. It counts only faults somebody thought of; no text may call it proof.
+- "What counts" and "In another form" are the general questions that came out of it: a rule must count everything it should and nothing else, and hold for a draft, a missing or turned-around date, two brands, and a team without the right.
 
 ## Every call in the contract, and wrong input (30 Dec 2026)
 - `ati/contract-questions.mjs` makes its requests from our copy of the contract: every call as the contract says it, and with wrong input. A call that is new in the contract gets them by itself; one that makes something needs one right request in `right`, or the tests stop. One test holds all requests with one cause, so a person answers once.

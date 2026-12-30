@@ -39,3 +39,7 @@ One light ontology per team: what the product's things are, how they relate, whi
 ## Outcomes on a copy of the shop
 
 `copy-tests.json` holds what a fresh copy of the shop did with the QA agent's tests that make something: right requests from the contract, and wrong input (`ati/contract-questions.mjs`). They are never tried on the shop itself. The job `Real shop` tries them on every pull request and is red when this file says something else than the shop does; it is made by `ati/real-shop.check.mjs` with `COPY_TESTS_OUT`, never by hand. A test that fails here is a question to the team on `/ati/tests`.
+
+## The QA agent's own score
+
+`own-score.json` holds how many faults the QA agent's tests notice when they are planted on purpose, one at a time, in the stand-in for the shop's rules (`ati/planted-faults.mjs`). `ati/planted-faults.test.mjs` measures it again on every pull request and fails when the file says something else. The QA agent puts it in its report, and `/ati/tests` shows it.
