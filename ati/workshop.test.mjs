@@ -109,7 +109,7 @@ test("step 2: a question for something else, or an unclear one, does not finish 
 })
 
 test("step 2: when TypeSafe cannot be reached, the page hears that, and nothing is concluded", async () => {
-  for (const judge of [async () => { throw new Error("HTTP 403") }, async () => ({ source: "no judge connected", p: null })]) {
+  for (const judge of [async () => { throw new Error("HTTP 403") }, async () => ({ source: "TypeSafe is not connected", p: null })]) {
     const { w } = setup({ judge })
     const [, v] = await begin(w)
     const [status, r] = await w.act(v.id, "ask", { text: "How many bananas are in stock?" })

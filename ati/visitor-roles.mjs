@@ -109,7 +109,7 @@ export async function readRole(role) {
       return { source: `keywords (Jev did not answer: ${String(error.message ?? error).slice(0, 60)})`, answers: heuristicRole(role) }
     }
   }
-  return { source: "keywords (no judge connected)", answers: heuristicRole(role) }
+  return { source: "keywords (TypeSafe is not connected)", answers: heuristicRole(role) }
 }
 
 const NEAR = {

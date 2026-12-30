@@ -213,7 +213,7 @@ export function checkWording(say, facts) {
 /** Typed questions about one worded answer. Throws when the judge cannot be reached. */
 export async function judgeWording({ outcome, facts, answer }) {
   if (process.env.WORDING_JUDGE_FIXTURE) return { source: "fixture", answers: JSON.parse(readFileSync(process.env.WORDING_JUDGE_FIXTURE, "utf8")) }
-  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "no judge connected", answers: null }
+  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "TypeSafe is not connected", answers: null }
   const lead = "`outcome` is what a service decided about a request, as a fixed sentence. `facts` are the values behind it. `answer` is how that outcome was worded for the one who asked."
   const response = await fetch(process.env.JEV_URL, {
     method: "POST",
@@ -265,10 +265,10 @@ export async function checkAnswer(facts, say, { judge = judgeWording } = {}) {
   } catch (error) {
     return { passed: false, why: `not checked: ${clip(error?.message ?? error, 80)}` }
   }
-  if (!judged?.answers) return { passed: false, why: `not checked: ${judged?.source ?? "no judge"}` }
+  if (!judged?.answers) return { passed: false, why: `not checked: ${judged?.source ?? "TypeSafe is not connected"}` }
   const weighed = weighWording(judged.answers)
   const read = { source: judged.source, answers: weighed.answers }
-  return weighed.ok ? { passed: true, judge: read } : { passed: false, why: `the judge held it: ${weighed.on.replace("_", " ")}`, judge: read }
+  return weighed.ok ? { passed: true, judge: read } : { passed: false, why: `TypeSafe did not pass it: ${weighed.on.replace("_", " ")}`, judge: read }
 }
 
 // ---- One answer, worded ----------------------------------------------------------

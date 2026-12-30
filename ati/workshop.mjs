@@ -52,7 +52,7 @@ const ABOUT = {
 /** One typed question: is this request for this service? Throws when TypeSafe cannot be reached. */
 export async function aboutService({ request, service }) {
   if (process.env.WORKSHOP_JUDGE_FIXTURE) return { source: "fixture", p: JSON.parse(readFileSync(process.env.WORKSHOP_JUDGE_FIXTURE, "utf8")).about_service }
-  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "no judge connected", p: null }
+  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "TypeSafe is not connected", p: null }
   const response = await fetch(process.env.JEV_URL, {
     method: "POST",
     headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },

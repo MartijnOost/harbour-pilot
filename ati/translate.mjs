@@ -154,7 +154,7 @@ export const shown = (plan) => plan.map((c) => `GET ${c.path}${Object.keys(c.que
 /** Typed questions about translated calls. Throws when the judge cannot be reached. */
 export async function judgeCalls(state, checks = CHECKS, lead = "`request` is what someone asked a product to see. `calls` are the read calls on the product's API that were prepared to answer it, each with what it returns.") {
   if (process.env.TRANSLATION_JUDGE_FIXTURE) return { source: "fixture", answers: JSON.parse(readFileSync(process.env.TRANSLATION_JUDGE_FIXTURE, "utf8")) }
-  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "no judge connected", answers: null }
+  if (process.env.ATI_JUDGE !== "jev" || !process.env.JEV_URL) return { source: "TypeSafe is not connected", answers: null }
   const response = await fetch(process.env.JEV_URL, {
     method: "POST",
     headers: { "content-type": "application/json", ...(process.env.JEV_KEY ? { "x-ati-key": process.env.JEV_KEY } : {}) },
@@ -198,10 +198,10 @@ export async function checkTranslation(reply, { text, reads, judge = judgeCalls 
   } catch (error) {
     return { passed: false, why: `not checked: ${clip(error?.message ?? error, 80)}` }
   }
-  if (!judged?.answers) return { passed: false, why: `not checked: ${judged?.source ?? "no judge"}` }
+  if (!judged?.answers) return { passed: false, why: `not checked: ${judged?.source ?? "TypeSafe is not connected"}` }
   const weighed = weighCalls(judged.answers)
   const read = { source: judged.source, answers: weighed.answers }
-  return weighed.ok ? { passed: true, plan: exact.plan, judge: read } : { passed: false, why: `the judge held it: ${weighed.on.replace("_", " ")}`, judge: read }
+  return weighed.ok ? { passed: true, plan: exact.plan, judge: read } : { passed: false, why: `TypeSafe did not pass it: ${weighed.on.replace("_", " ")}`, judge: read }
 }
 
 // ---- One request, translated ---------------------------------------------------------------
@@ -323,10 +323,10 @@ export async function pickProducts({ text, catalogue }, { mode = translationMode
   } catch (error) {
     return left(`not checked: ${clip(error?.message ?? error, 80)}`)
   }
-  if (!judged?.answers) return left(`not checked: ${judged?.source ?? "no judge"}`)
+  if (!judged?.answers) return left(`not checked: ${judged?.source ?? "TypeSafe is not connected"}`)
   const weighed = weighCalls(judged.answers, PICK_CHECKS)
   const read = { source: judged.source, answers: weighed.answers }
-  if (!weighed.ok) return left(`the judge held it: ${weighed.on.replace("_", " ")}`, { judge: read })
+  if (!weighed.ok) return left(`TypeSafe did not pass it: ${weighed.on.replace("_", " ")}`, { judge: read })
   return { mode, passed: true, products: exact.products, judge: read, ms: clock() - started }
 }
 

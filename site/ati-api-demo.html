@@ -122,7 +122,7 @@ footer{border-top:1px solid var(--line);padding:18px 0;color:var(--mute);font-si
 <header class="demo">
   <h1>The pilot: Harbour</h1>
   <p class="sub">A real API, two explorers, a QA agent and an AI front door. All of it runs live.</p>
-  <span class="badge" id="jbadge">judgments: —</span><span class="badge">API: Medusa, live</span><span class="badge sim" id="offline" hidden>front door unreachable</span>
+  <span class="badge" id="jbadge">TypeSafe: —</span><span class="badge">API: Medusa, live</span><span class="badge sim" id="offline" hidden>front door unreachable</span>
 </header>
 <div class="intro">
   <p>Harbour Group is a fictional food retailer with three store brands, running on a real open-source commerce API. This is <a href="/#approach">the approach</a>, running. Under <b>Ontology</b> you see what the explorers found in the API and its code, and the questions only the team can answer. <b>System health</b> shows what the QA agent finds every hour. Under <b>Requests</b> you ask the Promotions &amp; Pricing team yourself: a judgment model answers typed questions about your request, code decides, and when it fits the contract ATI makes the real calls with the requester's own rights. <b>Agents</b> shows three client agents that keep the pilot busy, each with a charter anyone can read. <b>Dashboard</b> is made on the fly by a dashboarding agent, for one team at a time.</p>
@@ -273,7 +273,7 @@ function callHtml(c, done) {
 }
 
 function judgeHtml(j) {
-  if (!j.answers) return '<p class="reading">A typed request: nothing to judge, code reads the fields.</p>';
+  if (!j.answers) return '<p class="reading">A typed request: nothing for TypeSafe to read, code reads the fields.</p>';
   return '<div class="jud">' + Object.entries(j.answers).map(([id, p]) => {
     const band = p >= 0.7 ? 'yes' : p <= 0.3 ? 'no' : 'un';
     return `<span>${esc(j.questions[id])}</span><span class="tag ${band}">${band === 'un' ? 'unsettled' : band} · p=${p.toFixed(2)}</span>`;
@@ -295,8 +295,8 @@ function touch(calls) {
 }
 
 function showResult(r, result) {
-  $('src').textContent = r.judge ? 'judge: ' + r.judge.source : '';
-  if (r.judge) { $('jbadge').textContent = 'judgments: ' + r.judge.source; $('jbadge').classList.toggle('sim', /simulated/.test(r.judge.source)); }
+  $('src').textContent = r.judge ? 'Answered by: ' + r.judge.source : '';
+  if (r.judge) { $('jbadge').textContent = 'Answered by: ' + r.judge.source; $('jbadge').classList.toggle('sim', /simulated/.test(r.judge.source)); }
   const v = $('verdict');
   v.className = 'verdict ' + r.verdict;
   let head = VERDICTS[r.verdict], body = '';
@@ -305,7 +305,7 @@ function showResult(r, result) {
   else body = `Capability: ${esc(r.capability)}. ${r.plan.length} call${r.plan.length > 1 ? 's' : ''}, all inside the contract.`;
   v.innerHTML = `<div class="v">${head}</div>${body}`;
 
-  let html = `<div class="k">What the judge answered</div>${judgeHtml(r.judge)}`;
+  let html = `<div class="k">What TypeSafe answered</div>${judgeHtml(r.judge)}`;
   if (r.verdict === 'accept') {
     const steps = result?.steps;
     html += `<div class="k">${steps ? 'Calls made, with the requester\'s own token' : 'Calls ATI will make'}</div>`;

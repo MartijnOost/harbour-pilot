@@ -88,8 +88,8 @@ test("anything that fails leaves the request as code decided it: not checked mea
   assert.deepEqual(await out({ model: async () => "Try GET /admin/promotions" }), [false, undefined, "no translation: the model did not answer in the agreed form"])
   assert.match((await out({ model: says({ calls: [{ path: "/admin/customers" }] }) }))[2], /^code held it: not a read in the contract/)
   assert.deepEqual(await out({ model: says(reply), judge: async () => { throw new Error("HTTP 502") } }), [false, undefined, "not checked: HTTP 502"])
-  assert.deepEqual(await out({ model: says(reply), judge: async () => ({ source: "no judge connected", answers: null }) }), [false, undefined, "not checked: no judge connected"])
-  assert.deepEqual(await out({ model: says(reply), judge: async () => ({ source: "fixture", answers: { misses: 0.1, reads_other: 0.6 } }) }), [false, undefined, "the judge held it: reads other"])
+  assert.deepEqual(await out({ model: says(reply), judge: async () => ({ source: "TypeSafe is not connected", answers: null }) }), [false, undefined, "not checked: TypeSafe is not connected"])
+  assert.deepEqual(await out({ model: says(reply), judge: async () => ({ source: "fixture", answers: { misses: 0.1, reads_other: 0.6 } }) }), [false, undefined, "TypeSafe did not pass it: reads other"])
 })
 
 test("only a request to see something is translated, and only where code would list or send it to the backlog", async () => {
@@ -170,8 +170,8 @@ test("checked picks are used only when translation is on, and anything that fail
   assert.equal(await pickProducts({ text: ask, catalogue: shop }, { mode: "watch", model: says({}) }), null, "a change is not prepared to be watched")
   const why = async (o) => (await pickProducts({ text: ask, catalogue: shop }, { mode: "on", judge: fine, ...o })).why
   assert.match(await why({ model: says({ products: ["Bananas"] }) }), /^code held it/)
-  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "f", answers: { wrong_products: 0.1, leaves_out: 0.6 } }) }), "the judge held it: leaves out")
-  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "no judge connected", answers: null }) }), "not checked: no judge connected")
+  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "f", answers: { wrong_products: 0.1, leaves_out: 0.6 } }) }), "TypeSafe did not pass it: leaves out")
+  assert.equal(await why({ model: says({ products: ["Strawberries 500g"] }), judge: async () => ({ source: "TypeSafe is not connected", answers: null }) }), "not checked: TypeSafe is not connected")
   assert.match((await pickProducts({ text: ask, catalogue: [] }, { mode: "on", model: says({}) })).why, /could not be read/)
   assert.ok(PICK_CHECKS.wrong_products.q && PICK_CHECKS.leaves_out.q)
 })

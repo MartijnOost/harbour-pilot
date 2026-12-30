@@ -44,7 +44,7 @@ export function gate(answers, mode = gateMode()) {
   const ranked = Object.entries(seen).sort((a, b) => b[1] - a[1])
   const [top, p] = ranked[0]
   if (p >= HIGH) return { mode, would: "refused", on: top, reason: SECURITY[top], answers: seen }
-  if (p > LOW) return { mode, would: "people", on: top, reason: `The judge is not sure about this request (${top.replace("_", " ")}). People decide.`, answers: seen }
+  if (p > LOW) return { mode, would: "people", on: top, reason: `TypeSafe is not sure about this request (${top.replace("_", " ")}). People decide.`, answers: seen }
   return { mode, would: null, on: null, reason: null, answers: seen }
 }
 

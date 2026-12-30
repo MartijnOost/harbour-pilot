@@ -1006,7 +1006,7 @@ const MCP_TOOLS = [
   {
     name: "ask",
     title: "Ask the Promotions & Pricing team",
-    description: "Ask the Promotions & Pricing team of Harbour Group for something, in plain language (for example: \"10% off for members this weekend\", or \"which promotions are running?\"). A judge reads the request and code decides: it is answered from the API at once (reads), prepared as a plan that waits for `confirm` (changes), answered with questions, sent to people or to the team's backlog, or refused. Changes are never carried out by this call.",
+    description: "Ask the Promotions & Pricing team of Harbour Group for something, in plain language (for example: \"10% off for members this weekend\", or \"which promotions are running?\"). TypeSafe reads the request and code acts on its answers: it is answered from the API at once (reads), prepared as a plan that waits for `confirm` (changes), answered with questions, sent to people or to the team's backlog, or refused. Changes are never carried out by this call.",
     inputSchema: { type: "object", properties: { requester: { type: "string", enum: PUBLIC_ROLES, description: "Who is asking; see list_requesters" }, request: { type: "string", maxLength: 500, description: "The request, in plain language" } }, required: ["requester", "request"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
@@ -1733,7 +1733,7 @@ createServer(async (req, res) => {
       if (typeof input.request !== "string" || typeof input.percentage !== "number" || ![input.today, input.from, input.until].every(day)) return send(400, { error: "Send request, today, percentage, audience, from and until" })
       const understood = { percentage: input.percentage, audience: input.audience, period: { starts_at: `${input.from}T00:00:00`, ends_at: `${input.until}T23:59:59` } }
       const check = await checkPlan({ text: input.request.slice(0, 500), understood }, { now: new Date(`${input.today}T12:00:00Z`) })
-      return send(200, { plan: check ?? { passed: false, why: "not checked: no judge connected" } })
+      return send(200, { plan: check ?? { passed: false, why: "not checked: TypeSafe is not connected" } })
     }
     if (req.method === "GET" && path === "/ati/wording") {
       // How the worded answers do: how many passed their checks, what held the others, and the last few.

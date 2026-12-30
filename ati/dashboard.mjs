@@ -94,7 +94,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     metric("granted", "Granted at once", by.accept ?? 0, "Requests the API could carry out, with the requester's own rights")
     metric("granted_share", "Share granted at once", all.length ? Math.round(((by.accept ?? 0) / all.length) * 100) : 0, "How much of the demand needs nobody on the team", "%")
     metric("to_backlog", "Sent to our backlog", by.escalate ?? 0, "Requests the contract cannot express: questions for the team")
-    metric("to_people", "Sent to people", by.people ?? 0, "Requests the judge was not sure about")
+    metric("to_people", "Sent to people", by.people ?? 0, "Requests TypeSafe was not sure about")
     metric("refused", "Refused", by.refused ?? 0, "Requests a fixed rule or a confirmed rule said no to")
     metric("synthetic", "Asked by client agents", from.agent ?? 0, "Synthetic demand from the pilot's own client agents, not from people")
     metric("from_people", "Asked by visitors", from.visitor ?? 0, "Requests typed by visitors of the pilot page")
