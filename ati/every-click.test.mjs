@@ -1,7 +1,7 @@
 /**
  * Every click shows (Martijn, 24 Dec 2026): a button that is pressed changes the screen at once and says what
  * is happening, and the screen changes again when the answer is there. Held here for every button of the rules
- * desks and the cockpit, by pressing it.
+ * desks, the cockpit and the page with the tests, by pressing it.
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -9,6 +9,7 @@ import { runPage } from "./page-harness.mjs"
 import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { cockpitPage, DEFAULTS } from "./cockpit.mjs"
 import { rulesPage } from "./rule-register.mjs"
+import { testsView, testsPage } from "./test-answers.mjs"
 
 const KEY = "k".repeat(32)
 const me = (path) => (path === "/ati/desk/me" ? { status: 200, body: { person: { name: "Anna", here: true, expert: true, services: ["cockpit"] } } } : null)
@@ -135,6 +136,59 @@ test("a service's rules: confirming, setting aside, proposing", async () => {
       assert.notEqual(page.seen(), during, `${act} (${how}): nothing changed when the answer came`)
       assert.equal(b.textContent, "Confirm this rule")
       if (how !== "ok") { assert.equal(b.disabled, false); assert.match(page.$("said").textContent, how === "down" ? /did not answer/ : /colleague/) }
+    }
+  }
+})
+
+test("the tests: the three answers on a failing test, and taking an answer back", async () => {
+  const now = new Date("2026-12-30T12:00:00Z")
+  const check = { id: "rule-max", kind: "rule", owner: "Promotions & Pricing", title: "A promotion above 30% is refused", status: "fail", evidence: "Expected 400, the API answered 200", first_failed: "2026-12-20T08:00:00Z" }
+  const html = testsPage(testsView({ health: { run_at: "2026-12-30T11:00:00Z", checks: [check, { ...check, id: "done" }] }, answers: { done: { id: "done", said: "right", by: "Anna", how: "signed in", at: "2026-12-29T09:00:00Z" } }, now }), { nonce: "n", now })
+  const WORDS = { right: "The test is right", wrong: "The test is wrong", later: "Right, but not now", back: "Take this answer back" }
+  for (const say of Object.keys(WORDS)) {
+    for (const how of ["ok", "refused", "down"]) {
+      const page = runPage(html, { pathname: "/ati/tests", answer: (p) => me(p) ?? (how === "down" ? "down" : how === "ok" ? { status: 200, body: { message: "Recorded.", done: ["The test stays."] } } : { status: 403, body: { error: "Answering takes a role as team member." } }) })
+      await page.settle()
+      assert.equal(page.$("who").textContent, "You are here as Anna.")
+      const id = say === "back" ? "done" : "rule-max", said = page.$(`said-${id}`)
+      const b = page.el("", { props: { textContent: WORDS[say], dataset: { say, id } }, closest: { "button[data-say]": "self" } })
+      const asked = () => page.calls.filter(([p]) => p.startsWith("/ati/tests/"))
+      if (say === "wrong" || say === "later") {
+        // Without its reason or its day it says what is missing, and asks the server nothing.
+        const empty = page.seen()
+        await page.clickOn(b)
+        assert.notEqual(page.seen(), empty, `${say}: nothing changed at the click`)
+        assert.equal(said.className, "said no")
+        assert.match(said.textContent, say === "wrong" ? /why the test is wrong/ : /Choose the day/)
+        assert.equal(asked().length, 0)
+        page.$(`r-${id}`).value = "The shop means something else here."
+        page.$(`u-${id}`).value = "2027-01-15"
+      }
+      const before = page.seen()
+      const going = page.clickOn(b)
+      await new Promise((r) => setImmediate(r))
+      assert.equal(b.textContent, say === "back" ? "Taking it back…" : "Recording…", `${say}: the button does not say what is happening`)
+      assert.equal(b.disabled, true)
+      assert.equal(said.className, "said busy")
+      assert.match(said.textContent, /Asking the server/)
+      assert.notEqual(page.seen(), before, `${say}: nothing changed at the click`)
+      const during = page.seen()
+      await page.settle(); await going
+      assert.notEqual(page.seen(), during, `${say} (${how}): nothing changed when the answer came`)
+      assert.equal(b.textContent, WORDS[say], `${say} (${how}): the button did not come back`)
+      assert.deepEqual(asked(), [say === "back" ? ["/ati/tests/back", { id }] : ["/ati/tests/answer", { id, said: say, reason: say === "right" ? "" : "The shop means something else here.", until: say === "right" ? "" : "2027-01-15" }]])
+      if (how === "ok") {
+        // What was recorded stays in view, with the way to the page as it is now. The answer cannot be given twice.
+        assert.equal(said.className, "said ok")
+        assert.deepEqual(said.children.map((c) => c.textContent), ["Recorded.", "", "Show the page as it is now"])
+        assert.equal(b.disabled, true)
+        said.children.at(-1).click()
+        assert.equal(page.world.location.reloads, 1)
+      } else {
+        assert.equal(said.className, "said no")
+        assert.match(said.textContent, how === "down" ? /did not answer, so nothing was recorded/ : /team member/)
+        assert.equal(b.disabled, false, "it can be tried again")
+      }
     }
   }
 })

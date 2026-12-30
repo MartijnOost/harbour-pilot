@@ -15,6 +15,7 @@ import { currentDraft, teamRules } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { callModel } from "./model.mjs"
+import { answersNow, standing } from "./test-answers.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const AGENT_URL = process.env.AGENT_URL
@@ -106,10 +107,13 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
 
     const health = json(HEALTH, null)
     const ours = (health?.checks ?? []).filter((c) => c.owner === "Promotions & Pricing")
-    const open = ours.filter((c) => c.status === "fail")
+    // Test first: a failing test is a finding once a person of the team called the test right (test-answers.mjs).
+    const stand = standing(ours, answersNow(), now)
+    const open = stand["to fix"]
     if (health) {
-      metric("findings_open", "Open findings on our service", open.length, "What the QA agent, the explorers and the client agents found and is not fixed")
-      metric("checks_holding", "Checks that hold", ours.length - open.length, "Checks on this team's product that pass")
+      metric("findings_open", "Open findings on our service", open.length, "Failing tests that a person of the team called right, and that are not fixed yet")
+      metric("tests_waiting", "Tests that wait for our answer", stand.waiting.length, "Failing tests nobody of the team answered yet: is the test right, is it wrong, or right but not now")
+      metric("checks_holding", "Checks that hold", ours.filter((c) => c.status !== "fail").length, "Checks on this team's product that pass")
       if (open.length) metric("oldest_finding", "Oldest open finding", Math.max(...open.map((c) => days(c.first_failed, now))), "Days the oldest finding has been open", "days")
       bars("findings_by_kind", "Open findings by kind", count(open, (c) => c.kind), { rule: "Rule", contract: "Contract", flow: "Flow", meaning: "Meaning" }, "Open findings on this team's product by kind")
       lists.push({ id: "findings_list", label: "Open findings, oldest first", about: "Open findings on this team's service", items: [...open].sort((a, b) => new Date(a.first_failed) - new Date(b.first_failed)).slice(0, 8).map((c) => ({ text: c.title, note: `${c.kind} · open for ${days(c.first_failed, now)} day(s)` })) })

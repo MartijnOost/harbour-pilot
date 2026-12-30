@@ -141,6 +141,7 @@ test("every address of the server that takes something in is closed, except the 
     "/ati/agent/access", "/ati/agent/draft", "/ati/agent/inbox", "/ati/cockpit/replay", "/ati/cockpit/set", "/ati/cockpit/undo", "/ati/dashboard", "/ati/desk/choose", "/ati/desk/me",
     "/ati/desk/rules/confirm", "/ati/desk/rules/propose", "/ati/desk/rules/withdraw", "/ati/mcp", "/ati/people/mail", "/ati/people/name", "/ati/people/role", "/ati/people/unname",
     "/ati/signin", "/ati/signin/as", "/ati/signin/ask", "/ati/signin/microsoft", "/ati/signin/microsoft/start", "/ati/signin/out", "/ati/signin/use", "/ati/spec-fetch", "/ati/stop", "/ati/teams/messages",
+    "/ati/tests/answer", "/ati/tests/back",
   ])
   for (const p of ["/ati/request", "/ati/execute", "/ati/agent/talk", "/ati/agent/inbox/decide", "/ati/desk/ask", "/ati/desk/review", "/ati/workshop", "/ati/workshop/x/try", "/ati/explore/start", "/ati/something-new"]) assert.equal(closed("POST", p), true, p)
   for (const p of ["/ati/request", "/ati/control", "/ati/public", "/ati/health"]) assert.equal(closed("GET", p), false, p)
