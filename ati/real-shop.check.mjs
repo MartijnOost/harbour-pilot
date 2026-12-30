@@ -7,6 +7,9 @@ import { loadExamples, tryExamples } from "./rule-examples.mjs"
 import { readFileSync } from "node:fs"
 import { makeContractCheck } from "./contract-check.mjs"
 import { removeTrial } from "./trials.mjs"
+import { generalTests, tryGeneral } from "./general-questions.mjs"
+import { promotionShop } from "./standin-promotions.mjs"
+import { maxPercentage } from "./rules-in-force.mjs"
 
 const api = process.env.SHOP_API ?? "http://localhost:9000"
 const login = async (base, email, password) => (await (await fetch(`${base}/auth/user/emailpass`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password }) })).json()).token
@@ -103,6 +106,27 @@ try {
   for (const e of await tryExamples(loadExamples(), { admin, tokens, channels })) {
     say(e.ok === true, `rule "${e.rule}", example "${e.id}": ${e.situation} ${e.action} Must: ${e.result} ${e.ok === true ? "" : `But: ${e.got}`}`)
   }
+
+  // The tests the QA agent makes itself from the rules' own settings (general-questions.mjs). Each is tried on the real
+  // shop and on the stand-in for the shop's promotions: both must give a clear answer, and the same one, word for word.
+  // A test may fail here on both: whether it counts is a person's answer, not this job's. What this job holds is that
+  // the unit tests, which run on the stand-in, say of every test what the real shop would say.
+  const max = maxPercentage()
+  const promotionsCopy = promotionShop({ max })
+  const outcome = (got) => (got.ok === true ? "it holds" : got.ok === false ? `it fails (${got.way === "past" ? "the shop did what must be refused" : "the shop refused what must be done"}): ${got.got}` : `no clear answer: ${got.got}`)
+  let hold = 0
+  const general = generalTests({ max, now: new Date() })
+  for (const t of general) {
+    const onReal = await tryGeneral(t, { admin, tokens, channels, again: { tries: 3, pause: 2000 } })
+    const onCopy = await tryGeneral(t, { ...promotionsCopy, again: { tries: 2, pause: 1 } })
+    if (onReal.ok === true) hold++
+    const same = onReal.ok !== null && JSON.stringify(onReal) === JSON.stringify(onCopy)
+    say(same, `general test "${t.id}": on the real shop ${outcome(onReal)}${same ? "" : `. On the stand-in ${outcome(onCopy)}`}`)
+  }
+  say(promotionsCopy.promotions.length + promotionsCopy.campaigns.length === 0, "the general tests left nothing behind on the stand-in")
+  const leftBehind = ((await admin(tokens.platform, "GET", "/admin/promotions?limit=200&fields=id,code")).json?.promotions ?? []).filter((p) => /^TESTER-/.test(p.code ?? ""))
+  say(leftBehind.length === 0, `the general tests left nothing behind in the real shop${leftBehind.length ? ` (${leftBehind.map((p) => p.code).join(", ")})` : ""}`)
+  console.log(`     ${hold} of ${general.length} general tests hold on the real shop.`)
 } catch (error) {
   say(false, `the check itself stopped: ${String(error?.message ?? error).slice(0, 200)}`)
 } finally { await standIn.close() }

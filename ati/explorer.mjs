@@ -21,7 +21,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { maxPercentage } from "./rules-in-force.mjs"
 import { callModel } from "./model.mjs"
 import { standingOf } from "./test-answers.mjs"
-import { UNSURE, FINDING, FINDING_SEEN, keptFile, readKept, answerOf, record, tidy, takeTurns, titleOf, sentAs, shownWords } from "./proposed-tests.mjs"
+import { UNSURE, FINDING, FINDING_SEEN, keptFile, readKept, answerOf, record, tidy, takeTurns, waitsForChoice, titleOf, sentAs, shownWords } from "./proposed-tests.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
 const JEV_URL = process.env.JEV_URL
@@ -218,7 +218,9 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now, rul
     stats.error = String(error.message ?? error).slice(0, 160)
   }
   state = tidy(state, answers)
-  const turns = takeTurns(state, answers, now)
+  // The turns are taken together with the tests from a rule's own setting, which are kept in the same file
+  // (general-questions.mjs). That list is written back as it was read.
+  takeTurns(state, answers, now)
   writeFileSync(file, JSON.stringify({ ...state, last_run: { at: now, tried: observed, ...(sample ? { reply_starts: sample } : {}) } }, null, 1))
 
   // Only what a named person chose is a check. While the shop accepts its request it is a finding, and the report,
@@ -242,5 +244,7 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now, rul
   }))
   // The report is open to anyone: it gets the numbers, and the words only of a request the API refused.
   const last_probes = observed.map(({ became: _, ...p }) => ({ ...p, claim: shownWords(p.claim, p.api) }))
-  return { checks, words, stats: { ...stats, last_probes }, observed, proposed: turns.asked, in_turn: turns.in_turn }
+  // Of its own finds: how many are in front of people, and how many wait their turn.
+  const mine = (asked) => state.probes.filter((probe) => waitsForChoice(probe, answers) && !!probe.asked_at === asked).length
+  return { checks, words, stats: { ...stats, last_probes }, observed, proposed: mine(true), in_turn: mine(false) }
 }

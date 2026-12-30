@@ -79,8 +79,12 @@ const named = (check) => Array.isArray(check.differences) && check.differences.l
 
 /** What a test the QA agent thought up itself is, by a person's answer: "proposed" until there is one, then "counts" or "not a test". */
 export const standingOf = (answer) => (!valid(answer) || !answer.said ? "proposed" : answer.said === "wrong" ? "not a test" : "counts")
-/** The proposed tests that are in front of people now: the system still does it, their turn has come, and nobody answered. `known` are the ids of the report's checks. */
-export const inFront = (kept, answers = {}, known = new Set()) => (kept?.tests ?? []).filter((k) => !known.has(k.id) && k.open && k.asked_at && standingOf(answers[k.id]) === "proposed")
+/**
+ * The proposed tests that are in front of people now: the system still does it, their turn has come, and nobody
+ * answered. `known` are the ids of the report's checks. A test that was a check before (`check`) is no proposed test:
+ * when it fails it is in the report, as a failing check.
+ */
+export const inFront = (kept, answers = {}, known = new Set()) => (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && k.asked_at && standingOf(answers[k.id]) === "proposed")
 
 /** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked" or "set aside". */
 export function stateOf(check, answer, now = new Date()) {
@@ -214,7 +218,7 @@ export function testsView({ health = null, answers = {}, history = [], now = new
   }
   const known = new Set(checks.map((c) => c.id))
   // What the QA agent thought up itself and its last report does not hold: a proposed test, or one that just got its answer.
-  const beside = [...own.values()].filter((k) => !known.has(k.id))
+  const beside = [...own.values()].filter((k) => !known.has(k.id) && !k.check)
   const as = (k) => ({ id: k.id, kind: k.kind, owner: k.owner, title: k.title, status: "fail", evidence: null, first_failed: null })
   const front = inFront(kept, answers, known)
   const proposed = (names ? front : []).map((k) => ({ ...shown(as(k)), state: "proposed", since: k.asked_at, days: daysSince(k.asked_at), sure: k.sure })).sort((a, b) => b.sure - a.sure || String(a.since).localeCompare(String(b.since)))
@@ -228,7 +232,7 @@ export function testsView({ health = null, answers = {}, history = [], now = new
     run_at: health?.run_at ?? null, checks: checks.length, holds: checks.filter((c) => c.status !== "fail").length,
     waiting, proposed, proposed_hidden: front.length - proposed.length, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"),
     // Proposed tests that are not shown yet: the system did it once so far, or this week's new ones are out.
-    in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length, per_week: kept?.per_week ?? null,
+    in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length, per_week: kept?.per_week ?? null,
     oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
     holding: checks.filter((c) => c.status !== "fail").map((c) => ({ title: c.title, owner: c.owner })),
     explored: names ? kept?.last_run ?? null : null,
@@ -302,7 +306,7 @@ dl.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,11rem
 <h1>${n === 0 ? "No test waits for an answer" : n === 1 ? "1 test waits for an answer" : `${n} tests wait for an answer`}</h1>
 <p class="soft">${view.run_at ? `The QA agent's last run, ${when(view.run_at)}: ${esc(view.holds)} of ${esc(view.checks)} checks hold.` : "The QA agent has not run on this server yet."} A test that fails is a question first. One named person of the team that owns the part says whether the test is right. Only then it is a finding. A test the QA agent thought up itself counts only after that answer.</p></section>
 ${part("Waiting for an answer", "Each of these fails today. <strong>The test is right:</strong> it stays, and what it found is to be fixed. <strong>The test is wrong:</strong> it is set aside with your reason, and the test is changed or dropped. <strong>Right, but not now:</strong> it is parked until the day you choose, and asked again on that day.", view.waiting, "Nothing waits.")}
-${part("Proposed tests", `The QA agent thought these up itself: each is a request the rules should refuse, and the shop accepted it on two runs in a row. A proposed test is not one of the checks until one of you answers. <strong>The test is right:</strong> it counts from the next run, and what it found is to be fixed. <strong>The test is wrong:</strong> it is dropped with your reason, not tried again and not proposed again. <strong>Right, but not now:</strong> it counts, and is parked until the day you choose. A proposed test the shop refuses at a later run leaves this page by itself.${turn ? ` <strong>${turn} more ${turn === 1 ? "waits its turn" : "wait their turn"}.</strong> A proposed test is shown once the shop did the same on two runs in a row, and at most ${esc(view.per_week ?? 5)} new ones a week.` : ""}`, view.proposed ?? [], hidden ? `${plural(hidden, "proposed test waits", "proposed tests wait")} for an answer. What a proposed test is shows only to people who are signed in, and this page is read without a sign-in.` : "Nothing is proposed.")}
+${part("Proposed tests", `The QA agent made these itself, and each went the same way on two runs in a row. One kind is a request the rules should refuse, which the shop accepted. The other kind is a test from one of your rules and a general question, such as what happens exactly at the limit, which the shop does not pass. A proposed test is not one of the checks until one of you answers. <strong>The test is right:</strong> it counts from the next run, and what it found is to be fixed. <strong>The test is wrong:</strong> it is dropped with your reason, not tried again and not proposed again. <strong>Right, but not now:</strong> it counts, and is parked until the day you choose. A proposed test the shop does right at a later run leaves this page by itself.${turn ? ` <strong>${turn} more ${turn === 1 ? "waits its turn" : "wait their turn"}.</strong> A proposed test is shown once the shop did the same on two runs in a row, and at most ${esc(view.per_week ?? 5)} new ones a week.` : ""}`, view.proposed ?? [], hidden ? `${plural(hidden, "proposed test waits", "proposed tests wait")} for an answer. What a proposed test is shows only to people who are signed in, and this page is read without a sign-in.` : "Nothing is proposed.")}
 ${part("To fix", "A person said these tests are right. They stay here until the system does what they say. The developer agent drafts a ticket for a finding about a rule of Promotions &amp; Pricing.", view.to_fix, "Nothing.")}
 ${part("Parked", "Right, but not now. Each is asked again on its day.", view.parked, "Nothing.")}
 ${part("Set aside", "A person said these tests are wrong. They do not count as failing. The reason is kept, so the same point is not raised again.", view.set_aside, "Nothing.")}
