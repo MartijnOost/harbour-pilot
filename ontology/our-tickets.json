@@ -43,5 +43,24 @@
     "labels": [
       "rules-in-shop"
     ]
+  },
+  {
+    "id": "shop-accessibility-2026-12-30",
+    "product": "shop",
+    "summary": "Fix five accessibility points on the shop front",
+    "description": "Asked by Martijn on 30 December 2026.\nThe pages of the shop were looked at with axe-core 4.14.1, on the rules of WCAG A and AA, and read again the same day. The pages work. These five points fail:\n1. Links are too light to read. The blue of a link (#3b82f6 on white, 14 pixels) has a contrast of 3.67, and 4.5 is needed. Seen on the home page (\"View all\"), in the cart (\"Explore products\"), on the sign-in page (\"Customer Service\") and on the page for a product that is not there (\"Go to frontpage\").\n2. The cart button at the top of every page is a button with a link inside it. A keyboard stops on it twice, and a screen reader does not always say the link inside.\n3. On a product's page the two buttons that open \"Product Information\" and \"Shipping & Returns\" have no name: the title stands next to the button, not in it. A screen reader says only \"button\". Seen on https://harbour.transformaitive.nl/fr/products/milk-1l\n4. On the sign-in page the labels \"Email\" and \"Password\" are not tied to their fields: each label names an id that its field does not have. So a screen reader reads the password field without a label. Seen on https://harbour.transformaitive.nl/fr/account\n5. The button that shows the password on that page has no name, and it is 52 by 20 pixels where 24 by 24 is the least.\nTo check before Validated: does the same look at these pages come back without these five points?",
+    "labels": [
+      "shop-front",
+      "accessibility"
+    ]
+  },
+  {
+    "id": "shop-customer-service-link-2026-12-30",
+    "product": "shop",
+    "summary": "Repair the link to customer service on the shop's sign-in page",
+    "description": "Asked by Martijn on 30 December 2026.\nThe sign-in page https://harbour.transformaitive.nl/fr/account has a link \"Customer Service\". It goes to https://harbour.transformaitive.nl/fr/customer-service, and that page is not there: the shop answers that it cannot find it.\nEither the page is made, or the link goes.\nTo check before Validated: does every link on the sign-in page open a page?",
+    "labels": [
+      "shop-front"
+    ]
   }
 ]
