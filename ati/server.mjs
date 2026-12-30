@@ -65,7 +65,8 @@ import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
 import { mayRead, makeTrailKeys, needsSignIn, wayIn, publicRequests, publicRules, publicLog, publicPage } from "./reading.mjs"
-import { makeTestAnswers, testsView, testsPage } from "./test-answers.mjs"
+import { makeTestAnswers, testsView, testsPage, askedTest, testsCount } from "./test-answers.mjs"
+import { keptNow } from "./proposed-tests.mjs"
 import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
@@ -738,7 +739,8 @@ const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" }
 const testAnswers = makeTestAnswers({ log: (line) => console.log(line) })
 /** The QA agent's last report, or null when it has not run here. */
 const healthNow = () => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } }
-const testsNow = () => testsView({ health: healthNow(), answers: testAnswers.all(), history: testAnswers.history(), now: new Date(), names: !READING_OPEN })
+// With what the QA agent thought up itself: a proposed test is no check, so the report does not hold it (proposed-tests.mjs).
+const testsNow = () => testsView({ health: healthNow(), answers: testAnswers.all(), history: testAnswers.history(), now: new Date(), names: !READING_OPEN, kept: keptNow() })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
  * works out which team has to change what, and each part goes on that team's board. A change to the shop's data
@@ -1315,7 +1317,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const tests = testsNow()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: { waiting: tests.waiting.length, oldest_days: tests.oldest_days, to_fix: tests.to_fix.length, parked: tests.parked.length, set_aside: tests.set_aside.length }, requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: testsCount(tests), requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1324,7 +1326,7 @@ createServer(async (req, res) => {
       })
       return res.end(controlPage(view, { style: DESK_STYLE, nonce, home: DESK_HOME }))
     }
-    // Test first: every failing check of the QA agent, and what a named person of the owning team said of it.
+    // Test first: every failing check of the QA agent and every test it proposes, and what a named person of the owning team said of it.
     if (req.method === "GET" && path === "/ati/tests") {
       const view = testsNow()
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
@@ -1346,7 +1348,8 @@ createServer(async (req, res) => {
       let input
       try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
       const id = String(input?.id ?? "").slice(0, 120)
-      const check = (healthNow()?.checks ?? []).find((c) => c.id === id) ?? null
+      // A check of the last report, or a proposed test that is in front of people.
+      const check = askedTest(id, healthNow(), testsNow())
       const person = who(keyOf(req))
       const back = path.endsWith("/back")
       const r = back ? testAnswers.back(id, person, check) : testAnswers.answer(check, { said: input?.said, reason: input?.reason, until: input?.until }, person)

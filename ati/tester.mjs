@@ -14,7 +14,8 @@
  * Test first (30 Dec 2026): a check that fails is a question to a person of that
  * team before it is a finding (test-answers.mjs). The report says for every failing
  * check where it stands (`asked`); the developer agent gets only what a person
- * called right.
+ * called right. What the tester thinks up itself while exploring is a proposed
+ * test and no check, until a person of the team chose it (proposed-tests.mjs).
  *
  *   node tester.mjs        (writes health.json next to this file)
  */
@@ -22,6 +23,7 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
+import { forReport, forDraft } from "./proposed-tests.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
 import { runClients } from "./clients.mjs"
@@ -439,9 +441,11 @@ async function main() {
     now,
   }).catch((error) => ({ checks: [], stats: { state: `could not run: ${String(error.message ?? error).slice(0, 160)}` } }))
   results.push(...agentRound.checks)
-  // Exploring: a model proposes what else to try; findings join the list as standing checks.
+  // Test first: a failing check is a finding once a person of the owning team said the test is right. Until then it waits.
+  const answers = answersNow()
+  // Exploring: a model proposes what else to try. What the shop accepts is a proposed test; only one a named person chose is a check.
   const explored = await explore({
-    admin, remove, iso, now,
+    admin, remove, iso, now, answers,
     tokens: { fresh, market, partner },
     ids: { freshChannel, marketChannel, members },
     tried: checks.map((c) => c.title),
@@ -449,15 +453,14 @@ async function main() {
   }).catch((error) => ({ checks: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...explored.checks)
   // The explorer's probes are observations too.
-  for (const p of explored.stats?.last_probes ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
+  for (const p of explored.observed ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
   // The code explorer reads the code behind the API (only when it changed); the ontology uses all three sources.
   const code = await exploreCode({ now })
   // The system explorer reads the shop front's pages, what they read, and what the shop holds now. All by code.
   const system = await exploreSystem({ now, api: API, key: SHOP_KEY })
-  const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
+  // Anyone can read the draft, so it is drawn without the requests the explorer thought up that the shop did not refuse.
+  const ontology = await draftOntology({ spec, observations: forDraft(observations), code: codeFindings(), now })
   results.push(...meaningFindings(now))
-  // Test first: a failing check is a finding once a person of the owning team said the test is right. Until then it waits.
-  const answers = answersNow()
   const asked = (r) => stateOf(r, answers[r.id], new Date(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
   const developer = await develop({ findings: results.filter((r) => asked(r) === "to fix"), rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
@@ -495,7 +498,8 @@ async function main() {
   for (const r of failed) r.asked = asked(r)
   const report = {
     run_at: now,
-    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)) },
+    // `proposed`: tests the QA agent thought up itself that wait for a person's choice. They are no checks, and the report says only how many.
+    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)), proposed: explored.proposed ?? 0 },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
     code,
@@ -507,15 +511,15 @@ async function main() {
     attacker,
     rules_in_force: teamRules().length,
     left_over: leftOver,
-    observations,
-    explorer: explored.stats ? { ...explored.stats, for_people: explored.to_people ?? 0 } : null,
+    observations: forReport(observations),
+    explorer: explored.stats ? { ...explored.stats, proposed_tests: explored.proposed ?? 0, wait_their_turn: explored.in_turn ?? 0 } : null,
     checks: results,
   }
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.
   if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   acts.add({ agent: "qa", did: `finished its checks: ${report.summary.passed} of ${report.summary.checks} hold`, for: "Promotions & Pricing" })
-  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside`)
+  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside. Proposed tests that wait for a person's choice: ${report.summary.proposed}`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`System explorer: ${JSON.stringify(report.system)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)

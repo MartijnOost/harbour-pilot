@@ -1,7 +1,7 @@
 /**
  * Every click shows (Martijn, 24 Dec 2026): a button that is pressed changes the screen at once and says what
  * is happening, and the screen changes again when the answer is there. Held here for every button of the rules
- * desks, the cockpit and the page with the tests, by pressing it.
+ * desks, the cockpit and the page with the tests (failing tests and proposed ones), by pressing it.
  */
 import { test } from "node:test"
 import assert from "node:assert/strict"
@@ -10,6 +10,7 @@ import { deskRegister, deskView, deskPage, decisionPage } from "./desk.mjs"
 import { cockpitPage, DEFAULTS } from "./cockpit.mjs"
 import { rulesPage } from "./rule-register.mjs"
 import { testsView, testsPage } from "./test-answers.mjs"
+import { partsOf } from "./proposed-tests.mjs"
 
 const KEY = "k".repeat(32)
 const me = (path) => (path === "/ati/desk/me" ? { status: 200, body: { person: { name: "Anna", here: true, expert: true, services: ["cockpit"] } } } : null)
@@ -140,17 +141,16 @@ test("a service's rules: confirming, setting aside, proposing", async () => {
   }
 })
 
-test("the tests: the three answers on a failing test, and taking an answer back", async () => {
-  const now = new Date("2026-12-30T12:00:00Z")
-  const check = { id: "rule-max", kind: "rule", owner: "Promotions & Pricing", title: "A promotion above 30% is refused", status: "fail", evidence: "Expected 400, the API answered 200", first_failed: "2026-12-20T08:00:00Z" }
-  const html = testsPage(testsView({ health: { run_at: "2026-12-30T11:00:00Z", checks: [check, { ...check, id: "done" }] }, answers: { done: { id: "done", said: "right", by: "Anna", how: "signed in", at: "2026-12-29T09:00:00Z" } }, now }), { nonce: "n", now })
+/** Presses the three answers on the test `open` and "take this answer back" on the test `answered`, with a server that agrees, refuses and is down. */
+async function pressAnswers(html, open, answered) {
   const WORDS = { right: "The test is right", wrong: "The test is wrong", later: "Right, but not now", back: "Take this answer back" }
   for (const say of Object.keys(WORDS)) {
     for (const how of ["ok", "refused", "down"]) {
       const page = runPage(html, { pathname: "/ati/tests", answer: (p) => me(p) ?? (how === "down" ? "down" : how === "ok" ? { status: 200, body: { message: "Recorded.", done: ["The test stays."] } } : { status: 403, body: { error: "Answering takes a role as team member." } }) })
       await page.settle()
       assert.equal(page.$("who").textContent, "You are here as Anna.")
-      const id = say === "back" ? "done" : "rule-max", said = page.$(`said-${id}`)
+      const id = say === "back" ? answered : open, said = page.$(`said-${id}`)
+      assert.match(html, new RegExp(`<button class="btn[^"]*" type="button" data-say="${say}" data-id="${id}">${WORDS[say]}</button>`), `${say}: the page has no such button`)
       const b = page.el("", { props: { textContent: WORDS[say], dataset: { say, id } }, closest: { "button[data-say]": "self" } })
       const asked = () => page.calls.filter(([p]) => p.startsWith("/ati/tests/"))
       if (say === "wrong" || say === "later") {
@@ -191,4 +191,20 @@ test("the tests: the three answers on a failing test, and taking an answer back"
       }
     }
   }
+}
+const NOW = new Date("2026-12-30T12:00:00Z")
+const anna = (id, said, more = {}) => ({ id, said, by: "Anna", how: "signed in", at: "2026-12-29T09:00:00Z", ...more })
+
+test("the tests: the three answers on a failing test, and taking an answer back", async () => {
+  const check = { id: "rule-max", kind: "rule", owner: "Promotions & Pricing", title: "A promotion above 30% is refused", status: "fail", evidence: "Expected 400, the API answered 200", first_failed: "2026-12-20T08:00:00Z" }
+  const html = testsPage(testsView({ health: { run_at: "2026-12-30T11:00:00Z", checks: [check, { ...check, id: "done" }] }, answers: { done: anna("done", "right") }, now: NOW }), { nonce: "n", now: NOW })
+  await pressAnswers(html, "rule-max", "done")
+})
+
+test("the tests: the same three answers on a test the QA agent proposes, and taking back the answer that ended one", async () => {
+  const proposed = (id, claim) => ({ id, kind: "rule", owner: "Promotions & Pricing", title: `Explored: ${claim}`, parts: partsOf({ claim, role: "fresh", body: { application_method: { type: "percentage", value: 45 } }, p: 0.85, open: true, last_status: 200, last_tried: "2026-12-30T11:00:00.000Z" }), sure: 0.85, found: "2026-12-29T08:00:00.000Z", open: true, asked_at: "2026-12-29T09:00:00.000Z" })
+  const kept = { tests: [proposed("explore-0000000001", "A 45% discount breaks the 30% limit."), proposed("explore-0000000002", "A value of 0.6 means 60% off.")], last_run: null, per_week: 5 }
+  const view = testsView({ health: { run_at: "2026-12-30T11:00:00Z", checks: [] }, answers: { "explore-0000000002": anna("explore-0000000002", "wrong", { reason: "A value of 0.6 gives 0.6% off, not 60%." }) }, now: NOW, kept })
+  assert.deepEqual([view.proposed.map((t) => t.id), view.set_aside.map((t) => t.id)], [["explore-0000000001"], ["explore-0000000002"]])
+  await pressAnswers(testsPage(view, { nonce: "n", now: NOW }), "explore-0000000001", "explore-0000000002")
 })

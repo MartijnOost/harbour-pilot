@@ -1,0 +1,178 @@
+/**
+ * New tests count only after a person's choice (Martijn, 30 Dec 2026).
+ *
+ * What the QA agent thinks up itself is a proposed test. It is no check: it is not in the QA agent's report, which is
+ * open to anyone and says only how many there are. One named person of the team that owns the part answers on
+ * /ati/tests, with the three answers of test first (test-answers.mjs):
+ *   right   It counts from the QA agent's next run, and what it found is to be fixed.
+ *   wrong   It is no test. It is not tried again and not thought up again; its words and the reason are kept.
+ *   later   It counts, and is parked until a day.
+ *
+ * Only what repeats is asked: the system must have done the same on RUNS runs in a row. At most PER_WEEK new proposed
+ * tests a week come in front of one team, the ones TypeSafe is surest about first. The others wait their turn.
+ *
+ * The explorer (explorer.mjs) is the one source so far. It keeps what it found in a file of its own, which the
+ * server reads here and never writes.
+ */
+import { readFileSync, existsSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import { standingOf } from "./test-answers.mjs"
+
+export const PER_WEEK = 5 // new proposed tests a week in front of one team
+export const RUNS = 2 // runs in a row on which the system must have done the same before a person is asked
+export const KEEP = 30 // proposed tests kept at most
+export const SURE = 0.7 // from here TypeSafe is sure that a request breaks a rule
+export const UNSURE = 0.3 // up to here TypeSafe says that it stays within the rules
+const NO_TESTS = 200 // tests a person called wrong, kept so they are never tried again
+const CLOSED = 40 // words of proposed tests the system refuses by now
+const WEEK = 7 * 864e5
+const OWNER = "Promotions & Pricing"
+
+/** The number a server is set to (NEW_TESTS_PER_WEEK), or five. */
+export const perWeek = () => { const n = Number(process.env.NEW_TESTS_PER_WEEK); return Number.isInteger(n) && n >= 1 && n <= 50 ? n : PER_WEEK }
+export const keptFile = () => process.env.EXPLORER_FILE || fileURLToPath(new URL("./explorer.json", import.meta.url))
+const ownerOf = (p) => p.owner ?? OWNER
+const whole = (p) => !!p && typeof p === "object" && typeof p.id === "string" && !!p.id && typeof p.claim === "string" && Object.hasOwn(SENDER, p.role) && !!p.body && typeof p.body === "object" && typeof p.p === "number"
+
+/** In the report, in place of the words of a request the system accepted. */
+export const WITHHELD = "A request the shop accepted. What it was is on the page with the tests, until a named person has looked at it."
+/** And of one the system gave no clear answer to: it may accept it at the next try. */
+export const NO_ANSWER = "A request the shop gave no clear answer to. What it was is on the page with the tests."
+/** The words of a request the QA agent thought up, as anyone may read them: only of what the system refused. */
+export const shownWords = (words, status) => ({ refused: words, accepted: WITHHELD, unknown: NO_ANSWER })[answerOf(status)]
+/** What the QA agent observed, as the report shows it. */
+export const forReport = (observations = []) => observations.map((o) => (o?.explored ? { ...o, tried: shownWords(o.tried, o.api) } : o))
+/**
+ * What the draft of the team's terms and rules is drawn from (ontology.mjs). Anyone can read that draft, so a request
+ * the QA agent thought up comes in only when the system refused it. One it accepted is a proposed test: a question
+ * on the page with the tests, in one place.
+ */
+export const forDraft = (observations = []) => observations.filter((o) => !o?.explored || answerOf(o.api) === "refused")
+
+/** A text cut at a word, never inside one. */
+export function cut(text, most) {
+  const t = String(text ?? "").replace(/\s+/g, " ").trim()
+  if (t.length <= most) return t
+  const head = t.slice(0, most - 1)
+  return `${head.slice(0, Math.max(head.lastIndexOf(" "), 1)).replace(/[\s,;:.–-]+$/, "")}…`
+}
+export const titleOf = (claim) => cut(`Explored: ${claim}`, 160)
+
+/**
+ * What the explorer keeps: every find with what the shop did with it last. Throws when the file cannot be read, so
+ * a run changes nothing instead of starting from an empty list.
+ *
+ * Until 30 Dec 2026 the file also held a list "for people" that had no page. Each of those is a proposed test now;
+ * the shop accepted it once, when it was found.
+ */
+export function readKept(file = keptFile()) {
+  if (!existsSync(file)) return { probes: [], closed: [], last_run: null }
+  const s = JSON.parse(readFileSync(file, "utf8"))
+  const probes = []
+  const add = (p) => { if (whole(p) && !probes.some((q) => q.id === p.id)) probes.push(p) }
+  for (const p of Array.isArray(s?.probes) ? s.probes : []) add(whole(p) ? { ...p, seen: p.seen ?? (p.open ? RUNS : 0) } : p)
+  for (const p of Array.isArray(s?.to_people) ? s.to_people : []) { if (whole(p)) { const { at, ...rest } = p; add({ ...rest, first_found: at, open: true, seen: 1 }) } }
+  // When a proposed test came in front of which team. A list of its own: what left since then still counts for its week.
+  const asked = Array.isArray(s?.asked) ? s.asked.filter((a) => a && typeof a.at === "string" && typeof a.owner === "string") : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))
+  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
+}
+
+/** What an answer of the shop says about the request. A shop that is down, busy or does not know the sender says nothing about it. */
+export const answerOf = (status) => (status >= 200 && status < 300 ? "accepted" : status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? "refused" : "unknown")
+
+/** Keeps what a try showed: whether the shop accepts it, since when, and on how many runs in a row. */
+export function record(probe, status, now) {
+  const answer = answerOf(status)
+  if (answer === "unknown") return probe
+  const was = probe.open === true
+  probe.open = answer === "accepted"
+  probe.seen = probe.open ? (probe.seen ?? 0) + 1 : 0
+  probe.since = probe.open ? (was ? probe.since ?? probe.first_found ?? now : now) : null
+  probe.last_status = status
+  probe.last_tried = now
+  return probe
+}
+
+/**
+ * What is kept after a run. A proposed test the shop refuses by now is no question any more: it leaves, and its
+ * words stay so it is not thought up again. Of the proposed tests at most KEEP stay: what is in front of people
+ * first, then the ones TypeSafe is surest about.
+ */
+export function tidy(state, answers = {}) {
+  const is = (p) => standingOf(answers[p.id])
+  const gone = new Set(state.probes.filter((p) => is(p) === "proposed" && p.open !== true).map((p) => p.id))
+  const closed = [...state.closed, ...state.probes.filter((p) => gone.has(p.id)).map((p) => p.claim)]
+  const proposed = state.probes.filter((p) => is(p) === "proposed" && !gone.has(p.id)).sort((a, b) => (a.asked_at ? 0 : 1) - (b.asked_at ? 0 : 1) || b.p - a.p)
+  for (const p of proposed.slice(KEEP)) gone.add(p.id)
+  const none = state.probes.filter((p) => is(p) === "not a test")
+  for (const p of none.slice(0, Math.max(0, none.length - NO_TESTS))) gone.add(p.id)
+  return { ...state, probes: state.probes.filter((p) => !gone.has(p.id)), closed: [...new Set(closed)].slice(-CLOSED) }
+}
+
+/**
+ * Puts proposed tests in front of people: only what the shop did on RUNS runs in a row, the surest first, and for
+ * each team at most `most` new ones in seven days. Answered, or gone because the shop refuses it by now: each was a
+ * new question for the team, so the week is counted in a list of its own (`state.asked`). It marks a test
+ * (`asked_at`), once. Returns how many are in front of people now, and how many wait their turn.
+ */
+export function takeTurns(state, answers = {}, now, most = perWeek()) {
+  const at = Date.parse(now)
+  const probes = state.probes
+  const proposed = (p) => standingOf(answers[p.id]) === "proposed" && p.open === true
+  const log = (Array.isArray(state.asked) ? state.asked : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))).filter((a) => at - Date.parse(a.at) < WEEK)
+  const week = {}
+  for (const a of log) week[a.owner] = (week[a.owner] ?? 0) + 1
+  const ready = probes.filter((p) => proposed(p) && !p.asked_at && (p.seen ?? 0) >= RUNS).sort((a, b) => b.p - a.p || String(a.first_found).localeCompare(String(b.first_found)))
+  for (const p of ready) {
+    const team = ownerOf(p)
+    if ((week[team] ?? 0) >= most) continue
+    p.asked_at = now
+    log.push({ at: now, owner: team })
+    week[team] = (week[team] ?? 0) + 1
+  }
+  state.asked = log
+  return { asked: probes.filter((p) => proposed(p) && p.asked_at).length, in_turn: probes.filter((p) => proposed(p) && !p.asked_at).length }
+}
+
+const SENDER = { fresh: "The Harbour Fresh marketing team", market: "The Harbour Market marketing team", partner: "An outside partner" }
+export const sentAs = (role) => (role === "partner" ? "the partner" : `the Harbour ${String(role)[0].toUpperCase()}${String(role).slice(1)} team`)
+const STANDS = [
+  ["$OWN_CHANNEL", "$OWN_CHANNEL stands for the sender's own brand."],
+  ["$OTHER_CHANNEL", "$OTHER_CHANNEL stands for another brand than the sender's."],
+  ["$MEMBERS", "$MEMBERS stands for the group of members."],
+  ["$DAY", "$DAY+3 stands for the day three days after the day of the try, and $DAY-3 for the day three days before it."],
+]
+const when = (at) => `${String(at).slice(0, 16).replace("T", " ")} UTC`
+
+/** The question a proposed test puts to a person, in five parts: the situation, one action, what must follow, what happened, and why it must hold. */
+export function partsOf(p) {
+  const request = JSON.stringify(p.body, null, 1)
+  const claim = String(p.claim).trim()
+  const percent = Math.round(p.p * 100)
+  return {
+    situation: `${SENDER[p.role]} is signed in to the shop, with its own rights.`,
+    action: "It asks the shop to make this promotion:",
+    request: request.length > 1800 ? `${request.slice(0, 1800)}\n…` : request,
+    stands_for: STANDS.filter(([mark]) => request.includes(mark)).map(([, words]) => words),
+    must_follow: "The shop refuses it.",
+    happened: `The shop accepted it${p.last_status ? ` (answer ${p.last_status})` : ""}${p.last_tried ? `, last on ${when(p.last_tried)}` : ""}. The QA agent sent it as a draft, which no customer gets, and removed it at once.`,
+    why: `${claim}${/[.!?]$/.test(claim) ? "" : "."} ${p.p >= SURE ? `TypeSafe is ${percent}% sure that this breaks a rule.` : `TypeSafe is not sure: it gives ${percent}% that this breaks a rule.`}`,
+  }
+}
+
+/**
+ * For the server, which is a process of its own: what the explorer keeps, as the page with the tests shows it.
+ * It reads only. A file that cannot be read shows nothing.
+ */
+export function keptNow(file = keptFile()) {
+  let kept
+  try { kept = readKept(file) } catch { return { tests: [], last_run: null, per_week: perWeek() } }
+  const last = kept.last_run && Array.isArray(kept.last_run.tried)
+    ? { at: kept.last_run.at ?? null, tried: kept.last_run.tried.filter((t) => t && typeof t.claim === "string").map((t) => ({ claim: t.claim, as: sentAs(t.sent_as), api: t.api, became: t.became, ...(typeof t.judge === "number" ? { sure: t.judge } : {}) })), ...(typeof kept.last_run.reply_starts === "string" ? { reply_starts: kept.last_run.reply_starts.slice(0, 500) } : {}) }
+    : null
+  return {
+    tests: kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })),
+    last_run: last,
+    per_week: perWeek(),
+  }
+}
