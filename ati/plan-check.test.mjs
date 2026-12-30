@@ -18,7 +18,10 @@ const fine = { other_discount: 0.05, other_people: 0.05, other_days: 0.05 }
 test("TypeSafe gets the request and the plan in plain values, and one question for each part", async () => {
   let got
   await checkPlan({ text, understood }, { mode: "on", now, judge: async (state, checks) => { got = { state, checks }; return { source: "x", answers: fine } } })
-  assert.deepEqual(got.state, { request: text, today: "Wednesday 30 December 2026", discount: "70% off the normal price", for_whom: "members only", first_day: "Saturday 2 January 2027", last_day: "Sunday 3 January 2027" })
+  const { calendar, ...rest } = got.state
+  assert.match(calendar, /"next weekend" is Saturday 9 January 2027 up to and including Sunday 10 January 2027/)
+  assert.ok(calendar.length < 900, "longer is cut before TypeSafe reads it")
+  assert.deepEqual(rest, { request: text, today: "Wednesday 30 December 2026", discount: "70% off the normal price", for_whom: "members only", first_day: "Saturday 2 January 2027", last_day: "Sunday 3 January 2027" })
   assert.deepEqual(Object.keys(got.checks), ["other_discount", "other_people", "other_days"])
 })
 
