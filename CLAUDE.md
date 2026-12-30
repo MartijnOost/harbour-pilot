@@ -65,6 +65,12 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The unit tests run on a stand-in for the shop's promotions (`ati/standin-promotions.mjs`). `Real shop` tries every test on the real shop and on the stand-in, and holds the two to the same answer, word for word. What changes in the shop's rules changes there too.
 - A new rule with a number in it gets its tests at the limit and just over it; a new way to change a promotion or a campaign gets its test under "changed afterwards".
 
+## Tests that waver, and words that are kept back (30 Dec 2026)
+- A failing check is tried once more at the end of the same run (`ati/wavers.mjs`). One that holds then, or that went from holding to failing twice in six runs, wavers: it has a part of its own on `/ati/tests` and is no question to people. A person's answer still counts, and one that wavers for a week is asked after all.
+- When the shop did what a rule says it must refuse, that is never called wavering: once is enough. A check that can see this says so with `past: true`, and a new check on a rule does too. Its observation gets `mustNot`.
+- The open report holds a check or an example with `past` under a name that says nothing (`ati/kept-back.mjs`), as the QA agent's own tests. Its words are on `/ati/tests`, at the rules desk and on the team's ticket. The coordinator chose this after Martijn's choice for proposed tests; he can still turn it around.
+- The job for the public issues does not know the state `wavers`, so it opens and closes nothing for it. That is meant.
+
 ## Reading a request (30 Dec 2026)
 - `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
 - `ati/plan-check.mjs` holds the prepared plan next to the request. A check on the request, or on the rules, does not see a plan that was read wrong: "pay 70%" passed as 70% off. Before its questions change, look at the set `evals/plan-check.json` on the live server, because only there TypeSafe answers.

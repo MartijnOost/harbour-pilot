@@ -24,6 +24,7 @@
  */
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { setApart } from "./wavers.mjs"
 
 export const ANSWERS = { right: "The test is right", wrong: "The test is wrong", later: "Right, but not now" }
 const KEEP = 300 // lines of what was answered, the newest
@@ -86,10 +87,10 @@ export const standingOf = (answer) => (!valid(answer) || !answer.said ? "propose
  */
 export const inFront = (kept, answers = {}, known = new Set()) => (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && k.asked_at && standingOf(answers[k.id]) === "proposed")
 
-/** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked" or "set aside". */
+/** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked", "set aside", or "wavers" (wavers.mjs): nobody is asked. */
 export function stateOf(check, answer, now = new Date()) {
   if (check?.status !== "fail") return "holds"
-  if (!valid(answer) || !answer.said) return "waiting"
+  if (!valid(answer) || !answer.said) return setApart(check, now) ? "wavers" : "waiting"
   if (answer.said === "right") return "to fix"
   if (answer.said === "later") return day(now) < answer.until ? "parked" : "waiting"
   // "Wrong" holds for what the person saw. A check that names its differences is set aside only while the answer names
@@ -108,14 +109,14 @@ export function again(check, answer, now = new Date()) {
 }
 /** The failing checks by where they stand. Only what is "to fix" is a finding: a person called that test right. */
 export function standing(checks = [], answers = {}, now = new Date()) {
-  const out = { waiting: [], "to fix": [], parked: [], "set aside": [] }
+  const out = { waiting: [], "to fix": [], parked: [], "set aside": [], wavers: [] }
   for (const c of checks) { const s = stateOf(c, answers[c.id], now); if (s !== "holds") out[s].push(c) }
   return out
 }
 /** How many failing checks stand where: for the QA agent's report, which is open to anyone. Numbers only. */
 export function countsOf(checks = [], answers = {}, now = new Date()) {
   const s = standing(checks, answers, now)
-  return { waiting: s.waiting.length, to_fix: s["to fix"].length, parked: s.parked.length, set_aside: s["set aside"].length }
+  return { waiting: s.waiting.length, to_fix: s["to fix"].length, parked: s.parked.length, set_aside: s["set aside"].length, wavers: s.wavers.length }
 }
 
 export function makeTestAnswers({ file = answersFile(), given = givenAnswers(), now = () => new Date(), log = () => {} } = {}) {
@@ -207,7 +208,8 @@ export function testsView({ health = null, answers = {}, history = [], now = new
     const asked = again(c, valid(answers[c.id]) ? { ...answers[c.id], by: by_(answers[c.id].by) } : answers[c.id], now)
     return {
       // Of a finding the report keeps the words of, people who are signed in read them here.
-      id: c.id, kind: c.kind, owner: c.owner, title: c.withheld && own.get(c.id)?.title ? own.get(c.id).title : c.title, seen: clip(c.evidence, 700), since: c.first_failed ?? null,
+      id: c.id, kind: c.kind, owner: c.owner, title: c.withheld && own.get(c.id)?.title ? own.get(c.id).title : c.title, seen: clip(c.withheld && own.get(c.id)?.evidence ? own.get(c.id).evidence : c.evidence, 700), since: c.first_failed ?? null,
+      ...(c.wavers ? { wavers_since: c.wavers_since ?? null } : {}),
       days: daysSince(c.first_failed),
       state: stateOf(c, answers[c.id], now),
       // The question in its five parts, for a test the QA agent thought up itself.
@@ -230,7 +232,7 @@ export function testsView({ health = null, answers = {}, history = [], now = new
   const open = [...waiting, ...proposed]
   return {
     run_at: health?.run_at ?? null, checks: checks.length, holds: checks.filter((c) => c.status !== "fail").length,
-    waiting, proposed, proposed_hidden: front.length - proposed.length, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"),
+    waiting, proposed, proposed_hidden: front.length - proposed.length, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"), wavers: by("wavers"),
     // Proposed tests that are not shown yet: the system did it once so far, or this week's new ones are out.
     in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length, per_week: kept?.per_week ?? null,
     oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
@@ -247,20 +249,20 @@ export function testsView({ health = null, answers = {}, history = [], now = new
  */
 export function testsCount(view) {
   const inReport = (list = []) => list.filter((t) => !t.not_in_report).length
-  return { waiting: (view?.waiting?.length ?? 0) + (view?.proposed?.length ?? 0) + (view?.proposed_hidden ?? 0), oldest_days: view?.oldest_days ?? null, to_fix: inReport(view?.to_fix), parked: inReport(view?.parked), set_aside: inReport(view?.set_aside) }
+  return { waiting: (view?.waiting?.length ?? 0) + (view?.proposed?.length ?? 0) + (view?.proposed_hidden ?? 0), oldest_days: view?.oldest_days ?? null, to_fix: inReport(view?.to_fix), parked: inReport(view?.parked), set_aside: inReport(view?.set_aside), wavers: inReport(view?.wavers) }
 }
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 const when = (at) => `${esc(String(at ?? "").slice(0, 16).replace("T", " "))} UTC`
 const ABOUT = { contract: "the contract", rule: "a rule", flow: "what a user does", meaning: "what the team means" }
-const PILL = { waiting: ["amber", "Waits for an answer"], proposed: ["amber", "Proposed test"], "to fix": ["line", "To fix"], parked: ["grey", "Parked"], "set aside": ["grey", "Set aside"] }
+const PILL = { waiting: ["amber", "Waits for an answer"], proposed: ["amber", "Proposed test"], "to fix": ["line", "To fix"], parked: ["grey", "Parked"], "set aside": ["grey", "Set aside"], wavers: ["grey", "Wavers"] }
 const SAID = { right: "the test is right", wrong: "the test is wrong", later: "right, but not now" }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 function itemHtml(t, { tomorrow, lastDay }) {
   const id = esc(t.id)
   const [colour, word] = PILL[t.state]
-  const about = [esc(t.owner), ABOUT[t.kind] ? `about ${ABOUT[t.kind]}` : "", t.since ? `${t.state === "proposed" ? "proposed on" : "fails since"} ${esc(String(t.since).slice(0, 10))}${t.days ? `, ${plural(t.days, "day", "days")}` : ""}` : ""].filter(Boolean).join(" · ")
+  const about = [esc(t.owner), ABOUT[t.kind] ? `about ${ABOUT[t.kind]}` : "", t.state === "wavers" ? `wavers since ${esc(String(t.wavers_since ?? "").slice(0, 10))}` : t.since ? `${t.state === "proposed" ? "proposed on" : "fails since"} ${esc(String(t.since).slice(0, 10))}${t.days ? `, ${plural(t.days, "day", "days")}` : ""}` : ""].filter(Boolean).join(" · ")
   // A test the QA agent thought up itself is a question in five parts: the situation, one action, what must follow, what happened, and why.
   const parts = t.parts ? `<dl class="parts">
 <dt>Situation</dt><dd>${esc(t.parts.situation)}</dd>
@@ -309,6 +311,7 @@ ${part("Waiting for an answer", "Each of these fails today. <strong>The test is 
 ${part("Proposed tests", `The QA agent made these itself, and each went the same way on two runs in a row. One kind is a request the rules should refuse, which the shop accepted. The other kind is a test from one of your rules and a general question, such as what happens exactly at the limit, which the shop does not pass. A proposed test is not one of the checks until one of you answers. <strong>The test is right:</strong> it counts from the next run, and what it found is to be fixed. <strong>The test is wrong:</strong> it is dropped with your reason, not tried again and not proposed again. <strong>Right, but not now:</strong> it counts, and is parked until the day you choose. A proposed test the shop does right at a later run leaves this page by itself.${turn ? ` <strong>${turn} more ${turn === 1 ? "waits its turn" : "wait their turn"}.</strong> A proposed test is shown once the shop did the same on two runs in a row, and at most ${esc(view.per_week ?? 5)} new ones a week.` : ""}`, view.proposed ?? [], hidden ? `${plural(hidden, "proposed test waits", "proposed tests wait")} for an answer. What a proposed test is shows only to people who are signed in, and this page is read without a sign-in.` : "Nothing is proposed.")}
 ${part("To fix", "A person said these tests are right. They stay here until the system does what they say. The developer agent drafts a ticket for a finding about a rule of Promotions &amp; Pricing.", view.to_fix, "Nothing.")}
 ${part("Parked", "Right, but not now. Each is asked again on its day.", view.parked, "Nothing.")}
+${part("Wavering", "Each of these failed and also held within a few runs, so nobody is asked about it: that says more about the test or a busy server than about a rule. You may answer it all the same. One that goes on for a week is asked after all. A request the shop must refuse and did not is never put here.", view.wavers ?? [], "Nothing.")}
 ${part("Set aside", "A person said these tests are wrong. They do not count as failing. The reason is kept, so the same point is not raised again.", view.set_aside, "Nothing.")}
 <section class="card" style="margin-top:14px"><h2>${plural(view.holds, "check holds", "checks hold")}</h2>
 ${view.holding.length ? `<details><summary>Show them</summary><ul class="notes">${view.holding.map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.owner)}</span></li>`).join("")}</ul></details>` : ""}

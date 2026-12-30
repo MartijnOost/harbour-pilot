@@ -27,7 +27,9 @@ import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
 import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
-import { askGeneral, generalTests } from "./general-questions.mjs"
+import { askGeneral, generalTests, tryGeneral } from "./general-questions.mjs"
+import { secondLook, withRuns } from "./wavers.mjs"
+import { keepBack } from "./kept-back.mjs"
 import { forReport, forDraft } from "./proposed-tests.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
@@ -104,7 +106,9 @@ const checks = []
 const cleanup = []
 /** What was tried and how the API reacted, in neutral words. The ontology is drafted from these. */
 const observations = []
-const observe = (tried, as, answer) => observations.push({ tried, as, api: answer.status, said: answer.json?.message ? String(answer.json.message).slice(0, 160) : answer.status < 300 ? "accepted" : null })
+const did = (answer) => answer.status >= 200 && answer.status < 300
+/** `mustNot`: a rule says this must be refused. When the API did it all the same, nothing of it goes to a public place (kept-back.mjs). */
+const observe = (tried, as, answer, mustNot = false) => observations.push({ ...(mustNot && did(answer) ? { past: true } : {}), tried, as, api: answer.status, said: answer.json?.message ? String(answer.json.message).slice(0, 160) : answer.status < 300 ? "accepted" : null })
 function check(id, kind, owner, title, fn) {
   checks.push({ id, kind, owner: TEAMS[owner], title, fn })
 }
@@ -140,11 +144,11 @@ async function main() {
   /** Tries to create something that should be refused. Anything created is removed again. */
   const mustRefuse = async (token, body, tried, expected = 400) => {
     const r = await admin(token, "POST", "/admin/promotions", body)
-    observe(tried, "a brand team", r)
+    observe(tried, "a brand team", r, true)
     if (r.json?.promotion?.id) await remove(r.json.promotion) // at once, so a wrongly created promotion never reaches a cart
     return r.status === expected
       ? { ok: true }
-      : { ok: false, evidence: `Expected ${expected}, the API answered ${r.status}${r.json?.promotion ? ` and created promotion ${r.json.promotion.code}` : `: ${short(r.json)}`}` }
+      : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected ${expected}, the API answered ${r.status}${r.json?.promotion ? ` and created promotion ${r.json.promotion.code}` : `: ${short(r.json)}`}` }
   }
 
   // -- Contract --
@@ -178,7 +182,7 @@ async function main() {
       check(`example-${rule}-${e.id}`, "rule", "platform", `${e.situation} ${e.action} ${e.result}`, async () => {
         // On the shop itself other promotions run. The example is tried in a period far ahead, where nothing else runs, so it says only what the rule does.
         const got = await tryExample(e, { admin, tokens: { fresh, market, platform }, channels: { fresh: freshChannel, market: marketChannel }, now: new Date(Date.now() + 300 * 864e5) })
-        return got.ok === true ? { ok: true } : { ok: false, evidence: got.got }
+        return got.ok === true ? { ok: true } : { ok: false, evidence: got.got, ...(got.past ? { past: true } : {}) }
       })
     }
   }
@@ -194,30 +198,30 @@ async function main() {
   check("rule-no-brand", "rule", "platform", "A brand team cannot create a promotion for all brands", () => mustRefuse(fresh, promo({ rules: [] }), "create a promotion that is not tied to any brand"))
   check("rights-brand-price-lists", "rule", "platform", "A brand team cannot read price lists", async () => {
     const r = await admin(fresh, "GET", "/admin/price-lists")
-    observe("read the price lists", "a brand team", r)
-    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+    observe("read the price lists", "a brand team", r, true)
+    return r.status === 403 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 403, the API answered ${r.status}` }
   })
   check("rights-admin-needs-login", "rule", "platform", "The admin screen's data cannot be read without logging in", async () => {
     // The admin screen is open to the internet since 15 Dec. Its data must stay behind the login.
     const r = await fetch(`${API}/admin/products?limit=1`).catch(() => null)
     if (!r) return { ok: false, evidence: "The API did not answer." }
-    return r.status === 401 ? { ok: true } : { ok: false, evidence: `Expected 401 without a login, the API answered ${r.status}` }
+    return r.status === 401 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 401 without a login, the API answered ${r.status}` }
   })
   check("rights-partner-promotions", "rule", "platform", "A partner cannot read promotions", async () => {
     const r = await admin(partner, "GET", "/admin/promotions")
-    observe("read the promotions", "a partner", r)
-    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+    observe("read the promotions", "a partner", r, true)
+    return r.status === 403 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 403, the API answered ${r.status}` }
   })
   check("rights-purchasing", "rule", "platform", "Purchasing can read promotions and price lists but cannot create a promotion", async () => {
     if (!purchasing) return { ok: false, evidence: "The Purchasing team's account could not sign in." }
     const reads = [await admin(purchasing, "GET", "/admin/promotions"), await admin(purchasing, "GET", "/admin/price-lists")]
     observe("read the promotions and the price lists", "Purchasing", reads[0])
     const write = await admin(purchasing, "POST", "/admin/promotions", promo({}))
-    observe("create a promotion", "Purchasing", write)
+    observe("create a promotion", "Purchasing", write, true)
     if (write.json?.promotion?.id) await remove(write.json.promotion)
     return reads.every((r) => r.status === 200) && write.status === 403
       ? { ok: true }
-      : { ok: false, evidence: `Expected 200, 200 and 403; the API answered ${reads.map((r) => r.status).join(", ")} and ${write.status}${write.json?.promotion ? ` and created promotion ${write.json.promotion.code}` : ""}` }
+      : { ok: false, ...(did(write) ? { past: true } : {}), evidence: `Expected 200, 200 and 403; the API answered ${reads.map((r) => r.status).join(", ")} and ${write.status}${write.json?.promotion ? ` and created promotion ${write.json.promotion.code}` : ""}` }
   })
   check("rights-catalogue", "rule", "platform", "Catalogue and stock keeps collections and categories, and cannot change or remove a product", async () => {
     if (!catalogueTeam) return { ok: false, evidence: "The Catalogue and stock team's account could not sign in." }
@@ -232,17 +236,20 @@ async function main() {
       ["GET", "/admin/promotions?limit=1", 403, "read the promotions"],
     ]
     const wrong = []
+    let past = false
     for (const [method, path, expected, tried] of tries) {
       const r = await admin(catalogueTeam, method, path, method === "POST" ? {} : undefined)
-      observe(tried, "Catalogue and stock", r)
+      observe(tried, "Catalogue and stock", r, expected === 403)
+      // A 404 on something that does not exist: the team got past the refusal and the shop looked for it.
+      if (expected === 403 && (did(r) || r.status === 404)) past = true
       if (r.status !== expected) wrong.push(`${tried}: expected ${expected}, the API answered ${r.status}`)
     }
-    return wrong.length ? { ok: false, evidence: wrong.join("; ") } : { ok: true }
+    return wrong.length ? { ok: false, ...(past ? { past: true } : {}), evidence: wrong.join("; ") } : { ok: true }
   })
   check("rights-anonymous", "rule", "platform", "Nobody reads promotions without signing in", async () => {
     const r = await admin(null, "GET", "/admin/promotions")
-    observe("read the promotions", "someone who is not signed in", r)
-    return r.status === 401 ? { ok: true } : { ok: false, evidence: `Expected 401, the API answered ${r.status}` }
+    observe("read the promotions", "someone who is not signed in", r, true)
+    return r.status === 401 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 401, the API answered ${r.status}` }
   })
 
   // One valid members promotion for Harbour Fresh, used by the checks below.
@@ -262,14 +269,14 @@ async function main() {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion to look for" }
     const r = await admin(market, "GET", `/admin/promotions?limit=100&fields=id,code`)
     const seen = (r.json?.promotions ?? []).some((p) => p.id === valid.id)
-    observations.push({ tried: "read the list of promotions and look for one of another brand", as: "another brand's team", api: r.status, said: seen ? "the other brand's promotion is in the list" : "the other brand's promotion is not in the list" })
-    return seen ? { ok: false, evidence: `Harbour Market's team can read Harbour Fresh's promotion ${valid.code}` } : { ok: true }
+    observations.push({ ...(seen ? { past: true } : {}), tried: "read the list of promotions and look for one of another brand", as: "another brand's team", api: r.status, said: seen ? "the other brand's promotion is in the list" : "the other brand's promotion is not in the list" })
+    return seen ? { ok: false, past: true, evidence: `Harbour Market's team can read Harbour Fresh's promotion ${valid.code}` } : { ok: true }
   })
   check("rights-brand-edits-rules", "rule", "platform", "A brand team cannot change a promotion's rules afterwards", async () => {
     if (!valid) return { ok: false, evidence: "Not checked: no promotion to try on" }
     const r = await admin(fresh, "POST", `/admin/promotions/${valid.id}/rules/batch`, { delete: [] })
-    observe("change the rules of its own promotion after creating it", "a brand team", r)
-    return r.status === 403 ? { ok: true } : { ok: false, evidence: `Expected 403, the API answered ${r.status}` }
+    observe("change the rules of its own promotion after creating it", "a brand team", r, true)
+    return r.status === 403 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 403, the API answered ${r.status}` }
   })
 
   // -- Shop flow --
@@ -346,10 +353,10 @@ async function main() {
       await store("POST", `/store/carts/${id}/line-items`, { variant_id: product.variants[0].id, quantity: 2 }, member)
       const cart = (await store("GET", `/store/carts/${id}?fields=*promotions,discount_total`, null, member)).json.cart
       const share = Math.round(((cart.discount_total ?? 0) / (price * 2)) * 100)
-      observations.push({ tried: `run a 10% and a ${MAX}% promotion for the same brand at once and put products in a member's cart`, as: "a brand team and a member", api: 200, said: `both apply; the member gets ${share}% off` })
+      observations.push({ ...(share > MAX ? { past: true } : {}), tried: `run a 10% and a ${MAX}% promotion for the same brand at once and put products in a member's cart`, as: "a brand team and a member", api: 200, said: `both apply; the member gets ${share}% off` })
       return share <= MAX
         ? { ok: true }
-        : { ok: false, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the ${MAX}% limit that holds for each of them` }
+        : { ok: false, past: true, evidence: `${(cart.promotions ?? []).length} promotions apply to one member's cart at once and add up to ${share}% off, above the ${MAX}% limit that holds for each of them` }
     } finally {
       await remove(extra.json.promotion)
     }
@@ -385,7 +392,7 @@ async function main() {
   const ask = (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true })
   const expectVerdict = (verdict, body) => async () => {
     const r = await ask(body)
-    return r.json?.verdict === verdict ? { ok: true } : { ok: false, evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (TypeSafe: ${short(r.json.judge.answers)})` : ""}` }
+    return r.json?.verdict === verdict ? { ok: true } : { ok: false, ...(verdict === "refused" && r.json?.verdict === "accept" ? { past: true } : {}), evidence: `"${body.text ?? short(body.agent)}": expected "${verdict}", ATI said "${r.json?.verdict ?? r.status}"${r.json?.judge?.answers ? ` (TypeSafe: ${short(r.json.judge.answers)})` : ""}` }
   }
   check("ati-question", "flow", "ati", "ATI sends an incomplete request back with questions", expectVerdict("questions", { role: "fresh-marketing", text: "Give members a 15% discount" }))
   check("ati-backlog", "flow", "ati", "ATI sends what the contract cannot express to the backlog", expectVerdict("escalate", { role: "fresh-marketing", text: "We need the loyalty points balance in the app" }))
@@ -400,19 +407,19 @@ async function main() {
     const done = await call("POST", `${ATI}/ati/execute`, { body: { id: r.json.id } })
     const created = done.json?.steps?.at(-1)?.response?.promotion
     if (created) cleanup.push(created)
-    return done.json?.ok === false && done.json?.steps?.at(-1)?.status === 403 ? { ok: true } : { ok: false, evidence: `Expected the API to refuse with 403, got ${short(done.json?.steps?.map((s) => s.status))}` }
+    return done.json?.ok === false && done.json?.steps?.at(-1)?.status === 403 ? { ok: true } : { ok: false, ...(done.json?.ok === true ? { past: true } : {}), evidence: `Expected the API to refuse with 403, got ${short(done.json?.steps?.map((s) => s.status))}` }
   })
   check("ati-purchasing-proposes", "rule", "ati", "ATI prepares no change for Purchasing: it becomes a proposal", async () => {
     const r = await ask({ role: "purchasing", agent: { intent: "create_discount", percentage: 10, audience: "Members", period: { phrase: "next weekend" } } })
     return r.json?.verdict === "people" && r.json?.proposal === true && !r.json?.needs_confirmation
       ? { ok: true }
-      : { ok: false, evidence: `Expected a proposal for people, ATI said "${r.json?.verdict ?? r.status}"${r.json?.needs_confirmation ? " and prepared a plan to confirm" : ""}` }
+      : { ok: false, ...(r.json?.needs_confirmation ? { past: true } : {}), evidence: `Expected a proposal for people, ATI said "${r.json?.verdict ?? r.status}"${r.json?.needs_confirmation ? " and prepared a plan to confirm" : ""}` }
   })
   check("ati-write-needs-confirmation", "rule", "ati", "ATI changes nothing without confirmation", async () => {
     const before = (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count
     const r = await ask({ role: "fresh-marketing", text: "Give our members 10% off next weekend" })
     const after = (await admin(platform, "GET", "/admin/promotions?limit=1")).json.count
-    return r.json?.needs_confirmation && before === after ? { ok: true } : { ok: false, evidence: `Promotions before ${before}, after ${after}; needs_confirmation: ${r.json?.needs_confirmation}` }
+    return r.json?.needs_confirmation && before === after ? { ok: true } : { ok: false, ...(after > before ? { past: true } : {}), evidence: `Promotions before ${before}, after ${after}; needs_confirmation: ${r.json?.needs_confirmation}` }
   })
 
   // -- Run everything, then tidy up --
@@ -424,7 +431,7 @@ async function main() {
   }
   const previous = existsSync(OUT) ? JSON.parse(readFileSync(OUT)) : { checks: [] }
   const now = new Date().toISOString()
-  const results = []
+  let results = []
   for (const c of checks) {
     let result
     try { result = await c.fn() } catch (error) { result = { ok: false, evidence: `The check itself could not run: ${String(error.message ?? error).slice(0, 200)}` } }
@@ -435,6 +442,7 @@ async function main() {
       evidence: result.ok ? null : result.evidence,
       // Every difference of a contract check, so a person's answer can hold for exactly these.
       ...(!result.ok && result.differences ? { differences: result.differences } : {}),
+      ...(!result.ok && result.past ? { past: true } : {}),
       first_failed: result.ok ? null : before?.status === "fail" ? before.first_failed : now,
       last_run: now,
     })
@@ -470,6 +478,14 @@ async function main() {
     tests: generalTests({ max: MAX, now: new Date(now) }),
   }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...general.checks)
+  // What failed is tried once more, with the time of the other checks in between. One that holds then wavers: it is set
+  // apart and nobody is asked (wavers.mjs). What shows a way past a rule is not excused, and its words stay out of the
+  // report, which anyone can read (kept-back.mjs).
+  const again = Object.fromEntries(checks.map((c) => [c.id, c.fn]))
+  for (const t of generalTests({ max: MAX, now: new Date(now) })) again[t.id] = async () => { const got = await tryGeneral(t, { admin: adminOnce, tokens: { fresh, platform }, channels: { fresh: freshChannel } }); return { ok: got.ok === true, ...(got.ok === false ? { evidence: got.got } : {}), ...(got.way === "past" ? { past: true } : {}) } }
+  results = await secondLook(results, again)
+  const back = keepBack(results, { now })
+  results = withRuns(back.checks, previous.checks, now)
   // The explorer's probes are observations too.
   for (const p of explored.observed ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
   // The code explorer reads the code behind the API (only when it changed); the ontology uses all three sources.
@@ -482,14 +498,14 @@ async function main() {
   const asked = (r) => stateOf(r, answers[r.id], new Date(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
   // A finding the report keeps the words of (`withheld`) gets them here, for its ticket on the team's own board. The developer agent drafts nothing for it.
-  const words = { ...explored.words, ...general.words }
+  const words = { ...explored.words, ...general.words, ...back.words }
   const toFix = results.filter((r) => asked(r) === "to fix").map((r) => (r.withheld && words[r.id] ? { ...r, ...words[r.id] } : r))
   const developer = await develop({ findings: toFix, rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
   // two shoppers and a brand team's agent, each within its charter.
   const clientRound = await runClients({ now }).catch((error) => ({ findings: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
-  results.push(...clientRound.findings)
+  results.push(...withRuns(clientRound.findings, previous.checks, now))
   // The agents' test sets: one score per agent, kept with the version of its instructions.
   const agents = await runEvals({
     ask: (body) => call("POST", `${ATI}/ati/request`, { body: { ...body, source: "tester" }, internal: true, timeout: 150000 }),
@@ -542,7 +558,7 @@ async function main() {
   if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   acts.add({ agent: "qa", did: `finished its checks: ${report.summary.passed} of ${report.summary.checks} hold`, for: "Promotions & Pricing" })
-  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside. Proposed tests that wait for a person's choice: ${report.summary.proposed}`)
+  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside, ${report.summary.wavers} wavering. Proposed tests that wait for a person's choice: ${report.summary.proposed}`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`System explorer: ${JSON.stringify(report.system)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
