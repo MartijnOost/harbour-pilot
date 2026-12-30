@@ -15,7 +15,8 @@ import { currentDraft, teamRules } from "./ontology.mjs"
 import { proposals } from "./developer.mjs"
 import { clients, AGENTS } from "./clients.mjs"
 import { callModel } from "./model.mjs"
-import { answersNow, standing } from "./test-answers.mjs"
+import { answersNow, standing, inFront } from "./test-answers.mjs"
+import { keptNow } from "./proposed-tests.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const AGENT_URL = process.env.AGENT_URL
@@ -108,11 +109,15 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
     const health = json(HEALTH, null)
     const ours = (health?.checks ?? []).filter((c) => c.owner === "Promotions & Pricing")
     // Test first: a failing test is a finding once a person of the team called the test right (test-answers.mjs).
-    const stand = standing(ours, answersNow(), now)
+    const answers = answersNow()
+    const stand = standing(ours, answers, now)
     const open = stand["to fix"]
+    // Tests the QA agent thought up itself: no check, and so no finding, until a person of the team chose (proposed-tests.mjs).
+    const proposed = inFront(keptNow(), answers, new Set((health?.checks ?? []).map((c) => c.id))).filter((t) => t.owner === "Promotions & Pricing")
     if (health) {
       metric("findings_open", "Open findings on our service", open.length, "Failing tests that a person of the team called right, and that are not fixed yet")
       metric("tests_waiting", "Tests that wait for our answer", stand.waiting.length, "Failing tests nobody of the team answered yet: is the test right, is it wrong, or right but not now")
+      metric("tests_proposed", "Proposed tests that wait for our choice", proposed.length, "Tests the QA agent thought up itself. One counts only after a person of the team said that the test is right")
       metric("checks_holding", "Checks that hold", ours.filter((c) => c.status !== "fail").length, "Checks on this team's product that pass")
       if (open.length) metric("oldest_finding", "Oldest open finding", Math.max(...open.map((c) => days(c.first_failed, now))), "Days the oldest finding has been open", "days")
       bars("findings_by_kind", "Open findings by kind", count(open, (c) => c.kind), { rule: "Rule", contract: "Contract", flow: "Flow", meaning: "Meaning" }, "Open findings on this team's product by kind")

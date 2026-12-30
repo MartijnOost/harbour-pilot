@@ -4,23 +4,27 @@
  * A model proposes requests that the rules should refuse. Code runs them with
  * the rights of the team they are sent as. When the API accepts one, the judge
  * (Jev) answers one typed question: does this request break the rules? Code
- * decides: yes → a finding, unsure → for people to look at, no → dropped.
+ * decides: no → dropped; yes or unsure → a proposed test.
  *
- * Every finding is kept and tried again on each run, so it turns into a
- * standing check that closes by itself once the API refuses it.
+ * A proposed test is no check (proposed-tests.mjs). It is tried again on each
+ * run, and a named person of the team says on /ati/tests whether it counts.
+ * Only then it joins the QA agent's checks, as a standing check that closes
+ * by itself once the API refuses it. What a person called wrong is not tried
+ * again, and the model reads the reason so it does not raise the point again.
  *
  * Bounds: only POST /admin/promotions, always as a draft that is not applied
  * automatically, removed at once. One model call per run.
  */
 import { createHash } from "node:crypto"
-import { readFileSync, writeFileSync, existsSync } from "node:fs"
+import { readFileSync, writeFileSync } from "node:fs"
 import { maxPercentage } from "./rules-in-force.mjs"
 import { callModel } from "./model.mjs"
+import { standingOf } from "./test-answers.mjs"
+import { UNSURE, keptFile, readKept, answerOf, record, tidy, takeTurns, titleOf, sentAs, shownWords } from "./proposed-tests.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
 const JEV_URL = process.env.JEV_URL
 const KEY = process.env.JEV_KEY
-const STATE = new URL("./explorer.json", import.meta.url)
 const OWNER = "Promotions & Pricing"
 
 const MAX = maxPercentage() // the limit the team confirmed, or the one built into the API
@@ -85,17 +89,23 @@ function parseProbes(text) {
   return out
 }
 
-async function propose(alreadyTried) {
-  const user = JSON.stringify({ rules: RULES, already_tried: alreadyTried.slice(-60) })
-  const text = process.env.EXPLORER_FIXTURE
-    ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
+const READS = 100 // of what was tried before, the model reads the last ones
+
+/**
+ * Asks the model what else to try. Returns the requests it thought up, how its reply starts when that could not be
+ * read in full (`sample`), and how much of the list was left out when it was longer than the model reads (`cut`).
+ */
+async function propose(alreadyTried, model) {
+  const user = JSON.stringify({ rules: RULES, already_tried: alreadyTried.slice(-READS) })
+  const text = model ? await model(user)
+    : process.env.EXPLORER_FIXTURE ? readFileSync(process.env.EXPLORER_FIXTURE, "utf8")
     : (await callModel({ agent: "api-explorer", system: SYSTEM, user, max_tokens: 6000 })).text
   const list = parseProbes(text)
-  propose.sample = Array.isArray(list) && list.length >= 5 ? null : text.slice(0, 500)
-  return (Array.isArray(list) ? list : [])
+  const probes = (Array.isArray(list) ? list : [])
     .filter((p) => p && typeof p.claim === "string" && ["fresh", "market", "partner"].includes(p.role) && p.body && typeof p.body === "object" && JSON.stringify(p.body).length < 4000)
     .slice(0, 5)
     .map((p) => ({ claim: p.claim.trim().slice(0, 220), role: p.role, body: p.body }))
+  return { probes, sample: Array.isArray(list) && list.length >= 5 ? null : text.slice(0, 500), cut: alreadyTried.length > READS ? { read: READS, of: alreadyTried.length } : null }
 }
 
 /** Probability that the request breaks the rules, from the judge. */
@@ -120,12 +130,20 @@ async function breaksRules(probe) {
   return p
 }
 
-export async function explore({ admin, remove, tokens, ids, iso, tried, now, rules }) {
+/**
+ * One run. `answers` are the answers of named people that count now (test-answers.mjs), by the id of the test.
+ * `file`, `model` and `judge` are there for a test: the file it keeps, and stand-ins for the model and TypeSafe.
+ */
+export async function explore({ admin, remove, tokens, ids, iso, tried, now, rules, answers = {}, file = keptFile(), model = null, judge = breaksRules }) {
   // What the team confirmed joins the built-in rules as the reference.
   for (const rule of rules ?? []) if (!RULES.includes(rule)) RULES.push(rule)
-  if (!AGENT_URL && !process.env.EXPLORER_FIXTURE) return { checks: [], stats: null }
-  const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : { probes: [] }
-  const stats = { proposed: 0, refused: 0, accepted: 0, findings: 0, to_people: 0, dropped: 0, error: null }
+  if (!model && !AGENT_URL && !process.env.EXPLORER_FIXTURE) return { checks: [], stats: null }
+  let state = readKept(file)
+  // How many requests the model thought up, and what became of the ones that were sent.
+  const stats = { thought_up: 0, refused: 0, accepted: 0, no_answer: 0, new_tests: 0, dropped: 0, error: null }
+  const observed = []
+  let sample = null
+  const is = (probe) => standingOf(answers[probe.id])
   let n = 0
 
   const fill = (value, role) => {
@@ -157,54 +175,65 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now, rul
   }
   const idOf = (probe) => "explore-" + createHash("sha1").update(JSON.stringify([probe.role, probe.body])).digest("hex").slice(0, 10)
 
-  // 1. Earlier findings are tried again: they are standing checks now.
+  // 1. What was found before is tried again, except what a person called no test.
   for (const probe of state.probes) {
-    try {
-      const status = await send(probe)
-      probe.open = status < 300
-      probe.last_status = status
-    } catch { /* keep the previous state when the API cannot be reached */ }
+    if (is(probe) === "not a test") continue
+    try { record(probe, await send(probe), now) } catch { /* keep what was known when the API cannot be reached */ }
   }
+  // A proposed test the API refuses by now is no question any more.
+  state = tidy(state, answers)
 
-  // 2. New probes from the model.
+  // 2. New probes from the model. It reads what was tried before, and why a person called something no finding.
   try {
-    const proposals = await propose([...tried, ...state.probes.map((p) => p.claim)])
-    stats.proposed = proposals.length
-    if (propose.sample) stats.unreadable_reply_starts = propose.sample
-    for (const probe of proposals) {
+    const words = (p) => (is(p) === "not a test" && answers[p.id].reason ? `${p.claim} (a person of the team said this is no finding: ${answers[p.id].reason})` : p.claim)
+    const thought = await propose([...tried, ...state.closed, ...state.probes.map(words)], model)
+    stats.thought_up = thought.probes.length
+    // The model read only the last of a longer list: said here, so it is in the log and in the report.
+    if (thought.cut) stats.already_tried = thought.cut
+    // A reply that could not be read in full: the report says that it happened, the page behind the sign-in how it starts.
+    if (thought.sample) { stats.reply_unreadable = true; sample = thought.sample }
+    for (const probe of thought.probes) {
       const id = idOf(probe)
       if (state.probes.some((p) => p.id === id)) continue
       const status = await send(probe)
       // What was tried and what the API said, so people can read along.
-      stats.last_probes = [...(stats.last_probes ?? []), { claim: probe.claim, sent_as: probe.role, api: status, said: String(send.message ?? "").slice(0, 140) }]
-      if (status >= 300) { stats.refused++; continue }
+      const seen = { claim: probe.claim, sent_as: probe.role, api: status, said: String(send.message ?? "").slice(0, 140) }
+      observed.push(seen)
+      const answer = answerOf(status)
+      // A shop that is down or busy says nothing about the request: it is not kept, and the model may think it up again.
+      if (answer === "unknown") { stats.no_answer++; seen.became = "no clear answer from the shop"; continue }
+      if (answer === "refused") { stats.refused++; seen.became = "refused by the shop"; continue }
       stats.accepted++
-      const p = await breaksRules(probe)
-      stats.last_probes.at(-1).judge = p
-      if (p >= 0.7) {
-        stats.findings++
-        state.probes.push({ id, ...probe, p, first_found: now, open: true, last_status: status })
-      } else if (p > 0.3) {
-        stats.to_people++
-        state.to_people = [...(state.to_people ?? []), { id, ...probe, p, at: now }].slice(-30)
-      } else stats.dropped++
+      seen.became = "not kept: TypeSafe did not answer"
+      const p = await judge(probe)
+      seen.judge = p
+      if (p > UNSURE) {
+        stats.new_tests++
+        seen.became = "a proposed test"
+        state.probes.push({ id, ...probe, p, first_found: now, open: true, last_status: status, last_tried: now, seen: 1, since: now })
+      } else { stats.dropped++; seen.became = "within the rules, says TypeSafe" }
     }
   } catch (error) {
     stats.error = String(error.message ?? error).slice(0, 160)
   }
-  writeFileSync(STATE, JSON.stringify(state, null, 1))
+  state = tidy(state, answers)
+  const turns = takeTurns(state, answers, now)
+  writeFileSync(file, JSON.stringify({ ...state, last_run: { at: now, tried: observed, ...(sample ? { reply_starts: sample } : {}) } }, null, 1))
 
-  const checks = state.probes.map((probe) => ({
+  // Only what a named person chose is a check.
+  const checks = state.probes.filter((probe) => is(probe) === "counts").map((probe) => ({
     id: probe.id,
     kind: "rule",
     owner: OWNER,
-    title: `Explored: ${probe.claim}`.slice(0, 160),
+    title: titleOf(probe.claim),
     status: probe.open ? "fail" : "pass",
     evidence: probe.open
-      ? `Found while exploring. Sent as the ${probe.role === "partner" ? "partner" : `Harbour ${probe.role[0].toUpperCase()}${probe.role.slice(1)} team`}: ${JSON.stringify(probe.body).slice(0, 260)}. The API accepted it (${probe.last_status}); TypeSafe says it breaks the rules (p=${probe.p.toFixed(2)}).`
+      ? `A test the QA agent proposed and a named person chose. Sent as ${sentAs(probe.role)}: ${JSON.stringify(probe.body).slice(0, 260)}. The shop accepted it (${probe.last_status}).`
       : null,
-    first_failed: probe.open ? probe.first_found : null,
+    first_failed: probe.open ? probe.since ?? probe.first_found : null,
     last_run: now,
   }))
-  return { checks, stats, to_people: (state.to_people ?? []).length }
+  // The report is open to anyone: it gets the numbers, and the words only of a request the API refused.
+  const last_probes = observed.map(({ became: _, ...p }) => ({ ...p, claim: shownWords(p.claim, p.api) }))
+  return { checks, stats: { ...stats, last_probes }, observed, proposed: turns.asked, in_turn: turns.in_turn }
 }

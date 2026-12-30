@@ -17,6 +17,10 @@
  *
  * The QA agent's report is open to anyone (/ati/health). It says for a failing check where it stands and nothing
  * of who answered or why: names and reasons are on the page /ati/tests, which takes a sign-in with a role.
+ *
+ * A test the QA agent thought up itself is a proposed test (proposed-tests.mjs): it is no check until a person
+ * answered. The same three answers, the same people, on the same page. "Right" and "not now" make it count from
+ * the next run; "wrong" ends it.
  */
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -72,6 +76,11 @@ export const answersNow = ({ file = answersFile(), given = givenAnswers() } = {}
 const accepted = (answer, d) => (answer.accepts ?? []).includes(d)
 const limited = (answer) => Array.isArray(answer.accepts)
 const named = (check) => Array.isArray(check.differences) && check.differences.length > 0
+
+/** What a test the QA agent thought up itself is, by a person's answer: "proposed" until there is one, then "counts" or "not a test". */
+export const standingOf = (answer) => (!valid(answer) || !answer.said ? "proposed" : answer.said === "wrong" ? "not a test" : "counts")
+/** The proposed tests that are in front of people now: the system still does it, their turn has come, and nobody answered. `known` are the ids of the report's checks. */
+export const inFront = (kept, answers = {}, known = new Set()) => (kept?.tests ?? []).filter((k) => !known.has(k.id) && k.open && k.asked_at && standingOf(answers[k.id]) === "proposed")
 
 /** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked" or "set aside". */
 export function stateOf(check, answer, now = new Date()) {
@@ -138,6 +147,15 @@ export function makeTestAnswers({ file = answersFile(), given = givenAnswers(), 
       const holdsFor = said === "wrong" && Array.isArray(check.differences) && check.differences.length ? check.differences.slice(0, MOST) : null
       const entry = { said, by: person.name, how: "signed in", at: now().toISOString(), ...(why ? { reason: why } : {}), ...(said === "later" ? { until } : {}), ...(holdsFor ? { accepts: holdsFor } : {}), title: clip(check.title, 200), owner: clip(check.owner, 60) }
       if (!keep(check.id, entry, ANSWERS[said])) return wrong(500, "Your answer could not be kept on this server, so nothing changed.")
+      // A proposed test is no check yet: the answer says whether it becomes one.
+      if (check.proposed === true) return {
+        status: 200, message: `Recorded: ${ANSWERS[said].toLowerCase()}.`,
+        done: {
+          right: ["The test counts from the QA agent's next run.", "What it found is then a finding to fix."],
+          wrong: ["The test is dropped: it is not tried again and not proposed again.", "Your reason is kept with it."],
+          later: [`The test counts from the QA agent's next run, and is parked until ${until}.`, "On that day it is asked again."],
+        }[said],
+      }
       return {
         status: 200, message: `Recorded: ${ANSWERS[said].toLowerCase()}.`,
         done: {
@@ -160,44 +178,90 @@ export function makeTestAnswers({ file = answersFile(), given = givenAnswers(), 
   }
 }
 
-/** What the page shows: every failing check with where it stands, and what holds. For who signed in. */
-export function testsView({ health = null, answers = {}, history = [], now = new Date(), names = true } = {}) {
+/** The test an answer is about: a check of the QA agent's last report, or a proposed test that is in front of people. */
+export function askedTest(id, health, view) {
+  const check = (health?.checks ?? []).find((c) => c.id === id)
+  if (check) return check
+  const t = (view?.proposed ?? []).find((x) => x.id === id)
+  return t ? { id: t.id, kind: t.kind, owner: t.owner, title: t.title, status: "fail", proposed: true } : null
+}
+
+/**
+ * What the page shows: every failing check with where it stands, what holds, and the tests the QA agent proposes.
+ * For who signed in. `kept` is what the QA agent thought up itself (keptNow in proposed-tests.mjs).
+ */
+export function testsView({ health = null, answers = {}, history = [], now = new Date(), names = true, kept = null } = {}) {
   const checks = Array.isArray(health?.checks) ? health.checks : []
   // Where the page is read without a sign-in (a guest copy), it says that a person answered, not who (as the log of acts does).
   const by_ = (name) => names ? name : "A named person"
-  const failing = checks.filter((c) => c.status === "fail").map((c) => {
+  // What a proposed test is stays with people who are signed in. A page that is read without a sign-in says how many there are.
+  const own = new Map((names ? kept?.tests ?? [] : []).map((k) => [k.id, k]))
+  const daysSince = (at) => (at && !Number.isNaN(Date.parse(at)) ? Math.max(0, Math.floor((now - new Date(at)) / DAY)) : null)
+  const shown = (c) => {
     const a = valid(answers[c.id]) && answers[c.id].said ? answers[c.id] : null
     const asked = again(c, valid(answers[c.id]) ? { ...answers[c.id], by: by_(answers[c.id].by) } : answers[c.id], now)
     return {
       id: c.id, kind: c.kind, owner: c.owner, title: c.title, seen: clip(c.evidence, 700), since: c.first_failed ?? null,
-      days: c.first_failed && !Number.isNaN(Date.parse(c.first_failed)) ? Math.max(0, Math.floor((now - new Date(c.first_failed)) / DAY)) : null,
+      days: daysSince(c.first_failed),
       state: stateOf(c, answers[c.id], now),
+      // The question in its five parts, for a test the QA agent thought up itself.
+      ...(own.get(c.id)?.parts ? { parts: own.get(c.id).parts } : {}),
       ...(a ? { answer: { said: a.said, by: by_(a.by), how: names ? a.how : String(a.how).replace(/entered by .+ with a pull request/, "entered with a pull request"), at: a.at, ...(a.reason ? { reason: a.reason } : {}), ...(a.until ? { until: a.until } : {}), ...(limited(a) ? { holds_for: a.accepts } : {}) } } : {}),
       ...(asked ? { again: asked } : {}),
     }
-  })
+  }
+  const known = new Set(checks.map((c) => c.id))
+  // What the QA agent thought up itself and its last report does not hold: a proposed test, or one that just got its answer.
+  const beside = [...own.values()].filter((k) => !known.has(k.id))
+  const as = (k) => ({ id: k.id, kind: k.kind, owner: k.owner, title: k.title, status: "fail", evidence: null, first_failed: null })
+  const front = inFront(kept, answers, known)
+  const proposed = (names ? front : []).map((k) => ({ ...shown(as(k)), state: "proposed", since: k.asked_at, days: daysSince(k.asked_at), sure: k.sure })).sort((a, b) => b.sure - a.sure || String(a.since).localeCompare(String(b.since)))
+  const chosen = beside.filter((k) => k.open && standingOf(answers[k.id]) === "counts").map((k) => ({ ...shown(as(k)), not_in_report: true, note: "It counts from the QA agent's next run." }))
+  const ended = beside.filter((k) => standingOf(answers[k.id]) === "not a test").map((k) => ({ ...shown(as(k)), not_in_report: true, note: "A proposed test that a person called wrong is not tried again." }))
+  const failing = [...checks.filter((c) => c.status === "fail").map(shown), ...chosen, ...ended]
   const by = (state) => failing.filter((f) => f.state === state)
   const waiting = by("waiting").sort((a, b) => (b.days ?? 0) - (a.days ?? 0))
+  const open = [...waiting, ...proposed]
   return {
-    run_at: health?.run_at ?? null, checks: checks.length, holds: checks.length - failing.length,
-    waiting, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"),
-    oldest_days: waiting.length ? waiting[0].days : null,
+    run_at: health?.run_at ?? null, checks: checks.length, holds: checks.filter((c) => c.status !== "fail").length,
+    waiting, proposed, proposed_hidden: front.length - proposed.length, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"),
+    // Proposed tests that are not shown yet: the system did it once so far, or this week's new ones are out.
+    in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length, per_week: kept?.per_week ?? null,
+    oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
     holding: checks.filter((c) => c.status !== "fail").map((c) => ({ title: c.title, owner: c.owner })),
+    explored: names ? kept?.last_run ?? null : null,
     history: history.map((h) => ({ at: h.at, by: by_(h.by), id: h.id, title: h.title, did: names ? h.did : String(h.did ?? "").replace(/, by .+$/, "") })),
   }
+}
+
+/**
+ * The numbers the control room shows. What waits for an answer: failing checks and proposed tests together. Where the
+ * other failing checks stand counts the checks of the report only, so it adds up with "x of y checks hold".
+ */
+export function testsCount(view) {
+  const inReport = (list = []) => list.filter((t) => !t.not_in_report).length
+  return { waiting: (view?.waiting?.length ?? 0) + (view?.proposed?.length ?? 0) + (view?.proposed_hidden ?? 0), oldest_days: view?.oldest_days ?? null, to_fix: inReport(view?.to_fix), parked: inReport(view?.parked), set_aside: inReport(view?.set_aside) }
 }
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 const when = (at) => `${esc(String(at ?? "").slice(0, 16).replace("T", " "))} UTC`
 const ABOUT = { contract: "the contract", rule: "a rule", flow: "what a user does", meaning: "what the team means" }
-const PILL = { waiting: ["amber", "Waits for an answer"], "to fix": ["line", "To fix"], parked: ["grey", "Parked"], "set aside": ["grey", "Set aside"] }
+const PILL = { waiting: ["amber", "Waits for an answer"], proposed: ["amber", "Proposed test"], "to fix": ["line", "To fix"], parked: ["grey", "Parked"], "set aside": ["grey", "Set aside"] }
 const SAID = { right: "the test is right", wrong: "the test is wrong", later: "right, but not now" }
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 function itemHtml(t, { tomorrow, lastDay }) {
   const id = esc(t.id)
   const [colour, word] = PILL[t.state]
-  const about = [esc(t.owner), ABOUT[t.kind] ? `about ${ABOUT[t.kind]}` : "", t.since ? `fails since ${esc(String(t.since).slice(0, 10))}${t.days ? `, ${plural(t.days, "day", "days")}` : ""}` : ""].filter(Boolean).join(" · ")
+  const about = [esc(t.owner), ABOUT[t.kind] ? `about ${ABOUT[t.kind]}` : "", t.since ? `${t.state === "proposed" ? "proposed on" : "fails since"} ${esc(String(t.since).slice(0, 10))}${t.days ? `, ${plural(t.days, "day", "days")}` : ""}` : ""].filter(Boolean).join(" · ")
+  // A test the QA agent thought up itself is a question in five parts: the situation, one action, what must follow, what happened, and why.
+  const parts = t.parts ? `<dl class="parts">
+<dt>Situation</dt><dd>${esc(t.parts.situation)}</dd>
+<dt>Action</dt><dd>${esc(t.parts.action)}<pre tabindex="0">${esc(t.parts.request)}</pre>${t.parts.stands_for?.length ? `<span class="tiny muted">${t.parts.stands_for.map(esc).join(" ")}</span>` : ""}</dd>
+<dt>Must follow</dt><dd>${esc(t.parts.must_follow)}</dd>
+<dt>What happened</dt><dd>${esc(t.parts.happened)}</dd>
+<dt>Why this must hold</dt><dd>${esc(t.parts.why)}</dd>
+</dl>` : ""
   const answered = t.answer && t.state !== "waiting"
     ? `<div class="answered"><p><strong>${esc(t.answer.by)}: ${SAID[t.answer.said]}.</strong> <span class="muted">${when(t.answer.at)}, ${esc(t.answer.how)}.</span></p>${t.answer.until ? `<p>Parked until ${esc(t.answer.until)}.</p>` : ""}${t.answer.reason ? `<p><span class="muted">Reason: </span>${esc(t.answer.reason)}</p>` : ""}${t.answer.holds_for?.length ? `<details><summary class="small">What this answer holds for</summary><ul class="notes">${t.answer.holds_for.map((d) => `<li>${esc(d)}</li>`).join("")}</ul><p class="tiny muted">A difference that is not in this list is a new question.</p></details>` : ""}</div>
 <div class="acts"><button class="btn plain" type="button" data-say="back" data-id="${id}">Take this answer back</button></div>`
@@ -207,14 +271,18 @@ function itemHtml(t, { tomorrow, lastDay }) {
   return `<article class="item" id="t-${id}">
 <div class="meta"><span class="pill ${colour}">${word}</span><span class="muted">${about}</span></div>
 <h3>${esc(t.title)}</h3>
-${t.seen ? `<p><span class="muted">What the QA agent saw: </span>${esc(t.seen)}</p>` : ""}
+${parts || (t.seen ? `<p><span class="muted">What the QA agent saw: </span>${esc(t.seen)}</p>` : "")}
+${t.note ? `<p class="muted">${esc(t.note)}</p>` : ""}
 ${answered}
 <p id="said-${id}" class="said" role="status" hidden></p>
 </article>`
 }
 
 export function testsPage(view, { style = "", nonce = "", now = new Date() } = {}) {
-  const n = view.waiting.length
+  const hidden = view.proposed_hidden ?? 0
+  const n = view.waiting.length + (view.proposed?.length ?? 0) + hidden
+  const turn = view.in_turn ?? 0
+  const tried = view.explored?.tried ?? []
   const days = { tomorrow: day(now.getTime() + DAY), lastDay: day(now.getTime() + 365 * DAY) }
   const part = (title, sub, list, none) => `<section class="card" style="margin-top:14px"><h2>${title}</h2><p class="sub">${sub}</p>
 ${list.length ? `<div class="items">\n${list.map((t) => itemHtml(t, days)).join("\n")}\n</div>` : `<p class="muted">${none}</p>`}
@@ -222,19 +290,22 @@ ${list.length ? `<div class="items">\n${list.map((t) => itemHtml(t, days)).join(
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Tests · Harbour</title><style>${style}
-input[type=date]{display:block;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;color-scheme:dark}details{margin-top:14px}summary{cursor:pointer}.item h3{margin-bottom:8px}.said ul{margin:6px 0 8px;padding-left:18px}</style></head>
+input[type=date]{display:block;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;color-scheme:dark}details{margin-top:14px}summary{cursor:pointer}.item h3{margin-bottom:8px}.said ul{margin:6px 0 8px;padding-left:18px}
+dl.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:6px 14px}dl.parts dt{color:#9aa8a1}dl.parts dd{margin:0;min-width:0}dl.parts pre{margin:6px 0;padding:10px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb;overflow:auto;max-height:18rem;font-size:.85rem;white-space:pre}@media(max-width:640px){dl.parts{grid-template-columns:1fr}}</style></head>
 <body><div class="page">
 <header class="top"><div><span class="brand">Tests</span><span class="muted">Harbour · what the QA agent found, and what the team says of it</span></div>
 <div class="me"><span id="who" class="small soft">Not signed in.</span> <a class="small" href="/ati/control">Control room</a> <a class="small" href="/ati/desk">Rules desk</a> <a class="small" href="/ati/signin?to=/ati/tests">Sign in or out</a></div></header>
 <section class="card agent"><p class="label">Test first</p>
 <h1>${n === 0 ? "No test waits for an answer" : n === 1 ? "1 test waits for an answer" : `${n} tests wait for an answer`}</h1>
-<p class="soft">${view.run_at ? `The QA agent's last run, ${when(view.run_at)}: ${esc(view.holds)} of ${esc(view.checks)} checks hold.` : "The QA agent has not run on this server yet."} A test that fails is a question first. One named person of the team that owns the part says whether the test is right. Only then it is a finding.</p></section>
+<p class="soft">${view.run_at ? `The QA agent's last run, ${when(view.run_at)}: ${esc(view.holds)} of ${esc(view.checks)} checks hold.` : "The QA agent has not run on this server yet."} A test that fails is a question first. One named person of the team that owns the part says whether the test is right. Only then it is a finding. A test the QA agent thought up itself counts only after that answer.</p></section>
 ${part("Waiting for an answer", "Each of these fails today. <strong>The test is right:</strong> it stays, and what it found is to be fixed. <strong>The test is wrong:</strong> it is set aside with your reason, and the test is changed or dropped. <strong>Right, but not now:</strong> it is parked until the day you choose, and asked again on that day.", view.waiting, "Nothing waits.")}
+${part("Proposed tests", `The QA agent thought these up itself: each is a request the rules should refuse, and the shop accepted it on two runs in a row. A proposed test is not one of the checks until one of you answers. <strong>The test is right:</strong> it counts from the next run, and what it found is to be fixed. <strong>The test is wrong:</strong> it is dropped with your reason, not tried again and not proposed again. <strong>Right, but not now:</strong> it counts, and is parked until the day you choose. A proposed test the shop refuses at a later run leaves this page by itself.${turn ? ` <strong>${turn} more ${turn === 1 ? "waits its turn" : "wait their turn"}.</strong> A proposed test is shown once the shop did the same on two runs in a row, and at most ${esc(view.per_week ?? 5)} new ones a week.` : ""}`, view.proposed ?? [], hidden ? `${plural(hidden, "proposed test waits", "proposed tests wait")} for an answer. What a proposed test is shows only to people who are signed in, and this page is read without a sign-in.` : "Nothing is proposed.")}
 ${part("To fix", "A person said these tests are right. They stay here until the system does what they say. The developer agent drafts a ticket for a finding about a rule of Promotions &amp; Pricing.", view.to_fix, "Nothing.")}
 ${part("Parked", "Right, but not now. Each is asked again on its day.", view.parked, "Nothing.")}
 ${part("Set aside", "A person said these tests are wrong. They do not count as failing. The reason is kept, so the same point is not raised again.", view.set_aside, "Nothing.")}
 <section class="card" style="margin-top:14px"><h2>${plural(view.holds, "check holds", "checks hold")}</h2>
 ${view.holding.length ? `<details><summary>Show them</summary><ul class="notes">${view.holding.map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.owner)}</span></li>`).join("")}</ul></details>` : ""}
+${tried.length || view.explored?.reply_starts ? `<details><summary>What the QA agent tried in its last run</summary><p class="sub">Requests it thought up and sent as a draft${view.explored.at ? `, ${when(view.explored.at)}` : ""}. Most are refused, as they should be.</p><ul class="notes">${tried.map((x) => `<li>${esc(x.claim)} <span class="muted">· as ${esc(x.as)} · answer ${esc(x.api)} · ${esc(x.became ?? "")}${x.became && x.became !== "refused by the shop" && typeof x.sure === "number" ? ` (${Math.round(x.sure * 100)}% that it breaks a rule)` : ""}</span></li>`).join("")}</ul>${view.explored.reply_starts ? `<p class="small"><span class="muted">The model's reply could not be read in full. It starts: </span>${esc(view.explored.reply_starts)}</p>` : ""}</details>` : ""}
 ${view.history.length ? `<details><summary>The last answers</summary><ul class="notes">${view.history.map((h) => `<li>${when(h.at)} · ${esc(h.by)}: ${esc(String(h.did ?? "").toLowerCase())} · ${esc(h.title || h.id)}</li>`).join("")}</ul></details>` : ""}
 </section></div>
 <script nonce="${esc(nonce)}">

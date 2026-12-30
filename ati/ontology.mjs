@@ -87,8 +87,9 @@ export function confirmed() {
 export async function draftOntology({ spec, observations, code, now }) {
   const things = fromContract(spec)
   // The fingerprint ignores wording and codes that differ on every run: only what was tried and how the API reacted counts.
-  // Probes the explorer invents change every hour; they only count here once the API accepted one.
-  const behaviour = observations.filter((o) => !o.explored || o.api < 300).map((o) => [o.tried, o.as, o.api]).sort()
+  // Requests the explorer thinks up change every hour, so they do not count here. One the API accepted does not come
+  // here at all: it is a proposed test, a question to the team on the page with the tests (proposed-tests.mjs).
+  const behaviour = observations.filter((o) => !o.explored).map((o) => [o.tried, o.as, o.api]).sort()
   const based_on = createHash("sha1").update(JSON.stringify([VERSION, things, behaviour, code?.based_on ?? null])).digest("hex").slice(0, 12)
   const previous = existsSync(DRAFT) ? JSON.parse(readFileSync(DRAFT, "utf8")) : null
   if (previous?.based_on === based_on) return { redrafted: false, based_on }
