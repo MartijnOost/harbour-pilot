@@ -463,7 +463,9 @@ async function main() {
   results.push(...meaningFindings(now))
   const asked = (r) => stateOf(r, answers[r.id], new Date(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
-  const developer = await develop({ findings: results.filter((r) => asked(r) === "to fix"), rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
+  // A finding the report keeps the words of (`withheld`) gets them here, for its ticket on the team's own board. The developer agent drafts nothing for it.
+  const toFix = results.filter((r) => asked(r) === "to fix").map((r) => (r.withheld && explored.words?.[r.id] ? { ...r, ...explored.words[r.id] } : r))
+  const developer = await develop({ findings: toFix, rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
   // two shoppers and a brand team's agent, each within its charter.

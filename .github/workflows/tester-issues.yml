@@ -14,11 +14,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - name: Get the code
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # A plain clone: this repository uses SHA-256 object names, which the checkout action cannot fetch.
+          # Always main: the script that writes to the issues is the one that was merged.
+          git clone -q --depth 1 "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Bring the issues in line with the QA agent's report
+        working-directory: repo
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: node .github/scripts/tester-issues.mjs

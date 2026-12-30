@@ -9,7 +9,8 @@
  * A proposed test is no check (proposed-tests.mjs). It is tried again on each
  * run, and a named person of the team says on /ati/tests whether it counts.
  * Only then it joins the QA agent's checks, as a standing check that closes
- * by itself once the API refuses it. What a person called wrong is not tried
+ * by itself once the API refuses it. Until it does, the report says that there
+ * is a finding and not what it is. What a person called wrong is not tried
  * again, and the model reads the reason so it does not raise the point again.
  *
  * Bounds: only POST /admin/promotions, always as a draft that is not applied
@@ -20,7 +21,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { maxPercentage } from "./rules-in-force.mjs"
 import { callModel } from "./model.mjs"
 import { standingOf } from "./test-answers.mjs"
-import { UNSURE, keptFile, readKept, answerOf, record, tidy, takeTurns, titleOf, sentAs, shownWords } from "./proposed-tests.mjs"
+import { UNSURE, FINDING, FINDING_SEEN, keptFile, readKept, answerOf, record, tidy, takeTurns, titleOf, sentAs, shownWords } from "./proposed-tests.mjs"
 
 const AGENT_URL = process.env.AGENT_URL
 const JEV_URL = process.env.JEV_URL
@@ -220,20 +221,26 @@ export async function explore({ admin, remove, tokens, ids, iso, tried, now, rul
   const turns = takeTurns(state, answers, now)
   writeFileSync(file, JSON.stringify({ ...state, last_run: { at: now, tried: observed, ...(sample ? { reply_starts: sample } : {}) } }, null, 1))
 
-  // Only what a named person chose is a check.
-  const checks = state.probes.filter((probe) => is(probe) === "counts").map((probe) => ({
+  // Only what a named person chose is a check. While the shop accepts its request it is a finding, and the report,
+  // which is open to anyone, says that and nothing of what it is. Its words go with this run only (`words`), for the
+  // ticket on the team's own board.
+  const chosen = state.probes.filter((probe) => is(probe) === "counts")
+  const words = Object.fromEntries(chosen.filter((probe) => probe.open).map((probe) => [probe.id, {
+    title: titleOf(probe.claim),
+    evidence: `A test the QA agent proposed and a named person chose. Sent as ${sentAs(probe.role)}: ${JSON.stringify(probe.body).slice(0, 260)}. The shop accepted it (${probe.last_status}).`,
+  }]))
+  const checks = chosen.map((probe) => ({
     id: probe.id,
     kind: "rule",
     owner: OWNER,
-    title: titleOf(probe.claim),
+    title: probe.open ? FINDING : titleOf(probe.claim),
     status: probe.open ? "fail" : "pass",
-    evidence: probe.open
-      ? `A test the QA agent proposed and a named person chose. Sent as ${sentAs(probe.role)}: ${JSON.stringify(probe.body).slice(0, 260)}. The shop accepted it (${probe.last_status}).`
-      : null,
+    evidence: probe.open ? FINDING_SEEN : null,
+    ...(probe.open ? { withheld: true } : {}),
     first_failed: probe.open ? probe.since ?? probe.first_found : null,
     last_run: now,
   }))
   // The report is open to anyone: it gets the numbers, and the words only of a request the API refused.
   const last_probes = observed.map(({ became: _, ...p }) => ({ ...p, claim: shownWords(p.claim, p.api) }))
-  return { checks, stats: { ...stats, last_probes }, observed, proposed: turns.asked, in_turn: turns.in_turn }
+  return { checks, words, stats: { ...stats, last_probes }, observed, proposed: turns.asked, in_turn: turns.in_turn }
 }

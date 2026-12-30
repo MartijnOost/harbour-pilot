@@ -34,6 +34,14 @@ export const keptFile = () => process.env.EXPLORER_FILE || fileURLToPath(new URL
 const ownerOf = (p) => p.owner ?? OWNER
 const whole = (p) => !!p && typeof p === "object" && typeof p.id === "string" && !!p.id && typeof p.claim === "string" && Object.hasOwn(SENDER, p.role) && !!p.body && typeof p.body === "object" && typeof p.p === "number"
 
+/**
+ * In the report, in place of a proposed test that a named person called right, while the shop still accepts its
+ * request (Martijn, 30 Dec 2026). Anyone may know that there is a finding, and nothing of what it is: its words would
+ * tell how to get past a rule. Everything that is made from the report follows: the public issue, the site, the
+ * dashboards. Once the shop refuses the request, its words are for anyone again.
+ */
+export const FINDING = "A finding from a test the QA agent proposed. What it is shows only to people who are signed in, until the shop refuses the request."
+export const FINDING_SEEN = "The shop accepted a request that a named person of the team says it must refuse. The request is on the page with the tests, for people who are signed in."
 /** In the report, in place of the words of a request the system accepted. */
 export const WITHHELD = "A request the shop accepted. What it was is on the page with the tests, until a named person has looked at it."
 /** And of one the system gave no clear answer to: it may accept it at the next try. */

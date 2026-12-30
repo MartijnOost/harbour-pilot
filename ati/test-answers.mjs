@@ -196,12 +196,14 @@ export function testsView({ health = null, answers = {}, history = [], now = new
   const by_ = (name) => names ? name : "A named person"
   // What a proposed test is stays with people who are signed in. A page that is read without a sign-in says how many there are.
   const own = new Map((names ? kept?.tests ?? [] : []).map((k) => [k.id, k]))
+  const thoughtUp = new Set((kept?.tests ?? []).map((k) => k.id))
   const daysSince = (at) => (at && !Number.isNaN(Date.parse(at)) ? Math.max(0, Math.floor((now - new Date(at)) / DAY)) : null)
   const shown = (c) => {
     const a = valid(answers[c.id]) && answers[c.id].said ? answers[c.id] : null
     const asked = again(c, valid(answers[c.id]) ? { ...answers[c.id], by: by_(answers[c.id].by) } : answers[c.id], now)
     return {
-      id: c.id, kind: c.kind, owner: c.owner, title: c.title, seen: clip(c.evidence, 700), since: c.first_failed ?? null,
+      // Of a finding the report keeps the words of, people who are signed in read them here.
+      id: c.id, kind: c.kind, owner: c.owner, title: c.withheld && own.get(c.id)?.title ? own.get(c.id).title : c.title, seen: clip(c.evidence, 700), since: c.first_failed ?? null,
       days: daysSince(c.first_failed),
       state: stateOf(c, answers[c.id], now),
       // The question in its five parts, for a test the QA agent thought up itself.
@@ -230,7 +232,8 @@ export function testsView({ health = null, answers = {}, history = [], now = new
     oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
     holding: checks.filter((c) => c.status !== "fail").map((c) => ({ title: c.title, owner: c.owner })),
     explored: names ? kept?.last_run ?? null : null,
-    history: history.map((h) => ({ at: h.at, by: by_(h.by), id: h.id, title: h.title, did: names ? h.did : String(h.did ?? "").replace(/, by .+$/, "") })),
+    // An answer keeps the title of its test. Of a test the QA agent thought up, that title is its request: not for a page that is read without a sign-in.
+    history: history.map((h) => ({ at: h.at, by: by_(h.by), id: h.id, title: !names && thoughtUp.has(h.id) ? "A test the QA agent proposed" : h.title, did: names ? h.did : String(h.did ?? "").replace(/, by .+$/, "") })),
   }
 }
 
