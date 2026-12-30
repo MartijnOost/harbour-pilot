@@ -1,0 +1,7 @@
+{
+  "about": "How many faults, planted on purpose in the rules of a stand-in for the shop, the QA agent's tests notice (ati/planted-faults.mjs). A test holds these numbers to what is measured.",
+  "measured_on": "2026-12-30",
+  "faults": 37,
+  "caught": 37,
+  "of_which_by_checks_written_by_hand": 4
+}

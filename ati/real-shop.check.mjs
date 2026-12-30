@@ -113,12 +113,13 @@ try {
   // A test may fail here on both: whether it counts is a person's answer, not this job's. What this job holds is that
   // the unit tests, which run on the stand-in, say of every test what the real shop would say.
   const max = maxPercentage()
+  const ids = { members, products: ((await admin(tokens.platform, "GET", "/admin/products?limit=2&fields=id&order=created_at")).json?.products ?? []).map((p) => p.id) }
   const promotionsCopy = promotionShop({ max })
   const outcome = (got) => (got.ok === true ? "it holds" : got.ok === false ? `it fails (${got.way === "past" ? "the shop did what must be refused" : "the shop refused what must be done"}): ${got.got}` : `no clear answer: ${got.got}`)
   let hold = 0
   const general = generalTests({ max, now: new Date() })
   for (const t of general) {
-    const onReal = await tryGeneral(t, { admin, tokens, channels, again: { tries: 3, pause: 2000 } })
+    const onReal = await tryGeneral(t, { admin, tokens, channels, ids, again: { tries: 3, pause: 2000 } })
     const onCopy = await tryGeneral(t, { ...promotionsCopy, again: { tries: 2, pause: 1 } })
     if (onReal.ok === true) hold++
     const same = onReal.ok !== null && JSON.stringify(onReal) === JSON.stringify(onCopy)

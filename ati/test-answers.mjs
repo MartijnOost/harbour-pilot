@@ -236,6 +236,8 @@ export function testsView({ health = null, answers = {}, history = [], now = new
     // Proposed tests that are not shown yet: the system did it once so far, or this week's new ones are out.
     in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length, per_week: kept?.per_week ?? null,
     oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
+    // How many faults, planted on purpose, the QA agent's own tests notice (planted-faults.mjs). Numbers only.
+    own_score: health?.own_score ?? null,
     holding: checks.filter((c) => c.status !== "fail").map((c) => ({ title: c.title, owner: c.owner })),
     explored: names ? kept?.last_run ?? null : null,
     // An answer keeps the title of its test. Of a test the QA agent thought up, that title is its request: not for a page that is read without a sign-in.
@@ -317,6 +319,7 @@ ${part("Set aside", "A person said these tests are wrong. They do not count as f
 ${view.holding.length ? `<details><summary>Show them</summary><ul class="notes">${view.holding.map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.owner)}</span></li>`).join("")}</ul></details>` : ""}
 ${tried.length || view.explored?.reply_starts ? `<details><summary>What the QA agent tried in its last run</summary><p class="sub">Requests it thought up and sent as a draft${view.explored.at ? `, ${when(view.explored.at)}` : ""}. Most are refused, as they should be.</p><ul class="notes">${tried.map((x) => `<li>${esc(x.claim)} <span class="muted">· as ${esc(x.as)} · answer ${esc(x.api)} · ${esc(x.became ?? "")}${x.became && x.became !== "refused by the shop" && typeof x.sure === "number" ? ` (${Math.round(x.sure * 100)}% that it breaks a rule)` : ""}</span></li>`).join("")}</ul>${view.explored.reply_starts ? `<p class="small"><span class="muted">The model's reply could not be read in full. It starts: </span>${esc(view.explored.reply_starts)}</p>` : ""}</details>` : ""}
 ${view.history.length ? `<details><summary>The last answers</summary><ul class="notes">${view.history.map((h) => `<li>${when(h.at)} · ${esc(h.by)}: ${esc(String(h.did ?? "").toLowerCase())} · ${esc(h.title || h.id)}</li>`).join("")}</ul></details>` : ""}
+${view.own_score ? `<details><summary>How good these tests are</summary><p class="sub">Faults were planted on purpose in a stand-in for the shop's rules, one at a time. The tests noticed ${esc(view.own_score.caught)} of the ${esc(view.own_score.faults)} faults (measured ${esc(view.own_score.measured_on)}). It says how good the tests are at faults somebody thought of. It is no proof that nothing else can go wrong.</p></details>` : ""}
 </section></div>
 <script nonce="${esc(nonce)}">
 (() => {

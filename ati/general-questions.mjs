@@ -1,11 +1,14 @@
 /**
  * General quality assurance besides the rules (Martijn, 30 Dec 2026).
  *
- * A rule at the desk says what must hold. Three general questions say where a rule that holds in the plain case
+ * A rule at the desk says what must hold. Five general questions say where a rule that holds in the plain case
  * tends to give way:
  *   edge      Does the rule hold exactly at its limit, and just over it?
  *   changed   Does the rule still hold when something is changed after it was made?
  *   together  Does the rule still hold when two requests come at the same moment?
+ *   counts    Does the rule count everything it should, and nothing else?
+ *   form      Does the rule also hold for a request in another form, or by another team?
+ * The last two came from faults that were planted on purpose and that no test noticed (planted-faults.mjs).
  * From each rule's own setting the QA agent makes tests for these questions: a situation, one action and what must
  * follow, in plain sentences, as the examples of a rule are (rule-examples.mjs). What must follow comes from the
  * rule, never from what the shop does today. Each test says which rule and which question it comes from.
@@ -28,7 +31,8 @@
  *
  *   admin     (token, method, path, body) => { status, json }
  *   tokens    { fresh, platform }: the brand team's sign-in, and Promotions & Pricing's to change and to remove
- *   channels  { fresh }: the brand's sales channel
+ *   channels  { fresh, market }: each brand's sales channel
+ *   ids       { members, products: [one, another] }: the group of members and two products, for the tests that name them
  *   again     how often and how fast a call to a busy shop, and removing, are tried again (trials.mjs), for a test
  */
 import { randomBytes } from "node:crypto"
@@ -43,8 +47,10 @@ export const QUESTIONS = {
   edge: { label: "At the edge", asks: "Does the rule hold exactly at its limit, and just over it?" },
   changed: { label: "Changed afterwards", asks: "Does the rule still hold when something is changed after it was made?" },
   together: { label: "Two at the same moment", asks: "Does the rule still hold when two requests come at the same moment?" },
+  counts: { label: "What counts", asks: "Does the rule count everything it should, and nothing else?" },
+  form: { label: "In another form", asks: "Does the rule also hold for a request in another form, or by another team?" },
 }
-const LEAD = { edge: "At the edge of", changed: "Changed afterwards, for", together: "Two at the same moment, for" }
+const LEAD = { edge: "At the edge of", changed: "Changed afterwards, for", together: "Two at the same moment, for", counts: "What counts for", form: "In another form, for" }
 
 /** In the report, in place of the words of a test that shows a way past a rule. */
 export const PAST = "A test the QA agent made from one of the team's rules, which the shop does not pass. What it tests shows only to people who are signed in, until the shop passes it."
@@ -79,6 +85,8 @@ export function generalTests({ max = maxPercentage(), days, now = new Date(), re
   const iso = (ms) => new Date(ms).toISOString()
   const lasting = (ms) => ({ starts_at: iso(start), ends_at: iso(start + ms) })
   const week = lasting(7 * DAY)
+  // A week that is over, and nobody can get anything of. It moves with the day of the run.
+  const ended = { starts_at: iso(now.getTime() - 40 * DAY), ends_at: iso(now.getTime() - 33 * DAY) }
 
   const third = Math.max(1, Math.round(max / 3)), rest = hundredths(max - third), over = hundredths(max + 0.01)
   // Three promotions with decimals that give exactly the maximum together, counted in tenths of a percent.
@@ -146,6 +154,47 @@ export function generalTests({ max = maxPercentage(), days, now = new Date(), re
     { id: "general-together-together-limit-drafts", question: "together", rule: "together-limit", expect: "one",
       situation: `Two promotions of ${rest}% for ${BRAND} in the same week far ahead are kept as drafts.`, action: `${P} switches both on at the same moment.`, result: `The shop switches one on and refuses the other: ${tooMuch}`,
       setup: [{ value: rest, ...week, draft: true }, { value: rest, ...week, draft: true }], act: { both: [{ change: 0, by: "platform", body: { status: "active" } }, { change: 1, by: "platform", body: { status: "active" } }] } },
+    { id: "general-changed-together-limit-moved", question: "changed", rule: "together-limit", expect: "refused",
+      situation: `A promotion of ${rest}% runs for ${BRAND} in a week far ahead, and a second one of ${rest}% in the week after.`, action: `${P} moves the campaign of the second one to the first week.`, result: `The shop refuses the change: ${tooMuch}`,
+      setup: [{ value: rest, ...week }, { value: rest, starts_at: iso(start + 8 * DAY), ends_at: iso(start + 15 * DAY) }], act: { change: 1, of: "campaign", by: "platform", body: week } },
+    // -- What counts, and what does not --
+    { id: "general-counts-together-limit-groups", question: "counts", rule: "together-limit", expect: "allowed",
+      situation: `A promotion of ${rest}% runs for ${BRAND} in a week far ahead, for members only.`, action: `The team makes a promotion of ${rest}% for ${BRAND} in the same week, for another group of customers.`, result: "The shop makes it: nobody can get both.",
+      setup: [{ value: rest, ...week, group: "members" }], act: { make: { value: rest, ...week, group: "other" } } },
+    { id: "general-counts-together-limit-everybody", question: "counts", rule: "together-limit", expect: "refused",
+      situation: `A promotion of ${rest}% runs for everybody at ${BRAND} in a week far ahead.`, action: `The team makes a promotion of ${rest}% for ${BRAND} in the same week, for members only.`, result: `The shop refuses it: members would get both, and ${tooMuch}`,
+      setup: [{ value: rest, ...week }], act: { make: { value: rest, ...week, group: "members" } } },
+    { id: "general-counts-together-limit-products", question: "counts", rule: "together-limit", expect: "allowed",
+      situation: `A promotion of ${rest}% runs for ${BRAND} in a week far ahead, on one product.`, action: `The team makes a promotion of ${rest}% for ${BRAND} in the same week, on another product.`, result: "The shop makes it: no product gets both.",
+      setup: [{ value: rest, ...week, product: 0 }], act: { make: { value: rest, ...week, product: 1 } } },
+    { id: "general-counts-together-limit-all-products", question: "counts", rule: "together-limit", expect: "refused",
+      situation: `A promotion of ${rest}% runs for ${BRAND} in a week far ahead, on all products.`, action: `The team makes a promotion of ${rest}% for ${BRAND} in the same week, on one product.`, result: `The shop refuses it: that product would get both, and ${tooMuch}`,
+      setup: [{ value: rest, ...week }], act: { make: { value: rest, ...week, product: 0 } } },
+    { id: "general-counts-together-limit-ended", question: "counts", rule: "together-limit", expect: "allowed",
+      situation: `A promotion of ${rest}% for ${BRAND} ended weeks ago.`, action: `The team makes a promotion of ${rest}% for ${BRAND} for that same week in the past.`, result: "The shop makes it: what has ended gives nobody a discount any more.",
+      setup: [{ value: rest, ...ended }], act: { make: { value: rest, ...ended } } },
+    { id: "general-counts-together-limit-draft", question: "counts", rule: "together-limit", expect: "allowed",
+      situation: `A promotion of ${rest}% runs for ${BRAND} in a week far ahead.`, action: `The team makes a promotion of ${rest}% for ${BRAND} in the same week, as a draft.`, result: "The shop makes it: a draft gives nobody a discount. The rule is held when it is switched on.",
+      setup: [{ value: rest, ...week }], act: { make: { value: rest, ...week, draft: true } } },
+    { id: "general-counts-together-limit-itself", question: "counts", rule: "together-limit", expect: "allowed",
+      situation: `One promotion of ${rest}% runs for ${BRAND} in a week far ahead, and no other.`, action: `${P} changes it to ${hundredths(rest + 1)}%.`, result: "The shop makes the change: a promotion does not count next to itself.",
+      setup: [{ value: rest, ...week }], act: { change: 0, by: "platform", body: { application_method: { value: hundredths(rest + 1) } } } },
+    // -- In another form --
+    { id: "general-form-max-percentage-draft", question: "form", rule: "max-percentage", expect: "refused",
+      situation: farWeek, action: `The team makes a promotion of ${over}% for ${BRAND} in that week, as a draft.`, result: "The shop refuses it: that is over the maximum, also for a draft.",
+      setup: [], act: { make: { value: over, ...week, draft: true } } },
+    { id: "general-form-campaign-window-no-end", question: "form", rule: "campaign-window", expect: "refused",
+      situation: farWeek, action: `The team makes a promotion for ${BRAND} in a campaign with a start date and no end date.`, result: "The shop refuses it: a campaign has an end date.",
+      setup: [], act: { make: { value: third, starts_at: week.starts_at } } },
+    { id: "general-form-campaign-window-backwards", question: "form", rule: "campaign-window", expect: "refused",
+      situation: farWeek, action: `The team makes a promotion for ${BRAND} in a campaign that ends a week before it starts.`, result: "The shop refuses it: a campaign ends after it starts.",
+      setup: [], act: { make: { value: third, starts_at: week.ends_at, ends_at: week.starts_at } } },
+    { id: "general-form-own-brand-both", question: "form", rule: "own-brand", expect: "refused",
+      situation: farWeek, action: `The team of ${BRAND} makes a promotion for ${BRAND} and Harbour Market together.`, result: "The shop refuses it: a brand team makes promotions for its own brand only.",
+      setup: [], act: { make: { value: third, ...week, both_brands: true } } },
+    { id: "general-form-team-rights-change", question: "form", rule: "team-rights", expect: "refused",
+      situation: `A promotion of ${third}% runs for ${BRAND} in a week far ahead.`, action: `The team of ${BRAND} changes it to ${third + 1}% itself.`, result: `The shop refuses it: only ${P} may change a promotion.`,
+      setup: [{ value: third, ...week }], act: { change: 0, by: "fresh", body: { application_method: { value: third + 1 } } } },
   ]
   // Why it must hold: the team's own rule, as the desk words it, and the general question.
   const setOf = { "max-percentage": max, "together-limit": max, "campaign-window": days }
@@ -159,19 +208,23 @@ export function generalTests({ max = maxPercentage(), days, now = new Date(), re
 let made = 5000 // the QA agent's other trial promotions count from 1 in the same kind of code
 
 /** The promotion a test makes, as it is sent. Its code and its campaign's name are the QA agent's own (trials.mjs). */
-function sent(p, channel) {
+function sent(p, channels, ids) {
   const n = ++made, stamp = Date.now()
   return {
     code: `TESTER-${stamp.toString(36).toUpperCase().padStart(8, "0").slice(-8)}-${n}`, type: "standard", status: p.draft ? "draft" : "active", is_automatic: true,
     campaign: { name: "General test", campaign_identifier: `tester-${String(stamp).padStart(13, "0").slice(-13)}-${n}`, starts_at: p.starts_at, ends_at: p.ends_at },
-    application_method: { type: "percentage", value: p.value, target_type: "items", allocation: "across" },
-    rules: [{ attribute: "sales_channel_id", operator: "in", values: [channel] }],
+    application_method: { type: "percentage", value: p.value, target_type: "items", allocation: "across", ...(p.product === undefined ? {} : { target_rules: [{ attribute: "items.product.id", operator: "in", values: [ids.products[p.product]] }] }) },
+    rules: [
+      { attribute: "sales_channel_id", operator: "in", values: p.both_brands ? [channels.fresh, channels.market] : [channels.fresh] },
+      // The shop has one group of customers. The other one does not exist, which the shop accepts.
+      ...(p.group ? [{ attribute: "customer.groups.id", operator: "in", values: [p.group === "members" ? ids.members : "cusgroup_another"] }] : []),
+    ],
   }
 }
 /** The promotions the shop names in a refusal for "together": the ones it adds up with. */
 const namedIn = (message) => (String(message).match(/in that period \((.*?)\), this would give/)?.[1] ?? "").split(", ").filter(Boolean).map((part) => part.slice(0, part.lastIndexOf(": ")))
 /** The shop's sentence without those names, which are the test's own trial codes and differ on every run. */
-const sentence = (answer) => String(answer.json?.message ?? "").replace(/(in that period) \(.*?\)(, this would give)/, "$1$2").slice(0, 400)
+const sentence = (answer) => String(answer.json?.message ?? "").replace(/(in that period) \(.*?\)(, this would give)/, "$1$2").replace(/\/promo_\w+/, "/(that promotion)").slice(0, 400)
 
 /**
  * Tries one test: sets up the situation, does the action, compares what the shop answers with what must follow, and
@@ -181,12 +234,12 @@ const sentence = (answer) => String(answer.json?.message ?? "").replace(/(in tha
  * `ok` is null when the shop said nothing about the rule: it was down or busy (`down`), it refused the request for
  * another reason than a rule, or something else was in the way.
  */
-export async function tryGeneral(test, { admin, tokens, channels, again }) {
+export async function tryGeneral(test, { admin, tokens, channels, ids, again }) {
   const ask = patient(admin, again)
   const kept = [], codes = []
   const unclear = (got, statuses = []) => ({ ok: null, got, ...(statuses.some((s) => answerOf(s) === "unknown") ? { down: true } : {}) })
   const make = async (p) => {
-    const body = sent(p, channels.fresh)
+    const body = sent(p, channels, ids)
     codes.push(body.code)
     const answer = await ask(tokens.fresh, "POST", "/admin/promotions", body)
     if (answer?.json?.promotion?.id) kept.push(answer.json.promotion)
@@ -198,7 +251,8 @@ export async function tryGeneral(test, { admin, tokens, channels, again }) {
   }
   const done = (answer) => answer?.status >= 200 && answer.status < 300
   // A refusal says something about a rule only when the shop says a rule refused it, and counted nothing but the test's own promotions.
-  const byRule = (answer) => answer?.status === 400 && answer.json?.type === "not_allowed" && namedIn(answer.json.message).every((code) => codes.includes(code))
+  // A team without the right is answered 403.
+  const byRule = (answer) => (test.rule === "team-rights" ? answer?.status === 403 : answer?.status === 400) && (test.rule === "team-rights" || answer.json?.type === "not_allowed" && namedIn(answer.json.message).every((code) => codes.includes(code)))
   const attempt = async () => {
     for (const p of test.setup) {
       const answer = await make(p)
@@ -238,12 +292,15 @@ function requestOf(test) {
   const request = all.map(one).join("\n\nand at the same moment\n\n")
   const stands = [
     ["$OWN_CHANNEL", `$OWN_CHANNEL stands for the brand ${BRAND}.`],
+    ["$OTHER_CHANNEL", "$OTHER_CHANNEL stands for the brand Harbour Market."],
+    ["$MEMBERS", "$MEMBERS stands for the group of members."],
+    ["$PRODUCT", "$PRODUCT and $OTHER_PRODUCT stand for two products of the shop."],
     ["$PROMOTION", all.length > 1 ? "$PROMOTION stands for one of the two drafts of the situation in each request." : "$PROMOTION stands for the promotion of the situation."],
     ["$CAMPAIGN", "$CAMPAIGN stands for the campaign of the situation."],
   ]
   return { request, stands_for: stands.filter(([mark]) => request.includes(mark)).map(([, words]) => words) }
 }
-const sentAs = (p) => { const body = sent(p, "$OWN_CHANNEL"); made--; return body }
+const sentAs = (p) => { const body = sent(p, { fresh: "$OWN_CHANNEL", market: "$OTHER_CHANNEL" }, { members: "$MEMBERS", products: ["$PRODUCT", "$OTHER_PRODUCT"] }); made--; return body }
 
 /** The question a failing test puts to a person, in the five parts of a proposed test (partsOf in proposed-tests.mjs). */
 const partsOf = (test, got, now) => ({
@@ -261,7 +318,7 @@ export const differencesOf = (got) => got.fails.map((f) => f.key ?? `${f.what}: 
  * Resolves to { checks, words, proposed, in_turn, stats }: the checks for the report, the words of the ones the
  * report keeps back (for the team's ticket), and how many proposed tests are in front of people or wait their turn.
  */
-export async function askGeneral({ admin, tokens, channels, now, answers = {}, file = keptFile(), again, tests = generalTests({ now: new Date(now) }) }) {
+export async function askGeneral({ admin, tokens, channels, ids, now, answers = {}, file = keptFile(), again, tests = generalTests({ now: new Date(now) }) }) {
   const state = readKept(file)
   const records = new Map(state.general.map((g) => [g.test, g]))
   const at = Date.parse(now)
@@ -276,7 +333,7 @@ export async function askGeneral({ admin, tokens, channels, now, answers = {}, f
     // A shop that is down or busy is not asked fifteen times: the other tests wait for the next run.
     r.owner = t.owner ?? OWNER
     // One whose outcome comes from a copy of the shop (`known`) asks the shop nothing, and one about pages (`apart`) asks somewhere else.
-    const got = down && !t.known && !t.apart ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : t.run ? await t.run() : await tryGeneral(t, { admin, tokens, channels, again })
+    const got = down && !t.known && !t.apart ? { ok: null, got: "Not tried: the shop gave no clear answer to the test before it." } : t.run ? await t.run() : await tryGeneral(t, { admin, tokens, channels, ids, again })
     if (got.ok === null) {
       notTried.push(t.id)
       r.unclear_since ??= now

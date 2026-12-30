@@ -19,6 +19,7 @@
  *   admin     (token, method, path, body) => { status, json }, as the QA agent's own
  *   tokens    { fresh, market, platform }: two brand teams, and Promotions & Pricing
  *   channels  { fresh, market }: each brand's sales channel
+ *   ids       { members, products }: a group of customers and two products
  *   calls     every call it got: { as, method, path, body }
  */
 const DAY = 864e5
@@ -39,9 +40,10 @@ export function promotionShop({ max = 30, days = 31, onChange = true, inTurn = t
   const promotions = [], campaigns = [], calls = []
   const tokens = { fresh: "token-fresh", market: "token-market", platform: "token-platform" }
   const channels = { fresh: "sc_fresh", market: "sc_market" }
+  const ids = { members: "cusgroup_members", products: ["prod_one", "prod_two"] }
   const WHO = {
-    [tokens.fresh]: { as: "fresh", team: "brand", brand: "Harbour Fresh", channel: channels.fresh },
-    [tokens.market]: { as: "market", team: "brand", brand: "Harbour Market", channel: channels.market },
+    [tokens.fresh]: { as: "fresh", team: "brand", brand: "fresh", channel: channels.fresh },
+    [tokens.market]: { as: "market", team: "brand", brand: "market", channel: channels.market },
     [tokens.platform]: { as: "platform", team: "promotions-pricing" },
   }
   let made = 0, stillBusy = busy, queue = Promise.resolve()
@@ -261,5 +263,5 @@ export function promotionShop({ max = 30, days = 31, onChange = true, inTurn = t
     return answer(404, { type: "not_found", message: `Cannot ${method} ${path}` })
   }
 
-  return { admin, promotions, campaigns, tokens, channels, calls }
+  return { admin, promotions, campaigns, tokens, channels, ids, calls }
 }
