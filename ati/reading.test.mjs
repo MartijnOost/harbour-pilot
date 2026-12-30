@@ -28,8 +28,8 @@ test("an asker's key opens that one trail and no other", () => {
 })
 
 test("which addresses take a sign-in, and where a browser is sent", () => {
-  for (const p of ["/ati/control", "/ati/desk", "/ati/desk/decision/q1", "/ati/desk/consequences/q1", "/ati/desk/rules/catalogue", "/ati/cockpit", "/ati/ref/H-ABCDEF", "/ati/explore", "/ati/explore/runs", "/ati/explore/run/x", "/ati/wholesaler", "/ati/wholesaler/talk"]) assert.equal(needsSignIn(p), true, p)
-  for (const p of ["/ati/public", "/ati/signin", "/ati/ui.js", "/ati/health", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/banners", "/ati/log", "/ati/agent", "/ati/clients", "/ati/triage/abc", "/ati/workshop", "/ati/explore/key", "/ati/wholesaler/certificate", "/ati/wholesaler/ready"]) assert.equal(needsSignIn(p), false, p)
+  for (const p of ["/ati/control", "/ati/tests", "/ati/desk", "/ati/desk/decision/q1", "/ati/desk/consequences/q1", "/ati/desk/rules/catalogue", "/ati/cockpit", "/ati/ref/H-ABCDEF", "/ati/explore", "/ati/explore/runs", "/ati/explore/run/x", "/ati/wholesaler", "/ati/wholesaler/talk"]) assert.equal(needsSignIn(p), true, p)
+  for (const p of ["/ati/public", "/ati/signin", "/ati/ui.js", "/ati/health", "/ati/tests/answer", "/ati/tests/back", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/banners", "/ati/log", "/ati/agent", "/ati/clients", "/ati/triage/abc", "/ati/workshop", "/ati/explore/key", "/ati/wholesaler/certificate", "/ati/wholesaler/ready"]) assert.equal(needsSignIn(p), false, p)
   const control = "https://control.example"
   assert.equal(wayIn({ url: "/ati/ref/H-ABCDEF", host: "ati.example", control }), "https://control.example/ati/ref/H-ABCDEF")
   assert.equal(wayIn({ url: "/ati/desk?service=catalogue", host: "control.example", control }), "/ati/signin?to=%2Fati%2Fdesk%3Fservice%3Dcatalogue")
@@ -117,7 +117,7 @@ test("the server itself: closed without a sign-in, open for anyone where it shou
   const get = (path, headers = {}) => fetch(`http://127.0.0.1:${port}${path}`, { headers, redirect: "manual" })
   try {
     for (let i = 0; ; i++) { try { await get("/ati/roles"); break } catch (e) { if (i > 100) throw e; await new Promise((r) => setTimeout(r, 100)) } }
-    for (const path of ["/ati/control", "/ati/desk", "/ati/desk?service=catalogue", "/ati/desk/decision/x", "/ati/desk/consequences/x", "/ati/desk/rules/catalogue", "/ati/cockpit", "/ati/explore", "/ati/explore/runs", "/ati/explore/run/x", "/ati/ref/H-ABCDEF", "/ati/ref/H-ABCDEF?k=wrong"]) {
+    for (const path of ["/ati/control", "/ati/tests", "/ati/desk", "/ati/desk?service=catalogue", "/ati/desk/decision/x", "/ati/desk/consequences/x", "/ati/desk/rules/catalogue", "/ati/cockpit", "/ati/explore", "/ati/explore/runs", "/ati/explore/run/x", "/ati/ref/H-ABCDEF", "/ati/ref/H-ABCDEF?k=wrong"]) {
       const data = await get(path)
       assert.equal(data.status, 401, path)
       assert.deepEqual(Object.keys(await data.json()).sort(), ["error", "for_anyone", "sign_in"], path)
@@ -133,6 +133,14 @@ test("the server itself: closed without a sign-in, open for anyone where it shou
     for (const path of ["/ati/desk/owner", "/ati/desk/people", "/ati/desk/people/remove", "/ati/agent/asked"]) assert.equal((await post(path, { key: "x".repeat(32), name: "Bo" })).status, 404, path)
     assert.equal((await post("/ati/desk/me", { key: "x".repeat(32) })).status, 404)
     for (const path of ["/ati/people/name", "/ati/people/unname"]) assert.equal((await post(path, { name: "Bo", services: ["shop"] })).status, 403, path)
+    // An answer on a failing test takes a named person of the owning team: without a sign-in nothing is recorded.
+    for (const path of ["/ati/tests/answer", "/ati/tests/back"]) {
+      for (const cookie of [undefined, "__Host-harbour=" + "x".repeat(32)]) {
+        const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ id: "contract-list-promotions", said: "right" }) })
+        assert.equal(r.status, 403, path)
+        assert.match((await r.json()).error, /Sign in first/, path)
+      }
+    }
     const own = new URL(makeTrailKeys({ secret: "a-test-secret" }).link("H-ABCDEF"), "http://x")
     assert.equal((await get(own.pathname + own.search)).status, 404, "the asker's link gets past the gate; this reference does not exist")
     for (const path of ["/ati/public", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/log", "/ati/roles", "/ati/signin"]) assert.equal((await get(path)).status, 200, path)

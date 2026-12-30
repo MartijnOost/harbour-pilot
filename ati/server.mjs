@@ -65,6 +65,7 @@ import { makeRulesAgent, answeredMail } from "./rules-agent.mjs"
 import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
 import { mayRead, makeTrailKeys, needsSignIn, wayIn, publicRequests, publicRules, publicLog, publicPage } from "./reading.mjs"
+import { makeTestAnswers, testsView, testsPage } from "./test-answers.mjs"
 import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
 import { productDetails } from "./shop-rights.mjs"
@@ -733,6 +734,11 @@ async function changeModel(system, user, { fixture, max_tokens = 3000, land = fa
 const ourTickets = makeOurTickets({ list: JSON.parse(readFileSync(new URL("../ontology/our-tickets.json", import.meta.url), "utf8")), file: new URL("./our-tickets.json", import.meta.url), open: ticketBy("code") })
 setTimeout(() => stop.whenRunning(() => ourTickets.run().catch(() => {})), 20e3).unref()
 const lookNow = () => look({ api: API, key: process.env.HARBOUR_SHOP_KEY ?? "" })
+// Test first: what a named person of the owning team said of a failing check (test-answers.mjs). The QA agent reads it.
+const testAnswers = makeTestAnswers({ log: (line) => console.log(line) })
+/** The QA agent's last report, or null when it has not run here. */
+const healthNow = () => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } }
+const testsNow = () => testsView({ health: healthNow(), answers: testAnswers.all(), history: testAnswers.history(), now: new Date(), names: !READING_OPEN })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
  * works out which team has to change what, and each part goes on that team's board. A change to the shop's data
@@ -1308,8 +1314,8 @@ createServer(async (req, res) => {
     if (req.method === "GET" && (path === "/ati/control" || (path === "/" && String(req.headers.host ?? "").startsWith("control.")))) {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
-      const health = (() => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } })()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health, requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const tests = testsNow()
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: { waiting: tests.waiting.length, oldest_days: tests.oldest_days, to_fix: tests.to_fix.length, parked: tests.parked.length, set_aside: tests.set_aside.length }, requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1317,6 +1323,36 @@ createServer(async (req, res) => {
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(controlPage(view, { style: DESK_STYLE, nonce, home: DESK_HOME }))
+    }
+    // Test first: every failing check of the QA agent, and what a named person of the owning team said of it.
+    if (req.method === "GET" && path === "/ati/tests") {
+      const view = testsNow()
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(testsPage(view, { style: DESK_STYLE, nonce }))
+    }
+    // The answer itself, or taking one back. A person's own act: it stays open while the agents are stopped (stop.mjs).
+    if (req.method === "POST" && ["/ati/tests/answer", "/ati/tests/back"].includes(path)) {
+      if (limited(ip, "ta", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 3000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const id = String(input?.id ?? "").slice(0, 120)
+      const check = (healthNow()?.checks ?? []).find((c) => c.id === id) ?? null
+      const person = who(keyOf(req))
+      const back = path.endsWith("/back")
+      const r = back ? testAnswers.back(id, person, check) : testAnswers.answer(check, { said: input?.said, reason: input?.reason, until: input?.until }, person)
+      // One line in the log of acts, short enough to stay whole in the copy on AWS: the answer and the test's reference.
+      if (r.status === 200) byPerson(back ? `took back an answer on a test · ${id}` : `answered a test: ${{ right: "right", wrong: "wrong", later: "not now" }[input.said]} · ${id}`, person, { for: check?.owner ?? testAnswers.all()[id]?.owner })
+      return send(r.status, r.status === 200 ? { message: r.message, done: r.done ?? [] } : { error: r.message })
     }
     // Signing in by mail: the page, asking for a link, handing it in, signing out.
     if (req.method === "GET" && path === "/ati/signin") {

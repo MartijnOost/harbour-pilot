@@ -39,6 +39,14 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A rule is held by its examples: a situation, one action and the result that must follow, in plain sentences (`ontology/rule-examples.json`). Each example is tried on a fresh copy of the real shop on every pull request (`Real shop`) and every hour on the shop itself by the QA agent; the desk shows per rule whether its examples are true. No "Given, When, Then" labels; the three parts are the principle.
 - The developer agent reads the rules in force before it works anything out, and waits for the yes before it works with a new or changed decision.
 
+## Test first (30 Dec 2026)
+- A check that fails is a question to a person before it is a finding (`ati/test-answers.mjs`, page `/ati/tests`). One named person of the team that owns the part answers: the test is right, the test is wrong (with the reason), or right, but not now (until a day). Until then it waits, and the developer agent does not get it. Only "the test is right" makes a finding: tickets, dashboards and counts of findings follow that answer, not `status`.
+- A new kind of check gets an owner that `serviceOf` knows, or nobody but an admin can answer it. `ati/test-answers.test.mjs` holds the owners.
+- The QA agent's report is open to anyone (`/ati/health`): per failing check it says where it stands (`asked`) and numbers, never who answered or why. Names and reasons are on `/ati/tests`, behind a sign-in with a role.
+- "Wrong" on a contract check holds for the differences the person saw (`ati/contract-check.mjs` names each one by its place, without the number of an item). A new difference is a new question.
+- An answer given outside the page goes into `ontology/test-answers.json` with who, when and how it got there, never as a sign-in. The later of the two counts.
+- A test on something that is still open in the shop stays out of this repository and out of the report until the shop's fix is live: both are public.
+
 ## Reading a request (30 Dec 2026)
 - `ati/request-words.mjs` reads the discount and the period, exactly or not at all: what can mean two things is a question to the asker, never a guess. A wording that was read wrong gets its line in `ati/request-words.test.mjs`.
 - `ati/plan-check.mjs` holds the prepared plan next to the request. A check on the request, or on the rules, does not see a plan that was read wrong: "pay 70%" passed as 70% off. Before its questions change, look at the set `evals/plan-check.json` on the live server, because only there TypeSafe answers.

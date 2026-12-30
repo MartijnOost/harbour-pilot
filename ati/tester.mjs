@@ -11,6 +11,11 @@
  * tester works with the same rights as the teams and customers it plays, and
  * removes what it creates.
  *
+ * Test first (30 Dec 2026): a check that fails is a question to a person of that
+ * team before it is a finding (test-answers.mjs). The report says for every failing
+ * check where it stands (`asked`); the developer agent gets only what a person
+ * called right.
+ *
  *   node tester.mjs        (writes health.json next to this file)
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
@@ -31,6 +36,8 @@ import { callModel } from "./model.mjs"
 import { isStopped, stoppedError } from "./stop.mjs"
 import { makeActs } from "./acts.mjs"
 import { openTicket } from "./visitor-agent.mjs"
+import { makeContractCheck } from "./contract-check.mjs"
+import { answersNow, stateOf, countsOf } from "./test-answers.mjs"
 
 const API = process.env.HARBOUR_API ?? "http://localhost:9000"
 const ATI = process.env.ATI_URL ?? "http://localhost:9100"
@@ -77,54 +84,9 @@ async function login(actor, email, password) {
 const iso = (days) => new Date(Date.now() + days * 864e5).toISOString()
 const short = (value) => JSON.stringify(value)?.slice(0, 300)
 
-// ---- Contract: does an answer match the published schema? ---------------------
+// ---- Contract: does an answer match the published schema? (contract-check.mjs) ----
 
-function deref(schema) {
-  let s = schema
-  for (let i = 0; s?.$ref && i < 20; i++) s = s.$ref.split("/").slice(1).reduce((o, k) => o?.[k], spec)
-  return s
-}
-
-/** A small schema check: required fields and basic types. Returns the first few mismatches. */
-function mismatches(value, schema, path = "", out = [], depth = 0) {
-  const s = deref(schema)
-  if (!s || out.length >= 5 || depth > 6) return out
-  if (value === null) {
-    if (!s.nullable && s.type && path) out.push(`${path}: null, contract says ${s.type}`)
-    return out
-  }
-  for (const part of s.allOf ?? []) mismatches(value, part, path, out, depth)
-  if (s.oneOf || s.anyOf) {
-    const options = s.oneOf ?? s.anyOf
-    if (!options.some((o) => mismatches(value, o, path, [], depth).length === 0)) out.push(`${path || "body"}: matches none of the contract's alternatives`)
-    return out
-  }
-  const type = s.type ?? (s.properties ? "object" : undefined)
-  if (type === "object") {
-    if (typeof value !== "object" || Array.isArray(value)) return out.push(`${path || "body"}: ${Array.isArray(value) ? "array" : typeof value}, contract says object`), out
-    for (const name of s.required ?? []) if (!(name in value)) out.push(`${path}${path ? "." : ""}${name}: missing, contract says required`)
-    for (const [name, sub] of Object.entries(s.properties ?? {})) if (name in value) mismatches(value[name], sub, `${path}${path ? "." : ""}${name}`, out, depth + 1)
-  } else if (type === "array") {
-    if (!Array.isArray(value)) return out.push(`${path}: ${typeof value}, contract says array`), out
-    value.slice(0, 3).forEach((item, i) => mismatches(item, s.items, `${path}[${i}]`, out, depth + 1))
-  } else if (type === "string") {
-    if (typeof value !== "string") out.push(`${path}: ${typeof value}, contract says string`)
-    else if (s.enum && !s.enum.includes(value)) out.push(`${path}: "${value}" is not one of the contract's values`)
-  } else if (type === "number" || type === "integer") {
-    if (typeof value !== "number") out.push(`${path}: ${typeof value}, contract says ${type}`)
-  } else if (type === "boolean") {
-    if (typeof value !== "boolean") out.push(`${path}: ${typeof value}, contract says boolean`)
-  }
-  return out
-}
-
-function contractCheck(method, path, answer) {
-  const schema = spec.paths[path]?.[method.toLowerCase()]?.responses?.["200"]?.content?.["application/json"]?.schema
-  if (!schema) return { ok: false, evidence: `The contract has no 200 answer for ${method} ${path}` }
-  if (answer.status !== 200) return { ok: false, evidence: `${method} ${path} answered ${answer.status}: ${short(answer.json)}` }
-  const found = mismatches(answer.json, schema)
-  return found.length ? { ok: false, evidence: found.join("; ") } : { ok: true }
-}
+const contractCheck = makeContractCheck(spec).check
 
 // ---- The run -----------------------------------------------------------------
 
@@ -460,6 +422,8 @@ async function main() {
       id: c.id, kind: c.kind, owner: c.owner, title: c.title,
       status: result.ok ? "pass" : "fail",
       evidence: result.ok ? null : result.evidence,
+      // Every difference of a contract check, so a person's answer can hold for exactly these.
+      ...(!result.ok && result.differences ? { differences: result.differences } : {}),
       first_failed: result.ok ? null : before?.status === "fail" ? before.first_failed : now,
       last_run: now,
     })
@@ -492,8 +456,11 @@ async function main() {
   const system = await exploreSystem({ now, api: API, key: SHOP_KEY })
   const ontology = await draftOntology({ spec, observations, code: codeFindings(), now })
   results.push(...meaningFindings(now))
+  // Test first: a failing check is a finding once a person of the owning team said the test is right. Until then it waits.
+  const answers = answersNow()
+  const asked = (r) => stateOf(r, answers[r.id], new Date(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
-  const developer = await develop({ findings: results, rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
+  const developer = await develop({ findings: results.filter((r) => asked(r) === "to fix"), rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
   // two shoppers and a brand team's agent, each within its charter.
@@ -524,9 +491,11 @@ async function main() {
     now,
   }).catch((error) => ({ state: `could not run: ${String(error.message ?? error).slice(0, 160)}` }))
   const failed = results.filter((r) => r.status === "fail")
+  // Where each failing check stands. No name and no reason: this report is open to anyone.
+  for (const r of failed) r.asked = asked(r)
   const report = {
     run_at: now,
-    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length },
+    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)) },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
     code,
@@ -546,7 +515,7 @@ async function main() {
   if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   acts.add({ agent: "qa", did: `finished its checks: ${report.summary.passed} of ${report.summary.checks} hold`, for: "Promotions & Pricing" })
-  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold, ${report.summary.failed} finding(s)`)
+  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`System explorer: ${JSON.stringify(report.system)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
@@ -556,7 +525,7 @@ async function main() {
   console.log(`Agents' test sets: ${JSON.stringify((report.agents?.agents ?? []).map((x) => `${x.id} ${x.passed}/${x.total}`))}${report.agents?.error ? ` (${report.agents.error})` : ""}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
-  for (const f of failed) console.log(` - [${f.kind}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
+  for (const f of failed) console.log(` - [${f.kind}, ${f.asked}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
 }
 
 main().catch((error) => {

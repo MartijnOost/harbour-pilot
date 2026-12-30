@@ -47,6 +47,8 @@ ati/rules-agent.json
 ati/system-picture.json
 ati/change-requests.json
 ati/drafts.json
+ati/test-answers.json
+ati/test-answers.json.new
 
 # The shop's code: its own repository, harbour-shop, checked out here (see deploy/update.sh).
 /backend/

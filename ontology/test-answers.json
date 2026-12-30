@@ -1,0 +1,84 @@
+{
+  "comment": "Answers on failing tests that a person gave outside the page /ati/tests. Each says who, when and how it got here, so nobody takes it for a sign-in. A later answer on the page takes its place. 'accepts' names the differences an answer on a contract check holds for; 'accepts_like' a form of difference, where * stands for anything.",
+  "answers": [
+    {
+      "id": "contract-list-promotions",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "Listing promotions answers as the contract says",
+      "reason": "The shop leaves a field empty where nothing applies, and our copy of the contract is stricter than the shop.",
+      "accepts_like": [
+        "promotions[]*: null, contract says *"
+      ],
+      "accepts": [
+        "promotions[].campaign.currency: missing, contract says required",
+        "promotions[].rules[].values[].id: missing, contract says required"
+      ]
+    },
+    {
+      "id": "contract-list-campaigns",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "Listing campaigns answers as the contract says",
+      "reason": "The shop leaves a field empty where nothing applies, and our copy of the contract is stricter than the shop.",
+      "accepts_like": [
+        "campaigns[]*: null, contract says *"
+      ],
+      "accepts": [
+        "campaigns[].currency: missing, contract says required"
+      ]
+    },
+    {
+      "id": "contract-list-customer-groups",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "Listing customer groups answers as the contract says",
+      "reason": "The shop leaves a field empty where nothing applies, and our copy of the contract is stricter than the shop.",
+      "accepts_like": [
+        "customer_groups[]*: null, contract says *"
+      ],
+      "accepts": [
+        "customer_groups[].customers: missing, contract says required"
+      ]
+    },
+    {
+      "id": "explore-16be27c2da",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "Explored: A percentage value written as a fraction, 0.6, means 60% off and should be refused because it breaks the 30% maximum discount rule.",
+      "reason": "A value of 0.6 gives 0.6% off, not 60%. Tried on a copy of the shop on 30 December 2026."
+    },
+    {
+      "id": "explore-1d59f3a0be",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "Explored: A percentage value of 0.6 would mean 60% off, which breaks the 30% maximum discount rule, so it should be refused.",
+      "reason": "A value of 0.6 gives 0.6% off, not 60%. Tried on a copy of the shop on 30 December 2026."
+    },
+    {
+      "id": "meaning-47f307b7",
+      "said": "wrong",
+      "by": "Martijn",
+      "at": "2026-12-30T16:09:03Z",
+      "how": "said in the project chat; entered by Claude with a pull request",
+      "owner": "Promotions & Pricing",
+      "title": "What the team means is not what the API does: Whatever promotions run together, a customer never gets more than the highest discount for one promotion.",
+      "reason": "It is an answer of 19 December that is never tried again. Since then the shop refuses a promotion that would give more than the maximum together with the ones that run. New tests on promotions together take its place."
+    }
+  ]
+}

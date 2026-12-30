@@ -26,3 +26,11 @@ One light ontology per team: what the product's things are, how they relate, whi
 ## Tickets for our own changes
 
 `our-tickets.json` holds the tickets for changes we make ourselves in harbour-shop, where nothing is merged without one. After a merge here, the first Harbour puts each new ticket on its board once and shows the number at https://ati.harbour.transformaitive.nl/ati/our-tickets. A guest copy sends none. Changing the text of a ticket here does not change it on the board.
+
+## Answers on failing tests
+
+`test-answers.json` holds answers on failing tests that a person gave outside the page with the tests (`/ati/tests` in the control room): that the test is right, that it is wrong, or that it is right but not now. Each says who answered, when, and how the answer got here, so nobody takes it for a sign-in. The page keeps its own answers on the server; for one test, the later of the two counts.
+
+- "Wrong" on a contract check holds for the differences the answer names (`accepts`), or for every difference of a form (`accepts_like`, where `*` stands for anything). A difference that is not covered is a new question.
+- A test fails when an answer here names a place the contract does not have, or a form wider than the empty fields of its own list.
+- This repository is public: a reason here says why the test is wrong, and nothing that is still open in the shop.

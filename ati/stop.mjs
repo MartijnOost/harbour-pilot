@@ -9,7 +9,8 @@
  *   the server's door    everything a caller may ask of an agent is answered with "stopped". What is let through
  *                        while stopped is a list (`PEOPLE`), so a new address is closed until somebody adds it there.
  *   the QA agent         does not start, and one that runs ends without a report.
- * What people do themselves goes on: signing in, giving roles, confirming a rule, the cockpit. So does the shop.
+ * What people do themselves goes on: signing in, giving roles, confirming a rule, answering a failing test, the cockpit.
+ * So does the shop.
  *
  * The state is a file, so it holds after a restart and in the QA agent, which is a process of its own. A file that
  * cannot be read counts as stopped. A guest copy, where nobody signs in, follows the button of the first Harbour.
@@ -43,6 +44,7 @@ export const mayStart = (person) => !!person && (person.admin === true || (perso
 /** What people do themselves, and what only looks. Every other address that takes something in is closed while stopped. */
 const PEOPLE = [
   /^\/ati\/stop$/, /^\/ati\/signin(\/|$)/, /^\/ati\/people\//, /^\/ati\/cockpit\//, /^\/ati\/desk\/(me|choose)$/, /^\/ati\/desk\/rules\//,
+  /^\/ati\/tests\//, // a person's answer on a failing test: no agent does anything for it
   /^\/ati\/triage\//, /^\/ati\/teams\/messages$/, // both end in triage.choose, which says itself that nothing is done
   /^\/ati\/mcp$/, // answers in its own form
   /^\/ati\/agent\/(access|draft|inbox)$/, /^\/ati\/dashboard$/, /^\/ati\/spec-fetch$/,
