@@ -158,16 +158,19 @@ const JOINS = new RegExp(`^[\\s,(]*(?:${TO}|(?:${AND}\\s+)?(?:it\\s+)?(?:ends?|e
 export function readPeriod(text, now = new Date()) {
   const { ymd: today, weekday } = localParts(now)
   const t = String(text ?? "").toLowerCase()
-    // A full time stamp at the start or the end of a day is that day.
-    .replace(/(20\d\d-\d\d-\d\d)t(?:00:00|23:59)(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?/g, "$1")
+    // The end of a day as an end, and the start of a day as a start, are whole days. Midnight as an end is not:
+    // "until 17 January 00:00" leaves the 17th out, and stays standing for the question below.
+    .replace(/(20\d\d-\d\d-\d\d)t(\d\d:\d\d)(?::\d\d(?:\.\d+)?)?(?:z|[+-]\d\d:?\d\d)?/g, "$1 $2")
+    .replace(/,?\s*(?:\bat |\bom )?\b(?:23:59(?::59)?|24:00)\b/g, "")
+    .replace(new RegExp(`,?\\s*(?:\\bat |\\bom )?\\b00:00(?::00)?(?=[\\s,]*(?:${TO}|${AND})[\\s\\d])`, "g"), "")
   const whole = (from, to, label) => {
     if (to < from) return ask("The end comes before the start.")
     if (to < today) return ask(`${from === to ? `${inFull(from)} is` : `That period ended on ${inFull(to)}, which is`} in the past.`)
     return { period: { starts_at: startOf(from), ends_at: endOf(to), label: label ?? (from === to ? inFull(from) : `${inFull(from)} up to and including ${inFull(to)}`) } }
   }
 
-  // 23:59 and 00:00 are the end and the start of a day; any other hour cannot be kept.
-  if (/\b(?!23:59|00:00|24:00)\d{1,2}:\d\d\b|\b\d{1,2}\s?(?:am|pm|uur|o'clock)\b|\b(?:for|voor) \d+ (?:hours?|uren)\b/.test(t)) return ask("A promotion runs for whole days, so I need the first and the last day.")
+  // Any other hour cannot be kept.
+  if (/\b\d{1,2}:\d\d\b|\b\d{1,2}\s?(?:am|pm|uur|o'clock)\b|\b(?:for|voor) \d+ (?:hours?|uren)\b/.test(t)) return ask("A promotion runs for whole days, so I need the first and the last day.")
 
   const { found, rest: unread, bad } = datesIn(t)
   if (bad) return ask(bad)
@@ -208,6 +211,12 @@ export function readPeriod(text, now = new Date()) {
     found.push({ at: m.index, end: m.index + m[0].length, relative: ymd === today ? "today" : "tomorrow", days: [{ y: Number(ymd.slice(0, 4)), m: Number(ymd.slice(5, 7)), d: Number(ymd.slice(8, 10)) }] })
   }
   found.sort((a, b) => a.at - b.at)
+  // "Today, Saturday 19 December": the same day said twice is one day.
+  for (let i = found.length - 2; i >= 0; i--) {
+    const [a, b] = [found[i], found[i + 1]]
+    if (!a.relative || b.relative || b.days.length > 1 || !/^[\s,(]*(?:the\s+)?$/.test(t.slice(a.end, b.at))) continue
+    if (a.days[0].m === b.days[0].m && a.days[0].d === b.days[0].d && (b.days[0].y ?? a.days[0].y) === a.days[0].y) found.splice(i, 2, { ...b, at: a.at, days: a.days })
+  }
   const starts = (f) => STARTS.test(t.slice(0, f.at)), ends = (f) => ENDS.test(t.slice(0, f.at))
   const joined = (a, b) => JOINS.test(t.slice(a.end, b.at))
   const others = found.some((f) => !f.relative) || phrases.length
