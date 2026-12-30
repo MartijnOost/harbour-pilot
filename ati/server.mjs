@@ -15,7 +15,7 @@ import { randomUUID, createHash, randomBytes } from "node:crypto"
 import { appendFileSync, readFileSync, existsSync } from "node:fs"
 import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules, useBands } from "./decide.mjs"
-import { checkPlan, afterCheck, overMaximum } from "./plan-check.mjs"
+import { checkPlan, afterCheck, overMaximum, rulesToAsk } from "./plan-check.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
 import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
 import { controlView, controlPage } from "./control.mjs"
@@ -575,7 +575,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     return [200, body]
   }
   // A change the API would accept is still held to what the owning team confirmed in its ontology.
-  const rules = writes ? teamRules() : []
+  const rules = writes ? rulesToAsk(teamRules(), decision.understood, confirmedRules()) : []
   if (rules.length) {
     let held
     try {

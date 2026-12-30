@@ -56,7 +56,7 @@ const HOW_MUCH = "How much discount, as a percentage?"
 
 /**
  * The percentage of the discount. Returns { value } or { value: null, question }.
- * What customers pay is turned around: "pay 70%" is 30% off.
+ * What customers pay is turned around: "pay 70%" is 30% off, and `pays` says that it was.
  */
 export function readPercentage(text) {
   const t = String(text ?? "").toLowerCase()
@@ -86,7 +86,8 @@ export function readPercentage(text) {
   if (!values.length) return { value: null, question: HOW_MUCH }
   if (values.length > 1) return { value: null, question: `${HOW_MUCH} I read more than one: ${values.map((v) => `${v}%`).join(" and ")}. One request can hold one discount.` }
   if (!(values[0] > 0 && values[0] <= 100)) return { value: null, question: HOW_MUCH }
-  return { value: values[0] }
+  const paid = named.length > 0 && named.every((f) => f.kind === "pays")
+  return { value: values[0], ...(paid ? { pays: Math.round((100 - values[0]) * 100) / 100 } : {}) }
 }
 
 // ---- The period ----------------------------------------------------------------

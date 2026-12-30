@@ -21,7 +21,7 @@ export function useBands(fn) { bandsNow = fn }
 function fromText(text, now) {
   const pct = readPercentage(text), when = readPeriod(text, now)
   const audience = /\b(members?|leden|loyalty)\b/i.test(text) ? "Members" : /\b(everyone|all customers|iedereen)\b/i.test(text) ? "everyone" : null
-  return { p: { percentage: pct.value, audience, period: when.period }, ask: { percentage: pct.question, period: when.question } }
+  return { p: { percentage: pct.value, ...(pct.pays != null ? { pays: pct.pays } : {}), audience, period: when.period }, ask: { percentage: pct.question, period: when.question } }
 }
 
 /** A typed request from another agent. Same decision path, no guessing. */
