@@ -33,6 +33,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Check the real result end to end, not only the stand-ins: the deploy, the trail, the ticket on the board, the draft pull request and its link. The tests use stand-ins for the model, the board and GitHub; only a real request shows what they do.
 
 - After every merge, look at all open pull requests in the three repositories (`gh api repos/…/pulls/N` gives `mergeable`). One of ours that now has a conflict is updated from `main` in the same go, not when someone sees the banner.
+- A job on GitHub gets this repository's code with a plain clone: the repository uses SHA-256 object names, which the checkout action cannot fetch. `ati/jobs.test.mjs` holds every job file to it. After a merge that changes a job, start that job once and read its run. On 30 Dec 2026 the job for the public issues got the checkout action: its script had tests, the way the job gets the script had none, and every run failed until somebody looked.
 
 ## Rules and the rules desk (22 Dec 2026)
 - A team's decision is a rule, not a comment. It is proposed in the register (`ati/rule-register.mjs`), gets its own ticket with the label `rule` on the team's board, and is in force only after a named person's yes at the one rules desk (`/ati/desk`, service picked at the top).
