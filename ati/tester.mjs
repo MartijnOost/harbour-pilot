@@ -17,12 +17,17 @@
  * called right. What the tester thinks up itself while exploring is a proposed
  * test and no check, until a person of the team chose it (proposed-tests.mjs).
  *
+ * General quality assurance besides the rules (30 Dec 2026): from each rule's own
+ * setting it makes tests for three general questions: at the edge, changed
+ * afterwards, two at the same moment (general-questions.mjs).
+ *
  *   node tester.mjs        (writes health.json next to this file)
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { loadExamples, tryExample } from "./rule-examples.mjs"
-import { removeTrial, removeLeftOver } from "./trials.mjs"
+import { removeTrial, removeLeftOver, patient } from "./trials.mjs"
 import { explore } from "./explorer.mjs"
+import { askGeneral, generalTests } from "./general-questions.mjs"
 import { forReport, forDraft } from "./proposed-tests.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
@@ -74,7 +79,10 @@ async function call(method, url, { token, key, body, internal, timeout = 30000 }
   const json = await response.json().catch(() => null)
   return { status: response.status, json }
 }
-const admin = (token, method, path, body) => call(method, API + path, { token, body })
+const adminOnce = (token, method, path, body) => call(method, API + path, { token, body })
+// The shop makes and changes promotions one call at a time. A call that waited too long for its turn is answered 409:
+// that says nothing about the request, so it is made again (trials.mjs).
+const admin = patient(adminOnce)
 const store = (method, path, body, token) => call(method, API + path, { key: SHOP_KEY, body, token })
 
 async function login(actor, email, password) {
@@ -127,7 +135,8 @@ async function main() {
     rules: [{ attribute: "sales_channel_id", operator: "in", values: [freshChannel] }],
     ...over,
   })
-  const remove = (p) => removeTrial(admin, platform, p)
+  // Removing asks again by itself, also of a busy shop, so it gets the call that is made once.
+  const remove = (p) => removeTrial(adminOnce, platform, p)
   /** Tries to create something that should be refused. Anything created is removed again. */
   const mustRefuse = async (token, body, tried, expected = 400) => {
     const r = await admin(token, "POST", "/admin/promotions", body)
@@ -408,7 +417,7 @@ async function main() {
 
   // -- Run everything, then tidy up --
   // First what an earlier run could not remove: it would count in the checks below.
-  const leftOver = await removeLeftOver(admin, platform).catch((error) => { console.error(`Left-over trial promotions could not be looked for: ${String(error.message ?? error).slice(0, 160)}`); return [] })
+  const leftOver = await removeLeftOver(adminOnce, platform).catch((error) => { console.error(`Left-over trial promotions could not be looked for: ${String(error.message ?? error).slice(0, 160)}`); return [] })
   if (leftOver.length) {
     acts.add({ agent: "qa", did: `removed ${leftOver.length} trial promotion(s) an earlier run left behind`, for: "Promotions & Pricing", access: "Promotions & Pricing" })
     console.log(`Left behind by an earlier run, now removed: ${leftOver.join(", ")}`)
@@ -452,6 +461,15 @@ async function main() {
     rules: teamRules().map((r) => r.statement),
   }).catch((error) => ({ checks: [], stats: { error: String(error.message ?? error).slice(0, 160) } }))
   results.push(...explored.checks)
+  // General quality assurance besides the rules: tests from each rule's own setting and a general question. One that
+  // holds is a check; one that fails and never held is a proposed test, as what the explorer finds.
+  const general = await askGeneral({
+    admin: adminOnce, now, answers,
+    tokens: { fresh, platform },
+    channels: { fresh: freshChannel },
+    tests: generalTests({ max: MAX, now: new Date(now) }),
+  }).catch((error) => ({ checks: [], words: {}, stats: { error: String(error.message ?? error).slice(0, 160) } }))
+  results.push(...general.checks)
   // The explorer's probes are observations too.
   for (const p of explored.observed ?? []) observations.push({ explored: true, tried: p.claim, as: p.sent_as === "partner" ? "a partner" : "a brand team", api: p.api, said: p.said || (p.api < 300 ? "accepted" : null) })
   // The code explorer reads the code behind the API (only when it changed); the ontology uses all three sources.
@@ -464,7 +482,8 @@ async function main() {
   const asked = (r) => stateOf(r, answers[r.id], new Date(now))
   // The developer agent drafts a fix for one open finding. It goes to the team's board as a ticket first; the draft pull request follows and names that ticket.
   // A finding the report keeps the words of (`withheld`) gets them here, for its ticket on the team's own board. The developer agent drafts nothing for it.
-  const toFix = results.filter((r) => asked(r) === "to fix").map((r) => (r.withheld && explored.words?.[r.id] ? { ...r, ...explored.words[r.id] } : r))
+  const words = { ...explored.words, ...general.words }
+  const toFix = results.filter((r) => asked(r) === "to fix").map((r) => (r.withheld && words[r.id] ? { ...r, ...words[r.id] } : r))
   const developer = await develop({ findings: toFix, rules: teamRules().map((r) => r.statement), now, ticket: async (t) => { const sent = await openTicket(t); if (sent?.created) acts.add({ agent: "developer", did: `wrote ticket ${sent.key} about a finding`, for: "Promotions & Pricing" }); return sent } }).catch((error) => ({ error: String(error.message ?? error).slice(0, 160) }))
   for (const p of cleanup) await remove(p)
   // The client agents take their turn last, when the QA agent's own trial promotions are gone again:
@@ -501,7 +520,7 @@ async function main() {
   const report = {
     run_at: now,
     // `proposed`: tests the QA agent thought up itself that wait for a person's choice. They are no checks, and the report says only how many.
-    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)), proposed: explored.proposed ?? 0 },
+    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)), proposed: (explored.proposed ?? 0) + (general.proposed ?? 0) },
     by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
     ontology,
     code,
@@ -515,6 +534,8 @@ async function main() {
     left_over: leftOver,
     observations: forReport(observations),
     explorer: explored.stats ? { ...explored.stats, proposed_tests: explored.proposed ?? 0, wait_their_turn: explored.in_turn ?? 0 } : null,
+    // The tests from the rules' own settings: how many hold, fail, are proposed (of which some wait their turn) or were ended by a person. Numbers, and which ones the shop gave no clear answer to.
+    general: { ...general.stats, wait_their_turn: general.in_turn ?? 0 },
     checks: results,
   }
   // Its checks failed because it was stopped, not because the system is wrong: the last full report stays.
@@ -531,6 +552,7 @@ async function main() {
   console.log(`Agents' test sets: ${JSON.stringify((report.agents?.agents ?? []).map((x) => `${x.id} ${x.passed}/${x.total}`))}${report.agents?.error ? ` (${report.agents.error})` : ""}`)
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
+  console.log(`General tests: ${JSON.stringify(report.general)}`)
   for (const f of failed) console.log(` - [${f.kind}, ${f.asked}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
 }
 

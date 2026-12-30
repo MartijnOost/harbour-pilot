@@ -224,7 +224,8 @@ test("the file as it was: what waited “for people” becomes a proposed test, 
   assert.deepEqual(s.sent.map((x) => x.value), [60, 55, 77], "what was called wrong is not tried")
   assert.deepEqual([r.proposed, r.in_turn], [2, 0], "the shop did both again: in front of people")
   const now = JSON.parse(readFileSync(file, "utf8"))
-  assert.deepEqual(Object.keys(now).sort(), ["asked", "closed", "last_run", "probes"], "the list nobody saw is gone")
+  // `general` is the list of the tests from a rule's own setting (general-questions.mjs), which lives in the same file.
+  assert.deepEqual(Object.keys(now).sort(), ["asked", "closed", "general", "last_run", "probes"], "the list nobody saw is gone")
   assert.deepEqual(now.asked, [{ at: T0, owner: "Promotions & Pricing" }, { at: T0, owner: "Promotions & Pricing" }], "and the two that came in front of people count for this week")
   assert.deepEqual(now.probes.map((p) => [p.id, !!p.asked_at]), [["explore-old0.6", false], ["explore-old60", true], ["explore-old55", true]])
   assert.deepEqual(now.closed, [probe(77).claim], "the one the shop refuses now is no question")
@@ -259,7 +260,7 @@ test("the report is open to anyone: it says nothing of a request the shop accept
   const tester = readFileSync(new URL("./tester.mjs", import.meta.url), "utf8")
   assert.match(tester, /^\s*observations: forReport\(observations\),$/m)
   assert.match(tester, /draftOntology\(\{ spec, observations: forDraft\(observations\), /)
-  assert.match(tester, /summary: \{[^\n]*proposed: explored\.proposed \?\? 0 \}/)
+  assert.match(tester, /summary: \{[^\n]*proposed: \(explored\.proposed \?\? 0\) \+ \(general\.proposed \?\? 0\) \}/)
   assert.match(tester, /explorer: explored\.stats \? \{ \.\.\.explored\.stats, proposed_tests: explored\.proposed \?\? 0, wait_their_turn: explored\.in_turn \?\? 0 \} : null,/)
 })
 

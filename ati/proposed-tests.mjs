@@ -11,8 +11,9 @@
  * Only what repeats is asked: the system must have done the same on RUNS runs in a row. At most PER_WEEK new proposed
  * tests a week come in front of one team, the ones TypeSafe is surest about first. The others wait their turn.
  *
- * The explorer (explorer.mjs) is the one source so far. It keeps what it found in a file of its own, which the
- * server reads here and never writes.
+ * Two sources so far: what the explorer thinks up (explorer.mjs, `probes`), and the tests the QA agent makes itself
+ * from a rule's own setting (general-questions.mjs, `general`). They take their turns together, in one file that the
+ * QA agent keeps and the server reads here and never writes.
  */
 import { readFileSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -74,7 +75,7 @@ export const titleOf = (claim) => cut(`Explored: ${claim}`, 160)
  * the shop accepted it once, when it was found.
  */
 export function readKept(file = keptFile()) {
-  if (!existsSync(file)) return { probes: [], closed: [], last_run: null }
+  if (!existsSync(file)) return { probes: [], closed: [], general: [], last_run: null }
   const s = JSON.parse(readFileSync(file, "utf8"))
   const probes = []
   const add = (p) => { if (whole(p) && !probes.some((q) => q.id === p.id)) probes.push(p) }
@@ -82,11 +83,16 @@ export function readKept(file = keptFile()) {
   for (const p of Array.isArray(s?.to_people) ? s.to_people : []) { if (whole(p)) { const { at, ...rest } = p; add({ ...rest, first_found: at, open: true, seen: 1 }) } }
   // When a proposed test came in front of which team. A list of its own: what left since then still counts for its week.
   const asked = Array.isArray(s?.asked) ? s.asked.filter((a) => a && typeof a.at === "string" && typeof a.owner === "string") : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))
-  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
+  // What general-questions.mjs keeps of each of its tests. The explorer leaves this list as it is.
+  const general = (Array.isArray(s?.general) ? s.general : []).filter((g) => !!g && typeof g === "object" && typeof g.id === "string" && !!g.id && typeof g.test === "string" && !!g.test)
+  return { probes, closed: (Array.isArray(s?.closed) ? s.closed : []).filter((c) => typeof c === "string"), asked, general, last_run: s?.last_run && typeof s.last_run === "object" ? s.last_run : null }
 }
 
-/** What an answer of the shop says about the request. A shop that is down, busy or does not know the sender says nothing about it. */
-export const answerOf = (status) => (status >= 200 && status < 300 ? "accepted" : status >= 400 && status < 500 && ![401, 408, 429].includes(status) ? "refused" : "unknown")
+/**
+ * What an answer of the shop says about the request. A shop that is down, busy or does not know the sender says
+ * nothing about it. 409 is the shop's answer to a call that waited too long for its turn (trials.mjs).
+ */
+export const answerOf = (status) => (status >= 200 && status < 300 ? "accepted" : status >= 400 && status < 500 && ![401, 408, 409, 429].includes(status) ? "refused" : "unknown")
 
 /** Keeps what a try showed: whether the shop accepts it, since when, and on how many runs in a row. */
 export function record(probe, status, now) {
@@ -117,20 +123,26 @@ export function tidy(state, answers = {}) {
   return { ...state, probes: state.probes.filter((p) => !gone.has(p.id)), closed: [...new Set(closed)].slice(-CLOSED) }
 }
 
+/** A proposed test of either source: what the explorer found, or a test from a rule's own setting that never held. One that held before is a check, and takes no turn. */
+export const waitsForChoice = (p, answers = {}) => p.held !== true && p.open === true && standingOf(answers[p.id]) === "proposed"
+
 /**
- * Puts proposed tests in front of people: only what the shop did on RUNS runs in a row, the surest first, and for
- * each team at most `most` new ones in seven days. Answered, or gone because the shop refuses it by now: each was a
- * new question for the team, so the week is counted in a list of its own (`state.asked`). It marks a test
- * (`asked_at`), once. Returns how many are in front of people now, and how many wait their turn.
+ * Puts proposed tests in front of people: only what the shop did on RUNS runs in a row, and for each team at most
+ * `most` new ones in seven days. The most serious first: a way past a rule, then what TypeSafe is surest about, and
+ * last a test where the shop only refuses more than the rule asks (`rank`, or TypeSafe's `p`). Answered, or gone
+ * because the shop does it right by now: each was a new question for the team, so the week is counted in a list of
+ * its own (`state.asked`). It marks a test (`asked_at`), once. Returns how many are in front of people now, and how
+ * many wait their turn, of both sources together.
  */
 export function takeTurns(state, answers = {}, now, most = perWeek()) {
   const at = Date.parse(now)
-  const probes = state.probes
-  const proposed = (p) => standingOf(answers[p.id]) === "proposed" && p.open === true
-  const log = (Array.isArray(state.asked) ? state.asked : probes.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))).filter((a) => at - Date.parse(a.at) < WEEK)
+  const all = [...state.probes, ...(state.general ?? [])]
+  const proposed = (p) => waitsForChoice(p, answers)
+  const rank = (p) => p.rank ?? p.p ?? 0
+  const log = (Array.isArray(state.asked) ? state.asked : all.filter((p) => p.asked_at).map((p) => ({ at: p.asked_at, owner: ownerOf(p) }))).filter((a) => at - Date.parse(a.at) < WEEK)
   const week = {}
   for (const a of log) week[a.owner] = (week[a.owner] ?? 0) + 1
-  const ready = probes.filter((p) => proposed(p) && !p.asked_at && (p.seen ?? 0) >= RUNS).sort((a, b) => b.p - a.p || String(a.first_found).localeCompare(String(b.first_found)))
+  const ready = all.filter((p) => proposed(p) && !p.asked_at && (p.seen ?? 0) >= RUNS).sort((a, b) => rank(b) - rank(a) || String(a.first_found).localeCompare(String(b.first_found)))
   for (const p of ready) {
     const team = ownerOf(p)
     if ((week[team] ?? 0) >= most) continue
@@ -139,7 +151,7 @@ export function takeTurns(state, answers = {}, now, most = perWeek()) {
     week[team] = (week[team] ?? 0) + 1
   }
   state.asked = log
-  return { asked: probes.filter((p) => proposed(p) && p.asked_at).length, in_turn: probes.filter((p) => proposed(p) && !p.asked_at).length }
+  return { asked: all.filter((p) => proposed(p) && p.asked_at).length, in_turn: all.filter((p) => proposed(p) && !p.asked_at).length }
 }
 
 const SENDER = { fresh: "The Harbour Fresh marketing team", market: "The Harbour Market marketing team", partner: "An outside partner" }
@@ -178,8 +190,12 @@ export function keptNow(file = keptFile()) {
   const last = kept.last_run && Array.isArray(kept.last_run.tried)
     ? { at: kept.last_run.at ?? null, tried: kept.last_run.tried.filter((t) => t && typeof t.claim === "string").map((t) => ({ claim: t.claim, as: sentAs(t.sent_as), api: t.api, became: t.became, ...(typeof t.judge === "number" ? { sure: t.judge } : {}) })), ...(typeof kept.last_run.reply_starts === "string" ? { reply_starts: kept.last_run.reply_starts.slice(0, 500) } : {}) }
     : null
+  // Of the tests from a rule's own setting, the ones the shop does not pass now: a proposed test, or a check that
+  // fails (`check`), whose words the report may keep back. One that holds is in the report as a check, with its words.
+  const general = kept.general.filter((g) => g.open === true && typeof g.title === "string" && !!g.parts && typeof g.parts === "object")
+    .map((g) => ({ id: g.id, kind: "rule", owner: ownerOf(g), title: g.title, parts: g.parts, sure: g.rank ?? 0, found: g.first_found ?? null, open: true, asked_at: g.asked_at ?? null, ...(g.held === true ? { check: true } : {}) }))
   return {
-    tests: kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })),
+    tests: [...kept.probes.map((p) => ({ id: p.id, kind: "rule", owner: ownerOf(p), title: titleOf(p.claim), parts: partsOf(p), sure: p.p, found: p.first_found ?? null, open: p.open === true, asked_at: p.asked_at ?? null })), ...general],
     last_run: last,
     per_week: perWeek(),
   }

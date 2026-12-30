@@ -14,13 +14,30 @@ const CODE = /^(EXAMPLE|TESTER|EXPLORE)-[0-9A-Z]{8}-\d+$/
 const CAMPAIGN = /^(example-\d{13}-\d+|tester-(long-)?\d{13}(-\d+)?|explore-[0-9a-z]{8}-\d+)$/
 export const isTrial = (promotion) => CODE.test(promotion?.code ?? "")
 
-/** Removes one thing. Resolves to true when it is gone. No answer, or an error of the shop itself, is tried again. */
+/**
+ * The shop makes and changes promotions and campaigns one call at a time (since 30 Dec 2026). A call that waited
+ * too long for its turn is answered 409: that says nothing about the request, and asking again is right.
+ */
+export const BUSY = [408, 409, 429]
+
+/** The same call again while the shop says it is busy. Resolves to the last answer. */
+export const patient = (admin, { tries = 4, pause = 3000 } = {}) => async (...call) => {
+  let answer
+  for (let i = 0; i < Math.max(1, tries); i++) {
+    if (i) await wait(pause)
+    answer = await admin(...call)
+    if (!BUSY.includes(answer?.status)) break
+  }
+  return answer
+}
+
+/** Removes one thing. Resolves to true when it is gone. No answer, a busy shop, or an error of the shop itself, is tried again. */
 async function gone(admin, token, path, { tries = 25, pause = 5000 } = {}) {
   for (let i = 0; i < tries; i++) {
     if (i) await wait(pause)
     const status = await admin(token, "DELETE", path).then((r) => r.status, () => 0)
     if ((status >= 200 && status < 300) || status === 404) return true
-    if (status > 0 && status < 500) return false // the shop refuses it: asking again changes nothing
+    if (status > 0 && status < 500 && !BUSY.includes(status)) return false // the shop refuses it: asking again changes nothing
   }
   return false
 }
