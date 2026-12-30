@@ -1,5 +1,5 @@
 {
- "at": "2026-12-30T19:50:01.058Z",
+ "at": "2026-12-30T19:54:02.675Z",
  "on": "harbour-shop 1ad3fc4",
  "tests": {
   "contract-call-make": {
@@ -21,7 +21,7 @@
   "contract-wrong-empty": {
    "ok": false,
    "way": "taken",
-   "got": "4 of 6 requests did not go as they must. POST /admin/promotions with an empty code; POST /admin/promotions with an empty campaign.name; POST /admin/campaigns with an empty name; and 1 more: the shop took it.",
+   "got": "6 of 6 requests did not go as they must. POST /admin/promotions with an empty code; POST /admin/promotions with an empty campaign.name; POST /admin/promotions with an empty campaign.campaign_identifier; and 3 more: the shop took it.",
    "fails": [
     {
      "what": "POST /admin/promotions with an empty code",
@@ -32,7 +32,15 @@
      "wrong": "the shop took it"
     },
     {
+     "what": "POST /admin/promotions with an empty campaign.campaign_identifier",
+     "wrong": "the shop took it"
+    },
+    {
      "what": "POST /admin/campaigns with an empty name",
+     "wrong": "the shop took it"
+    },
+    {
+     "what": "POST /admin/campaigns with an empty campaign_identifier",
      "wrong": "the shop took it"
     },
     {
