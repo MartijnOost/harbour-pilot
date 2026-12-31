@@ -118,7 +118,7 @@ export async function catalogue(teamId, nowIso = new Date().toISOString()) {
       metric("findings_open", "Open findings on our service", open.length, "Failing tests that a person of the team called right, and that are not fixed yet")
       metric("tests_waiting", "Tests that wait for our answer", stand.waiting.length, "Failing tests nobody of the team answered yet: is the test right, is it wrong, or right but not now")
       metric("tests_proposed", "Proposed tests that wait for our choice", proposed.length, "Tests the QA agent thought up itself. One counts only after a person of the team said that the test is right")
-      metric("checks_holding", "Checks that hold", ours.filter((c) => c.status !== "fail").length, "Checks on this team's product that pass")
+      metric("checks_holding", "Checks that hold", ours.filter((c) => c.status === "pass").length, "Checks on this team's product that pass")
       if (open.length) metric("oldest_finding", "Oldest open finding", Math.max(...open.map((c) => days(c.first_failed, now))), "Days the oldest finding has been open", "days")
       bars("findings_by_kind", "Open findings by kind", count(open, (c) => c.kind), { rule: "Rule", contract: "Contract", flow: "Flow", meaning: "Meaning" }, "Open findings on this team's product by kind")
       lists.push({ id: "findings_list", label: "Open findings, oldest first", about: "Open findings on this team's service", items: [...open].sort((a, b) => new Date(a.first_failed) - new Date(b.first_failed)).slice(0, 8).map((c) => ({ text: c.title, note: `${c.kind} · open for ${days(c.first_failed, now)} day(s)` })) })

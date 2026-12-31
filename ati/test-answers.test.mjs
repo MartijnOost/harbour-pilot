@@ -62,7 +62,7 @@ test("wrong on a contract check holds for the differences the person saw; a new 
 test("the report for anyone gets numbers only", () => {
   const checks = [{ id: "ok", status: "pass" }, fails({ id: "a" }), fails({ id: "b" }), fails({ id: "c" }), fails({ id: "d" }), fails({ id: "e" })]
   const answers = { b: said("right", { id: "b" }), c: said("later", { id: "c" }), d: said("wrong", { id: "d" }), e: said("wrong", { id: "e" }) }
-  assert.deepEqual(countsOf(checks, answers, NOW), { waiting: 1, to_fix: 1, parked: 1, set_aside: 2, wavers: 0 })
+  assert.deepEqual(countsOf(checks, answers, NOW), { waiting: 1, to_fix: 1, parked: 1, set_aside: 2, wavers: 0, not_checked: 0 })
   // What a dashboard counts as a finding: only the failing test a person called right.
   const stand = standing(checks, answers, NOW)
   assert.deepEqual(Object.fromEntries(Object.entries(stand).map(([state, list]) => [state, list.map((c) => c.id)])), { waiting: ["a"], "to fix": ["b"], parked: ["c"], "set aside": ["d", "e"], wavers: [] })

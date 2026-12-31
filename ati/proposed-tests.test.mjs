@@ -388,7 +388,7 @@ test("the page: an answer on a proposed test shows where it goes, before the QA 
   // The control room: a proposed test waits for an answer like a failing check, and "of the others" counts the report's checks only.
   const fails = { id: "rule-other", kind: "rule", owner: "Promotions & Pricing", title: "Another rule", status: "fail", evidence: "Expected 400", first_failed: T0 }
   const room = (answers, checks = [holds, fails]) => testsCount(testsView({ health: health(checks), answers, now: NOW, kept }))
-  assert.deepEqual(room({}), { waiting: 2, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0 })
+  assert.deepEqual(room({}), { waiting: 2, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 })
   assert.deepEqual(room({ [id]: said(id, "right") }), { waiting: 1, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0 }, "chosen, and not one of the report's checks yet")
   assert.deepEqual(room({ [id]: said(id, "wrong"), "rule-other": said("rule-other", "wrong") }), { waiting: 0, oldest_days: null, to_fix: 0, parked: 0, set_aside: 1, wavers: 0 }, "a proposed test that ended is none of the checks")
   assert.deepEqual(room({ [id]: said(id, "right") }, [holds, check]), { waiting: 0, oldest_days: null, to_fix: 1, parked: 0, set_aside: 0, wavers: 0 }, "after the next run it is one of them")

@@ -84,7 +84,7 @@ test("a test that wavers is no question, unless a person answered or it goes on 
   assert.equal(stateOf(c, said("a", "right"), soon), "to fix")
   assert.equal(stateOf(c, said("a", "wrong"), soon), "set aside")
   assert.equal(stateOf(c, undefined, later), "waiting")
-  assert.deepEqual(countsOf([c, check("b", "fail")], {}, soon), { waiting: 1, to_fix: 0, parked: 0, set_aside: 0, wavers: 1 })
+  assert.deepEqual(countsOf([c, check("b", "fail")], {}, soon), { waiting: 1, to_fix: 0, parked: 0, set_aside: 0, wavers: 1, not_checked: 0 })
 })
 
 test("the page shows it in a part of its own, and it is not among the tests that wait", () => {

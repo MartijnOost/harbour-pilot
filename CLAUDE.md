@@ -65,6 +65,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - The unit tests run on a stand-in for the shop's promotions (`ati/standin-promotions.mjs`). `Real shop` tries every test on the real shop and on the stand-in, and holds the two to the same answer, word for word. What changes in the shop's rules changes there too.
 - A new rule with a number in it gets its tests at the limit and just over it; a new way to change a promotion or a campaign gets its test under "changed afterwards".
 
+## No room for a trial (31 Dec 2026)
+- The QA agent's trial promotion needs room next to the promotions that really run. Without room the shop rightly refuses it, and the check is `not checked` (`ati/room.mjs`): it does not hold, does not fail, and nobody is asked. On 31 Dec 2026 two promotions left over from a test made six checks fail on the guest copy.
+- The shop's own words are not enough for that: the room is worked out here from the promotions there are. When that does not agree with the refusal, the check fails.
+- A check has three outcomes now: count what holds with `status === "pass"`, never with "not fail". A new check that makes a promotion in the present goes through `roomFor` in `ati/tester.mjs`; one that does not have to look at the present uses a period far ahead.
+
 ## Tests that waver, and words that are kept back (30 Dec 2026)
 - A failing check is tried once more at the end of the same run (`ati/wavers.mjs`). One that holds then, or that went from holding to failing twice in six runs, wavers: it has a part of its own on `/ati/tests` and is no question to people. A person's answer still counts, and one that wavers for a week is asked after all.
 - When the shop did what a rule says it must refuse, that is never called wavering: once is enough. A check that can see this says so with `past: true`, and a new check on a rule does too. Its observation gets `mustNot`.

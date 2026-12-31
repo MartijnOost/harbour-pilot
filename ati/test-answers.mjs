@@ -25,6 +25,7 @@
 import { readFileSync, writeFileSync, renameSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { setApart } from "./wavers.mjs"
+import { NOT_CHECKED } from "./room.mjs"
 
 export const ANSWERS = { right: "The test is right", wrong: "The test is wrong", later: "Right, but not now" }
 const KEEP = 300 // lines of what was answered, the newest
@@ -87,8 +88,9 @@ export const standingOf = (answer) => (!valid(answer) || !answer.said ? "propose
  */
 export const inFront = (kept, answers = {}, known = new Set()) => (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && k.asked_at && standingOf(answers[k.id]) === "proposed")
 
-/** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked", "set aside", or "wavers" (wavers.mjs): nobody is asked. */
+/** Where a check stands: "holds", "waiting" (for a person's answer), "to fix", "parked", "set aside", or "wavers" (wavers.mjs): nobody is asked. "not checked": it could not be tried (room.mjs), so it does not hold and nobody is asked. */
 export function stateOf(check, answer, now = new Date()) {
+  if (check?.status === NOT_CHECKED) return NOT_CHECKED
   if (check?.status !== "fail") return "holds"
   if (!valid(answer) || !answer.said) return setApart(check, now) ? "wavers" : "waiting"
   if (answer.said === "right") return "to fix"
@@ -107,16 +109,17 @@ export function again(check, answer, now = new Date()) {
     ? `${answer.by} said the test was wrong for what it showed then. It now shows something that was not there: ${fresh.slice(0, 3).join("; ")}${fresh.length > 3 ? `; and ${fresh.length - 3} more` : ""}.`
     : `${answer.by} said the test was wrong for what it showed then. It now fails in another way.`
 }
+const holds = (check) => stateOf(check) === "holds"
 /** The failing checks by where they stand. Only what is "to fix" is a finding: a person called that test right. */
 export function standing(checks = [], answers = {}, now = new Date()) {
-  const out = { waiting: [], "to fix": [], parked: [], "set aside": [], wavers: [] }
+  const out = { waiting: [], "to fix": [], parked: [], "set aside": [], wavers: [], [NOT_CHECKED]: [] }
   for (const c of checks) { const s = stateOf(c, answers[c.id], now); if (s !== "holds") out[s].push(c) }
   return out
 }
 /** How many failing checks stand where: for the QA agent's report, which is open to anyone. Numbers only. */
 export function countsOf(checks = [], answers = {}, now = new Date()) {
   const s = standing(checks, answers, now)
-  return { waiting: s.waiting.length, to_fix: s["to fix"].length, parked: s.parked.length, set_aside: s["set aside"].length, wavers: s.wavers.length }
+  return { waiting: s.waiting.length, to_fix: s["to fix"].length, parked: s.parked.length, set_aside: s["set aside"].length, wavers: s.wavers.length, not_checked: s[NOT_CHECKED].length }
 }
 
 export function makeTestAnswers({ file = answersFile(), given = givenAnswers(), now = () => new Date(), log = () => {} } = {}) {
@@ -142,6 +145,7 @@ export function makeTestAnswers({ file = answersFile(), given = givenAnswers(), 
       // Who asks comes first: somebody who is not signed in learns nothing here, also not which tests there are.
       if (!person) return wrong(403, "Only a named person can answer. Sign in first.")
       if (!check?.id) return wrong(404, "The QA agent's last report has no test of this name. Look at the page as it is now.")
+      if (check.status === NOT_CHECKED) return wrong(409, "This test could not be tried in the last run, so there is nothing to answer.")
       if (check.status !== "fail") return wrong(409, "This test holds now, so there is nothing to answer. Look at the page as it is now.")
       if (!mayAnswer(person, check.owner)) return wrong(403, `Answering takes a role as team member for ${clip(check.owner, 60)}, or as admin. An admin gives it under “People and roles”.`)
       if (!Object.hasOwn(ANSWERS, said)) return wrong(400, "Choose one of the three answers.")
@@ -231,14 +235,16 @@ export function testsView({ health = null, answers = {}, history = [], now = new
   const waiting = by("waiting").sort((a, b) => (b.days ?? 0) - (a.days ?? 0))
   const open = [...waiting, ...proposed]
   return {
-    run_at: health?.run_at ?? null, checks: checks.length, holds: checks.filter((c) => c.status !== "fail").length,
+    run_at: health?.run_at ?? null, checks: checks.length, holds: checks.filter(holds).length,
     waiting, proposed, proposed_hidden: front.length - proposed.length, to_fix: by("to fix"), parked: by("parked"), set_aside: by("set aside"), wavers: by("wavers"),
     // Proposed tests that are not shown yet: the system did it once so far, or its team has no room for one more (team-queue.mjs).
     in_turn: (kept?.tests ?? []).filter((k) => !known.has(k.id) && !k.check && k.open && !k.asked_at && standingOf(answers[k.id]) === "proposed").length,
     oldest_days: open.length ? Math.max(...open.map((t) => t.days ?? 0)) : null,
     // How many faults, planted on purpose, the QA agent's own tests notice (planted-faults.mjs). Numbers only.
     own_score: health?.own_score ?? null,
-    holding: checks.filter((c) => c.status !== "fail").map((c) => ({ title: c.title, owner: c.owner })),
+    holding: checks.filter(holds).map((c) => ({ title: c.title, owner: c.owner })),
+    // What could not be tried in the last run, and why. Nobody is asked about it.
+    not_checked: checks.filter((c) => c.status === NOT_CHECKED).map((c) => ({ title: c.title, owner: c.owner, why: clip(c.evidence, 700) })),
     explored: names ? kept?.last_run ?? null : null,
     // An answer keeps the title of its test. Of a test the QA agent thought up, that title is its request: not for a page that is read without a sign-in.
     history: history.map((h) => ({ at: h.at, by: by_(h.by), id: h.id, title: !names && thoughtUp.has(h.id) ? "A test the QA agent proposed" : h.title, did: names ? h.did : String(h.did ?? "").replace(/, by .+$/, "") })),
@@ -251,7 +257,7 @@ export function testsView({ health = null, answers = {}, history = [], now = new
  */
 export function testsCount(view) {
   const inReport = (list = []) => list.filter((t) => !t.not_in_report).length
-  return { waiting: (view?.waiting?.length ?? 0) + (view?.proposed?.length ?? 0) + (view?.proposed_hidden ?? 0), oldest_days: view?.oldest_days ?? null, to_fix: inReport(view?.to_fix), parked: inReport(view?.parked), set_aside: inReport(view?.set_aside), wavers: inReport(view?.wavers) }
+  return { waiting: (view?.waiting?.length ?? 0) + (view?.proposed?.length ?? 0) + (view?.proposed_hidden ?? 0), oldest_days: view?.oldest_days ?? null, to_fix: inReport(view?.to_fix), parked: inReport(view?.parked), set_aside: inReport(view?.set_aside), wavers: inReport(view?.wavers), not_checked: view?.not_checked?.length ?? 0 }
 }
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
@@ -308,12 +314,15 @@ dl.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,11rem
 <div class="me"><span id="who" class="small soft">Not signed in.</span> <a class="small" href="/ati/control">Control room</a> <a class="small" href="/ati/desk">Rules desk</a> <a class="small" href="/ati/suggestions">Suggestions</a> <a class="small" href="/ati/signin?to=/ati/tests">Sign in or out</a></div></header>
 <section class="card agent"><p class="label">Test first</p>
 <h1>${n === 0 ? "No test waits for an answer" : n === 1 ? "1 test waits for an answer" : `${n} tests wait for an answer`}</h1>
-<p class="soft">${view.run_at ? `The QA agent's last run, ${when(view.run_at)}: ${esc(view.holds)} of ${esc(view.checks)} checks hold.` : "The QA agent has not run on this server yet."} A test that fails is a question first. One named person of the team that owns the part says whether the test is right. Only then it is a finding. A test the QA agent thought up itself counts only after that answer.</p></section>
+<p class="soft">${view.run_at ? `The QA agent's last run, ${when(view.run_at)}: ${esc(view.holds)} of ${esc(view.checks)} checks hold${view.not_checked?.length ? `, and ${view.not_checked.length} could not be checked` : ""}.` : "The QA agent has not run on this server yet."} A test that fails is a question first. One named person of the team that owns the part says whether the test is right. Only then it is a finding. A test the QA agent thought up itself counts only after that answer.</p></section>
 ${part("Waiting for an answer", "Each of these fails today. <strong>The test is right:</strong> it stays, and what it found is to be fixed. <strong>The test is wrong:</strong> it is set aside with your reason, and the test is changed or dropped. <strong>Right, but not now:</strong> it is parked until the day you choose, and asked again on that day.", view.waiting, "Nothing waits.")}
 ${part("Proposed tests", `The QA agent made these itself, and each went the same way on two runs in a row. Some are a request the rules should refuse, which the shop accepted. Some come from one of your rules and a general question, such as what happens exactly at the limit. Others come from the shop's contract: every call in it, and wrong input. And some are about the pages: whether everybody can use them, whether the links work, and how fast they are. A proposed test is not one of the checks until one of you answers. <strong>The test is right:</strong> it counts from the next run, and what it found is to be fixed. <strong>The test is wrong:</strong> it is dropped with your reason, not tried again and not proposed again. <strong>Right, but not now:</strong> it counts, and is parked until the day you choose. A proposed test the shop does right at a later run leaves this page by itself.${turn ? ` <strong>${turn} more ${turn === 1 ? "waits its turn" : "wait their turn"}.</strong> A proposed test is shown once the shop did the same on two runs in a row, and once its team has room for one more. The room follows how fast the team answers: see “What we watch” in the <a href="/ati/cockpit#watch">cockpit</a>.` : ""}`, view.proposed ?? [], hidden ? `${plural(hidden, "proposed test waits", "proposed tests wait")} for an answer. What a proposed test is shows only to people who are signed in, and this page is read without a sign-in.` : "Nothing is proposed.")}
 ${part("To fix", "A person said these tests are right. They stay here until the system does what they say. The developer agent drafts a ticket for a finding about a rule of Promotions &amp; Pricing.", view.to_fix, "Nothing.")}
 ${part("Parked", "Right, but not now. Each is asked again on its day.", view.parked, "Nothing.")}
 ${part("Wavering", "Each of these failed and also held within a few runs, so nobody is asked about it: that says more about the test or a busy server than about a rule. You may answer it all the same. One that goes on for a week is asked after all. A request the shop must refuse and did not is never put here.", view.wavers ?? [], "Nothing.")}
+${view.not_checked?.length ? `<section class="card" style="margin-top:14px"><h2>Not checked</h2><p class="sub">The QA agent could not try these in its last run, because its trial promotion did not fit next to the promotions that run or are planned. Nothing is wrong and nobody is asked. It tries them again at every run.</p>
+${[...new Set(view.not_checked.map((c) => c.why))].map((why) => `<p>${esc(why)}</p><ul class="notes">${view.not_checked.filter((c) => c.why === why).map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.owner)}</span></li>`).join("")}</ul>`).join("\n")}
+</section>` : ""}
 ${part("Set aside", "A person said these tests are wrong. They do not count as failing. The reason is kept, so the same point is not raised again.", view.set_aside, "Nothing.")}
 <section class="card" style="margin-top:14px"><h2>${plural(view.holds, "check holds", "checks hold")}</h2>
 ${view.holding.length ? `<details><summary>Show them</summary><ul class="notes">${view.holding.map((c) => `<li>${esc(c.title)} <span class="muted">· ${esc(c.owner)}</span></li>`).join("")}</ul></details>` : ""}
