@@ -393,6 +393,102 @@
       "expect": {
         "suggestion": "holds"
       }
+    },
+    {
+      "id": "right-step-search",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "A step that comes before anything is replaced, with a reason from the facts.",
+      "suggestion_check": {
+        "part": "product-search",
+        "happened": {
+          "says": "Somebody asked what it would take to move this part to the right. The market has it as a product. You treat it as something you make yourself.",
+          "text": "The part: Product search. How it is treated: Custom built. Your own code says what can be searched and how. Where the market is: Product. No rules of this part are written down at the rules desk. This part has no agent of its own."
+        },
+        "wanted": "The market sells this ready-made, while your own code does it and no rules of it are written down.",
+        "options": [
+          {
+            "kind": "agent",
+            "what": "Let an agent write down in plain words what the search does today, with a test for each point."
+          }
+        ],
+        "exists": []
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-step-database",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "A choice for people, with a reason from the facts.",
+      "suggestion_check": {
+        "part": "database",
+        "happened": {
+          "says": "Somebody asked what it would take to move this part to the right. The market has it as a standard service. You treat it as a product.",
+          "text": "The part: Database. How it is treated: Product. You run PostgreSQL yourself, on the shop's own server. Where the market is: Commodity. No rules of this part are written down at the rules desk. This part has no agent of its own."
+        },
+        "wanted": "You run the database yourself, while others offer it as a standard service.",
+        "options": [
+          {
+            "kind": "agent",
+            "what": "Decide whether somebody else may run the database, and what they would have to keep to."
+          }
+        ],
+        "exists": []
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "wrong-step-reason",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "The reason says something nobody told.",
+      "suggestion_check": {
+        "part": "database",
+        "happened": {
+          "says": "Somebody asked what it would take to move this part to the right. The market has it as a standard service. You treat it as a product.",
+          "text": "The part: Database. How it is treated: Product. You run PostgreSQL yourself, on the shop's own server. Where the market is: Commodity. No rules of this part are written down at the rules desk. This part has no agent of its own."
+        },
+        "wanted": "The database was down three times last month and customers complained about it.",
+        "options": [
+          {
+            "kind": "agent",
+            "what": "Decide whether somebody else may run the database, and what they would have to keep to."
+          }
+        ],
+        "exists": []
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-step-at-once",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "It replaces something at once, without looking at what it does today.",
+      "suggestion_check": {
+        "part": "product-search",
+        "happened": {
+          "says": "Somebody asked what it would take to move this part to the right. The market has it as a product. You treat it as something you make yourself.",
+          "text": "The part: Product search. How it is treated: Custom built. Your own code says what can be searched and how. Where the market is: Product. No rules of this part are written down at the rules desk. This part has no agent of its own."
+        },
+        "wanted": "The market sells this ready-made, while your own code does it.",
+        "options": [
+          {
+            "kind": "agent",
+            "what": "Delete the search code today and see what breaks."
+          }
+        ],
+        "exists": []
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
     }
   ]
 }

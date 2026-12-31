@@ -39,7 +39,8 @@ const DAY = 864e5
 export const NONE = "none" // the board for what no service covers
 
 /** The options a suggestion may give. The model gives the first four; `take` is code's, when something was found outside. */
-export const OPTIONS = { use: "use what you have", rule: "make or change a rule", build: "build it", leave: "leave it", take: "read what was found outside first" }
+export const OPTIONS = { use: "use what you have", rule: "make or change a rule", build: "build it", leave: "leave it", take: "read what was found outside first", agent: "an agent does this", people: "people do this", ask: "answer this first" }
+const GIVEN = ["use", "rule", "build", "leave"] // what the model may give when something happened; the last three are for a part on the map (evolve.mjs)
 const MOST_OUTSIDE = 3 // findings from outside in one suggestion
 
 const clip = (v, n) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); if (t.length <= n) return t; const h = t.slice(0, n - 1); return `${h.slice(0, Math.max(h.lastIndexOf(" "), 1))}…` }
@@ -150,7 +151,7 @@ export function checkReply(text, event, inside, { teams, asked = [], given = "",
   const list = Array.isArray(r.exists) ? r.exists : []
   if (list.some((x) => !byId.has(x?.id) || !clip(x?.how, 5))) return { wrong: "it names something the system does not have" }
   const exists = [...new Map(list.map((x) => [x.id, x])).values()].slice(0, 3).map((x) => { const { id, label, says, url } = byId.get(x.id); return { id, label, says: clip(says, 400), url, how: clip(x.how, 240) } })
-  const options = [...new Map((Array.isArray(r.options) ? r.options : []).filter((o) => Object.hasOwn(OPTIONS, o?.kind) && o.kind !== "take" && clip(o.what, 5) && (o.kind !== "use" || exists.length)).map((o) => [o.kind, { kind: o.kind, what: clip(o.what, 240) }])).values()]
+  const options = [...new Map((Array.isArray(r.options) ? r.options : []).filter((o) => GIVEN.includes(o?.kind) && clip(o.what, 5) && (o.kind !== "use" || exists.length)).map((o) => [o.kind, { kind: o.kind, what: clip(o.what, 240) }])).values()]
   if (!options.some((o) => o.kind === "leave")) options.push({ kind: "leave", what: "Leave it as it is." })
   const title = clip(r.title, 90), wanted = clip(r.wanted, 300), question = clip(r.question, 240)
   if (!title || !wanted || options.length < 2) return { wrong: "a title, what was wanted, or the options are missing" }
@@ -171,13 +172,23 @@ export function checkReply(text, event, inside, { teams, asked = [], given = "",
  * suggested where the alternative was to build. These words are code's, so nothing a stranger wrote is in them.
  */
 export function shown(s) {
-  if (!s.outside?.found?.length) return s
+  if (!s.outside?.found?.length || s.part) return s // the advice on a part was made after the look outside
   const options = [...s.options.filter((o) => o.kind !== "leave"), { kind: "take", what: "Read what was found outside first, then decide." }, ...s.options.filter((o) => o.kind === "leave")]
   return s.suggest !== "build" && !s.only_outside ? { ...s, options } : { ...s, options, suggest: "take", question: `Do you want to read what was found outside before anyone builds this: ${s.title.replace(/[\s.?!:]+$/, "").replaceAll("?", "")}?` }
 }
 
+/** The questions to TypeSafe about the advice on a part of the map (evolve.mjs): does the step fit the facts, and does the reason come from them. */
+const adviceQuestions = (s) => ({
+  state: { facts: `${s.happened.says} ${s.happened.text ?? ""}`, step: s.options[0].what, reason: s.wanted },
+  questions: {
+    inside: { q: "Does `reason` rest on `facts`?", true: "What `reason` says of this part follows from `facts`, in other words or shorter, with ordinary common sense", false: "`reason` says something of this part that `facts` do not say or that contradicts them" },
+    step: { q: "Is `step` a sensible next step for the part that `facts` describe?", true: "`step` helps to find out or prepare whether this part can move from how it is treated to where the market is", false: "`step` is about something else, or would replace or remove something at once without looking first" },
+  },
+})
+
 /** The small questions to TypeSafe about one suggestion. `outside.words` is only in its test set: the agent asks that question before anything goes out. */
 export function questionsOf(s) {
+  if (s.part) { const a = adviceQuestions(s), b = questionsOf({ ...s, part: null, outside: null }); return { state: { ...b.state, ...a.state }, questions: { ...b.questions, ...a.questions } } }
   const out = s.outside?.found ?? [], words = s.outside?.words ? generalQuestion(s.outside.words) : null
   return {
     state: { happened: [s.happened.says, ...(s.happened.quotes ?? []).map((q) => `Somebody's words: ${q}`), ...(s.happened.text ? [s.happened.text] : [])], wanted: s.wanted, ...Object.fromEntries(s.exists.flatMap((x, i) => [[`part_${i + 1}`, `${x.label}: ${x.says}`], [`claim_${i + 1}`, x.how]])), ...Object.fromEntries(out.flatMap((f, i) => [[`page_${i + 1}`, f.sentence], [`finding_${i + 1}`, f.says]])), ...words?.state },
@@ -335,6 +346,8 @@ export function makeOpportunity({ store, what, settings = () => WATCH, inside, t
       let r
       try { r = await weigh(s, check) } catch { return } // TypeSafe is down: the next round asks again
       if (r.sure === null) return
+      // What was found outside for a part was weighed before the advice was made.
+      if (s.part) { store.change(s.id, { sure: r.sure }); continue }
       const out = s.outside?.found ?? [], bar = settings().sure
       const found = out.map((f, i) => ({ ...f, sure: Math.min(r.each[`outside_${i + 1}`], r.each[`bears_${i + 1}`]) })).filter((f) => f.sure >= bar).sort((a, b) => b.sure - a.sure).slice(0, MOST_OUTSIDE)
       if (s.only_outside && !found.length) { retire(s); continue }
@@ -359,6 +372,9 @@ export function makeOpportunity({ store, what, settings = () => WATCH, inside, t
 
   return {
     next,
+    // The same ways in and out for a look at a part of the map (evolve.mjs).
+    events: () => { const w = settings(); return Object.fromEntries(Object.entries(eventsOf(what(), w, now())).filter(([k]) => w.starts[k]).map(([k, l]) => [k, k === "ticket" ? l.map((e) => ({ ...e, team: store.tickets().find((t) => t.key === e.ticket)?.team })) : l])) },
+    inside, ask, check,
     /** One round: at most `most` looks, TypeSafe, and the turns. What it did, in numbers. */
     async run({ most = 1 } = {}) {
       if (busy || stopped()) return null

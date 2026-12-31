@@ -250,7 +250,7 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
   ["runs", "thinks"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = QA.say[id][Number($(id).value)]; $("cost").textContent = QA.cost[Number($("runs").value)][Number($("thinks").value)]; }));
 ${watchScript(settings.watch)}
   if (key) post("/ati/desk/me", {}).then(({ j }) => {
-    if (!(j && j.person)) return;
+    if (!(j && j.person)) return;${map ? "\n    takeOn();" : ""}
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }
     $("who").textContent = "You are here as " + j.person.name + ", expert.";
     ["does", "sure", "doubt", "look", "apply", "undo", "runs", "thinks", "apply-qa"].forEach((id) => { $(id).disabled = false; });${map ? "\n    linesOn();" : ""}

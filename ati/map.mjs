@@ -2,9 +2,12 @@
  * The map in the cockpit (Martijn, 31 Dec 2026): the landscape map with the settings next to it. A click on a part, an
  * agent or a coloured line shows what it is and brings its settings beside the map.
  *
- * The places and the links are in ontology/map.json: a place is a claim about the business, so people decide it. What the
+ * The places and the links are in ontology/map.json: it starts at the published map, and only the facts move a part (evolve.mjs). What the
  * system can say itself is not written there but read here: which parts are wrapped (the calls our agent knows), whether
  * the guardrails are being transformed (rules kept as data), and what came along each coloured line in the last 30 days.
+ *
+ * A part has two places since 31 December 2026: where the market is, and how you treat it (evolve.mjs). Where they differ the
+ * map shows both, and "What would it take?" asks the opportunity agent for one step. Nobody drags a part.
  *
  * There is one set of each setting on the page. The map does not copy a card, it moves it: from the list under the map to
  * the place beside it, and back when something else is clicked. Without a script the list is all there is, and it works.
@@ -48,9 +51,13 @@ export function cameSays(c) {
   return `In the last ${DAYS} days ${c.asked} ${c.asked === 1 ? "request" : "requests"} came this way: ${Object.keys(WENT).filter((k) => c[k]).map((k) => `${c[k]} ${WENT[k]}`).join(", ")}.`
 }
 
-/** What the page draws: the file, with the state of each part. */
-export const mapView = ({ contract, rules = [], audit = [], now = new Date() }) => ({
-  parts: MAP.parts.map((p) => ({ ...p, state: stateOf(p, { contract, rules }), column: columnOf(p) })), links: MAP.links, asks: MAP.asks, came: cameAlong(audit, now),
+/** What the page draws: the file, with the state of each part. `facts`: per part what evolve.mjs says, and the market's place follows it. */
+export const mapView = ({ contract, rules = [], audit = [], now = new Date(), facts = {} }) => ({
+  parts: MAP.parts.map((p) => {
+    const f = Object.hasOwn(facts, p.id) ? facts[p.id] : null, moved = f && COLUMNS[f.market.column] !== columnOf(p)
+    const q = moved ? { ...p, evolution: (f.market.column + 0.3) / 4 } : p
+    return { ...q, state: stateOf(p, { contract, rules }), column: columnOf(q), ...(f ? { facts: f } : {}) }
+  }), links: MAP.links, asks: MAP.asks, came: cameAlong(audit, now),
 })
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
@@ -67,6 +74,7 @@ ${COLUMNS.map((c, i) => `<rect x="${70 + i * 247.5}" y="40" width="247.5" height
 <text class="ax" x="70" y="30">Visible to the customer</text><text class="ax" x="14" y="620">Hidden</text>
 ${links.filter(([a, b]) => !coloured.has(`${a}>${b}`)).map(([a, b]) => `<line class="ln" ${ends(a, b)}/>`).join("")}
 ${asks.map((a) => `<g class="ask" id="g-${a.id}" data-map="${a.id}" tabindex="0" role="button" aria-label="${esc(a.label)}"><line class="grab" ${ends(a.from, a.to)}/><line class="see" ${ends(a.from, a.to)} stroke="${COLOURS[along(a.id).does]}"/></g>`).join("\n")}
+${parts.filter((p) => p.facts?.gap).map((p) => { const { x, y } = by[p.id], to = Math.round((70 + 990 * (p.facts.treated.column + 0.5) / 4) * 10) / 10; return `<g class="own" id="own-${p.id}"><line x1="${to + 7}" y1="${y}" x2="${x - 14}" y2="${y}"/><circle cx="${to}" cy="${y}" r="6"><title>${esc(p.label)}: how you treat it</title></circle></g>` }).join("\n")}
 ${parts.map((p) => {
     const { x, y } = by[p.id], set = !!p.opens, fill = set ? "#4fd1a1" : "#66756e"
     const ring = p.state === "untouched" ? "" : `<circle cx="${x}" cy="${y}" r="12" fill="none" stroke="${p.id === "promotions" ? COLOURS[does] : "#66756e"}" stroke-width="2.5"/>`
@@ -78,6 +86,31 @@ ${parts.map((p) => {
 }
 
 const STATE = { wrapped: "Wrapped", "being transformed": "Being transformed", untouched: "Not wrapped" }
+const day = (at) => esc(String(at ?? "").slice(0, 10)), out = (url, words) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(words)}</a>`
+const SAID = { explore: "explore it", no: "no", later: "not now" }
+/** The advice of the last look, and where it stands. */
+function lastHtml({ last, item }, sure) {
+  if (!last) return '<p class="muted small">Nobody asked yet.</p>'
+  if (last.failed) return `<p class="small">${esc(last.failed)}</p>`
+  const a = last.advice, stands = !item ? "" : item.answer ? `${esc(item.answer.by)} said: ${esc(SAID[item.answer.said] ?? item.answer.said)}.${item.answer.ticket ? ` ${out(`https://transformaitive.atlassian.net/browse/${item.answer.ticket}`, `Ticket ${item.answer.ticket}`)}` : ""}`
+    : item.asked ? `The team is asked. <a href="/ati/suggestions#s-${esc(item.id)}">Answer it under Suggestions</a>` : item.sure === null ? "TypeSafe still has to check it." : item.sure < sure ? `TypeSafe is only ${Math.round(item.sure * 100)}% sure of this advice, so the team is not asked.` : "It waits until the team has room for one more question."
+  return `${a ? `<p><strong>${a.kind === "leave" ? "Leave it here." : esc(a.step)}</strong></p><p>${esc(a.kind === "leave" ? `${a.step} ${a.why}` : a.why)}</p>${a.says ? `<p class="small"><span class="muted">What its own agent says: </span>${esc(a.says)}</p>` : ""}` : `<p>${esc(last.says)}</p>`}<p class="small">${stands} <span class="muted">Looked on ${day(last.at)}${last.by ? `, asked by ${esc(last.by)}` : ""}.${last.seen === "off" ? " It did not look outside." : last.seen === "nothing" ? " It found nothing outside that it is sure of." : ""}</span></p>`
+}
+/** The two places of a part with the facts behind them, and the question what it would take. */
+function placeHtml(p, sure) {
+  const f = p.facts
+  if (!f) return ""
+  const m = f.market
+  return `<h3 class="part">Where the market is: ${COLUMNS[m.column]}</h3>
+${m.found.length ? `<ul class="notes">${m.found.map((x) => `<li>${esc(x.says)}<br><span class="muted">${out(x.url, x.site)}: “${esc(x.sentence)}”</span></li>`).join("")}</ul><p class="tiny muted">Read on ${day(f.read)}.</p>` : `<p class="small muted">From ${out("https://transformaitive.com/harbour-map", "the published map")}.</p>`}
+<h3 class="part">How you treat it: ${f.treated ? COLUMNS[f.treated.column] : "not known"}</h3>
+<p class="small">${f.treated ? `${esc(f.treated.says)} ${out(f.treated.url, "Where that stands")}` : "The system cannot say it: this part is outside it."}</p>
+${f.gap ? `<p class="rule">${esc(f.gap)}</p>` : ""}${f.moves.map((v) => `<p class="small">${v.which === "market" ? "The market" : "How you treat it"} went from ${COLUMNS[v.from]} to ${COLUMNS[v.to]} on ${day(v.at)}. ${esc(v.why)}</p>`).join("")}
+<h3 class="part">The next step to the right</h3>
+<div id="last-${p.id}">${lastHtml(f, sure)}</div>
+<div class="acts"><button class="btn" type="button" id="take-${p.id}" disabled>What would it take?</button></div>
+<p id="said-take-${p.id}" class="said" role="status" hidden></p>`
+}
 const NOTHING = { wrapped: "No settings of its own yet: no agent takes requests for this part.", untouched: "Nothing to set: this part is not wrapped." }
 /** The settings of one line. The sliders start where the part stands: stricter only. */
 function lineForm(a, part, now, DOES) {
@@ -94,7 +127,7 @@ function beside(view, settings, along, DOES) {
   const box = (id, small, title, body) => `<div class="beside" id="m-${id}" hidden><p class="tiny muted">${esc(small)}</p><h2>${esc(title)}</h2>${body}</div>`
   return [
     ...view.parts.map((p) => box(p.id, `${p.kind === "agent" ? "Agent" : p.state === "untouched" && p.opens ? "Part" : STATE[p.state]} · ${p.column}`, p.label,
-      `<p>${esc(p.says ?? NOTHING[p.state] ?? NOTHING.wrapped)}</p>${view.asks.filter((a) => a.from === p.id).map((a) => `<p class="small">${esc(cameSays(view.came[a.id]))}</p>`).join("")}${p.link ? `<p class="small"><a href="${esc(p.link[0])}">${esc(p.link[1])}</a></p>` : ""}`)),
+      `<p>${esc(p.says ?? NOTHING[p.state] ?? NOTHING.wrapped)}</p>${view.asks.filter((a) => a.from === p.id).map((a) => `<p class="small">${esc(cameSays(view.came[a.id]))}</p>`).join("")}${p.link ? `<p class="small"><a href="${esc(p.link[0])}">${esc(p.link[1])}</a></p>` : ""}${placeHtml(p, settings.watch?.sure ?? 0.7)}`)),
     ...view.asks.map((a) => box(a.id, "From one part to the other", a.label, `<p>${esc(a.says)}</p><p>${esc(cameSays(view.came[a.id]))}</p>${lineForm(a, settings, along(a.id), DOES)}`)),
   ].join("\n")
 }
@@ -105,7 +138,7 @@ export const mapCard = (view, settings, along, DOES) => `<section class="onmap" 
 <div class="card side" id="map-side"><p id="map-hint" class="muted">Click a part, an agent or a coloured line. What can be set there comes here.</p>
 ${beside(view, settings, along, DOES)}
 <div id="map-slot"></div></div>
-<p class="mapkey small">${[2, 1, 0].map((n) => `<span><i style="border-color:${COLOURS[n]}"></i>${HANDLES[n]}</span>`).join("")}<span class="muted">Green has settings. A ring is a wrapped part, a diamond an agent.</span></p>
+<p class="mapkey small">${[2, 1, 0].map((n) => `<span><i style="border-color:${COLOURS[n]}"></i>${HANDLES[n]}</span>`).join("")}<span class="muted">Green has settings. A ring is a wrapped part, a diamond an agent. An open circle is how you treat a part, where that is behind the market.</span></p>
 </section>`
 /** A card in the list, which the map can take beside it. */
 export const inList = (id, html) => `<div id="home-${id}">${html}</div><p class="muted small away" id="away-${id}" hidden>${esc(CARDS[id])}: now beside the map.</p>`
@@ -119,6 +152,7 @@ export const MAP_STYLE = `
 .ln{stroke:#34403b}.hit{fill:transparent}.sel{fill:none;stroke:none;stroke-width:2}.pt,.ask{cursor:pointer}.pt:focus,.ask:focus{outline:none}
 .pt:hover text,.pt[aria-pressed=true] text{fill:#fff}.pt[aria-pressed=true] .sel,.pt:focus-visible .sel{stroke:#fff}
 .grab{stroke:transparent;stroke-width:20}.see{stroke-width:4;stroke-linecap:round}.ask:hover .see,.ask[aria-pressed=true] .see{stroke-width:8}.ask:focus-visible .see{stroke:#fff}
+.own line{stroke:#a3b0aa;stroke-width:1.5;stroke-dasharray:4 5}.own circle{fill:#0f1211;stroke:#a3b0aa;stroke-width:2}.side .part{margin:18px 0 6px}
 .away{margin:14px 0}
 @media(max-width:1000px){.onmap{grid-template-columns:minmax(0,1fr)}.side{max-height:none}}`
 
@@ -154,6 +188,22 @@ export const mapScript = (view, DOES) => `
     $("follow-" + id).addEventListener("click", () => change($("follow-" + id), "Taking it back…", "/ati/cockpit/set", { lines: { [id]: { does: null, sure: null } } }, $("said-" + id), " This line follows the part again."));
   });
   const linesOn = () => LINES.forEach((id) => ["l-" + id + "-does", "l-" + id + "-sure", "look-" + id, "apply-" + id, "follow-" + id].forEach((x) => { $(x).disabled = false; }));
+  const TAKE = ${JSON.stringify(view.parts.filter((p) => p.facts).map((p) => p.id))};
+  // The look takes a minute or two, so the page asks how it stands until it is done.
+  const wait = (id, box, n = 0) => setTimeout(async () => {
+    const { ok, j } = await post("/ati/map/look", { part: id }).catch(() => ({ ok: false, j: {} }));
+    if (ok && !j.going) { box.className = "said ok"; box.textContent = "The answer is there. Showing it…"; setTimeout(() => location.reload(), 1200); return; }
+    if (n >= 40) { box.className = "said no"; box.textContent = "It takes longer than usual. Look at this page again in a few minutes."; $("take-" + id).disabled = false; return; }
+    wait(id, box, n + 1);
+  }, 5000);
+  TAKE.forEach((id) => $("take-" + id).addEventListener("click", async () => {
+    const b = $("take-" + id), box = $("said-take-" + id), was = b.textContent;
+    b.disabled = true; b.textContent = "Asking…"; box.hidden = false; box.className = "said busy"; box.textContent = "Asking the opportunity agent…";
+    const { ok, j } = await post("/ati/map/ask", { part: id }).catch(() => ({ ok: false, j: { error: "The server did not answer. Try again." } }));
+    b.textContent = was; box.className = "said " + (!ok ? "no" : j.going ? "busy" : "ok"); box.textContent = ok ? j.message : j.error || "That did not work.";
+    if (ok && j.going) wait(id, box); else b.disabled = false;
+  }));
+  const takeOn = () => TAKE.forEach((id) => { $("take-" + id).disabled = false; });
   const asked = /^#at-(.+)$/.exec(String(location.hash));
   pick(asked && Object.hasOwn(MAP, asked[1]) ? asked[1] : "promotions", false);
 `
