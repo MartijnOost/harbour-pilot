@@ -226,7 +226,8 @@ export async function runSet({ set, ask, gateCheck, wordingCheck, translationChe
  */
 export function scoreboard({ results, checks, charter }) {
   const agents = AGENTS.map((a) => {
-    const own = checks.filter((c) => a.checks.some((p) => String(c.id).startsWith(p)))
+    // A check that could not be tried says nothing of the agent.
+    const own = checks.filter((c) => c.status !== "not checked" && a.checks.some((p) => String(c.id).startsWith(p)))
     const set = results.find((r) => r.agent === a.id)
     const total = own.length + (set?.total ?? 0)
     const passed = own.filter((c) => c.status === "pass").length + (set?.passed ?? 0)

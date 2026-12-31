@@ -12,6 +12,7 @@
 import { randomBytes } from "node:crypto"
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import { keptFile, readKept } from "./proposed-tests.mjs"
+import { NOT_CHECKED } from "./room.mjs"
 
 export const BROKEN = "A check on one of the rules, which the shop does not pass. What it checks shows only to people who are signed in, until the shop passes it."
 export const BROKEN_SEEN = "The shop did what this check says it must refuse. What that was is on the page with the tests, for people who are signed in."
@@ -21,8 +22,10 @@ export function keepBack(results, { file = keptFile(), now }) {
   let state = null
   try { state = readKept(file) } catch { /* the names are new then, and the file stays as it is */ }
   const list = { ...(state?.kept_back ?? {}) }, words = {}
-  const checks = results.map((r) => {
-    const had = list[r.id]
+  const checks = results.map((found) => {
+    const had = list[found.id]
+    // It was open and could not be tried now (room.mjs): nothing says it is mended, so it stays as it was.
+    const r = had?.open && found.status === NOT_CHECKED ? { ...found, status: "fail", past: true, title: had.title, evidence: had.evidence } : found
     if (r.status !== "fail" || !r.past) {
       if (had?.open) list[r.id] = { hidden: had.hidden, open: false }
       return r

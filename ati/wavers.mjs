@@ -13,6 +13,8 @@
  * One thing is never excused this way: the system did what a rule says it must refuse (`past`). A rule that gives way
  * once in ten times gives way.
  */
+import { NOT_CHECKED } from "./room.mjs"
+
 export const RUNS_KEPT = 6
 /** More failing checks than this at once: the system is down or changed, and trying each again only adds to it. */
 export const MANY = 12
@@ -30,6 +32,7 @@ export async function secondLook(results, again) {
     try { got = await again[r.id]() } catch (error) { got = { ok: false, evidence: `The check itself could not run: ${String(error?.message ?? error).slice(0, 200)}` } }
     if (got.ok === true) { out.push({ ...r, second: "held", evidence: `It failed, and held when it was tried again in the same run. What it showed first: ${r.evidence}` }); continue }
     const { differences: _, ...rest } = r
+    if (got.ok === null) { out.push({ ...rest, status: NOT_CHECKED, evidence: got.evidence }); continue }
     out.push({ ...rest, evidence: got.evidence ?? r.evidence, ...(got.differences ? { differences: got.differences } : {}), ...(got.past ? { past: true } : {}) })
   }
   return out
@@ -42,6 +45,8 @@ export function withRuns(results, previous = [], now) {
   return results.map(({ second, ...r }) => {
     if (r.past || r.withheld) return r
     const before = previous.find((p) => p.id === r.id)
+    // A run in which it could not be tried says nothing about how it goes: what was known stays.
+    if (r.status === NOT_CHECKED) return { ...r, ...(before?.runs ? { runs: before.runs } : {}), ...(before?.wavers_since ? { wavers_since: before.wavers_since } : {}) }
     const runs = `${/^[pfw]*$/.test(before?.runs ?? "") ? before?.runs ?? "" : ""}${r.status !== "fail" ? "p" : second === "held" ? "w" : "f"}`.slice(-RUNS_KEPT)
     const unsteady = runs.includes("w") || drops(runs) >= 2
     const wavers = r.status === "fail" && (runs.endsWith("w") || drops(runs) >= 2)

@@ -37,6 +37,7 @@ import { contractTests, forAsking, tryContract } from "./contract-questions.mjs"
 import { getPage, lookAt, pageTests } from "./page-checks.mjs"
 import { secondLook, withRuns } from "./wavers.mjs"
 import { keepBack } from "./kept-back.mjs"
+import { NOT_CHECKED, allPromotions, noRoom } from "./room.mjs"
 import { forReport, forDraft } from "./proposed-tests.mjs"
 import { draftOntology, teamRules, meaningFindings } from "./ontology.mjs"
 import { develop } from "./developer.mjs"
@@ -267,26 +268,34 @@ async function main() {
 
   // One valid members promotion for Harbour Fresh, used by the checks below.
   let valid = null
+  // Why there was no room for it next to the promotions that really run, or null (room.mjs).
+  let full = null
+  const roomFor = async (answer, trial) => (answer.status === 400 ? noRoom({ answer, trial, promotions: await allPromotions(admin, platform), max: MAX }) : null)
+  /** A check that needs that promotion and has none: not checked when there was no room, and failing for any other reason. */
+  const without = (why) => (full ? { ok: null, evidence: full } : { ok: false, evidence: `Not checked: ${why}` })
   check("flow-create-promotion", "flow", "platform", "A brand team can create a valid members promotion", async () => {
-    const r = await admin(fresh, "POST", "/admin/promotions", promo({ rules: [
+    const trial = promo({ rules: [
       { attribute: "customer.groups.id", operator: "in", values: [members] },
       { attribute: "sales_channel_id", operator: "in", values: [freshChannel] },
-    ] }))
+    ] })
+    const r = await admin(fresh, "POST", "/admin/promotions", trial)
     observe("create a promotion of 10% for members of its own brand, in a campaign of 3 days", "a brand team", r)
+    full = await roomFor(r, trial)
+    if (full) return without()
     if (r.status !== 200) return { ok: false, evidence: `The API answered ${r.status}: ${short(r.json)}` }
     valid = r.json.promotion
     cleanup.push(valid)
     return { ok: true }
   })
   check("rights-other-brand-reads", "rule", "platform", "A brand team sees only its own brand's promotions", async () => {
-    if (!valid) return { ok: false, evidence: "Not checked: no promotion to look for" }
+    if (!valid) return without("no promotion to look for")
     const r = await admin(market, "GET", `/admin/promotions?limit=100&fields=id,code`)
     const seen = (r.json?.promotions ?? []).some((p) => p.id === valid.id)
     observations.push({ ...(seen ? { past: true } : {}), tried: "read the list of promotions and look for one of another brand", as: "another brand's team", api: r.status, said: seen ? "the other brand's promotion is in the list" : "the other brand's promotion is not in the list" })
     return seen ? { ok: false, past: true, evidence: `Harbour Market's team can read Harbour Fresh's promotion ${valid.code}` } : { ok: true }
   })
   check("rights-brand-edits-rules", "rule", "platform", "A brand team cannot change a promotion's rules afterwards", async () => {
-    if (!valid) return { ok: false, evidence: "Not checked: no promotion to try on" }
+    if (!valid) return without("no promotion to try on")
     const r = await admin(fresh, "POST", `/admin/promotions/${valid.id}/rules/batch`, { delete: [] })
     observe("change the rules of its own promotion after creating it", "a brand team", r, true)
     return r.status === 403 ? { ok: true } : { ok: false, ...(did(r) ? { past: true } : {}), evidence: `Expected 403, the API answered ${r.status}` }
@@ -294,7 +303,7 @@ async function main() {
 
   // -- Shop flow --
   check("flow-banner", "flow", "shop", "A running promotion shows as a banner for its own brand only", async () => {
-    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    if (!valid) return without("no promotion running")
     const own = (await store("GET", "/store/harbour/banners")).json?.banners ?? []
     if (!own.some((b) => b.id === valid.id)) return { ok: false, evidence: `Promotion ${valid.code} is active but not in Harbour Fresh's banners` }
     const otherKey = seed?.publishable_keys?.market
@@ -310,7 +319,7 @@ async function main() {
     return r.status === 200 && /Harbour Fresh/i.test(html) ? { ok: true } : { ok: false, evidence: `The shop answered ${r.status}` }
   })
   check("flow-member-checkout", "flow", "shop", "A member gets the discount in the cart and can complete an order", async () => {
-    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    if (!valid) return without("no promotion running")
     const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
     const region = (await store("GET", "/store/regions")).json.regions[0]
     const product = (await store("GET", `/store/products?limit=1&region_id=${region.id}&fields=title,*variants.calculated_price`)).json.products[0]
@@ -348,7 +357,7 @@ async function main() {
   })
 
   check("rule-stacking", "rule", "platform", `Promotions together cannot give more than the ${MAX}% limit`, async () => {
-    if (!valid) return { ok: false, evidence: "Not checked: no promotion running" }
+    if (!valid) return without("no promotion running")
     // A second promotion that is allowed on its own (at the limit), next to the 10% one.
     const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: MAX }))
     // The shop holds the rule when the promotion is made: one that would add up to more than the limit is refused.
@@ -382,7 +391,10 @@ async function main() {
     const [one, other] = products
     // The same call the service builds for "5% off <product>": the product as the target of the discount. A small one, so
     // it fits next to the trial of 10% and a promotion of 10% that a team really runs (together at most the limit).
-    const extra = await admin(fresh, "POST", "/admin/promotions", promo({}, { value: 5, target_rules: [{ attribute: "items.product.id", operator: "in", values: [one.id] }] }))
+    const trial = promo({}, { value: 5, target_rules: [{ attribute: "items.product.id", operator: "in", values: [one.id] }] })
+    const extra = await admin(fresh, "POST", "/admin/promotions", trial)
+    const tight = await roomFor(extra, trial)
+    if (tight) return { ok: null, evidence: tight }
     if (extra.status !== 200) return { ok: false, evidence: `Could not create the promotion for one product: ${extra.status}: ${short(extra.json)}` }
     try {
       const member = await login("customer", "member@harbour.test", env("HARBOUR_PW_MEMBER"))
@@ -451,12 +463,13 @@ async function main() {
     const before = previous.checks.find((p) => p.id === c.id)
     results.push({
       id: c.id, kind: c.kind, owner: c.owner, title: c.title,
-      status: result.ok ? "pass" : "fail",
+      // `ok: null`: it could not be tried, and nothing is wrong (room.mjs). That is no pass and no failure.
+      status: result.ok === null ? NOT_CHECKED : result.ok ? "pass" : "fail",
       evidence: result.ok ? null : result.evidence,
       // Every difference of a contract check, so a person's answer can hold for exactly these.
       ...(!result.ok && result.differences ? { differences: result.differences } : {}),
       ...(!result.ok && result.past ? { past: true } : {}),
-      first_failed: result.ok ? null : before?.status === "fail" ? before.first_failed : now,
+      first_failed: result.ok ? null : ["fail", NOT_CHECKED].includes(before?.status) && before.first_failed ? before.first_failed : result.ok === null ? null : now,
       last_run: now,
     })
   }
@@ -561,13 +574,15 @@ async function main() {
     now,
   }).catch((error) => ({ state: `could not run: ${String(error.message ?? error).slice(0, 160)}` }))
   const failed = results.filter((r) => r.status === "fail")
+  // What could not be tried does not hold and does not fail: the report counts it apart.
+  const untried = results.filter((r) => r.status === NOT_CHECKED)
   // Where each failing check stands. No name and no reason: this report is open to anyone.
   for (const r of failed) r.asked = asked(r)
   const report = {
     run_at: now,
     // `proposed`: tests the QA agent thought up itself that wait for a person's choice. They are no checks, and the report says only how many.
-    summary: { checks: results.length, passed: results.length - failed.length, failed: failed.length, ...countsOf(results, answers, new Date(now)), proposed: (explored.proposed ?? 0) + (general.proposed ?? 0) },
-    by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length })),
+    summary: { checks: results.length, passed: results.length - failed.length - untried.length, failed: failed.length, ...countsOf(results, answers, new Date(now)), proposed: (explored.proposed ?? 0) + (general.proposed ?? 0) },
+    by_owner: Object.values(TEAMS).map((owner) => ({ owner, checks: results.filter((r) => r.owner === owner).length, failed: failed.filter((r) => r.owner === owner).length, not_checked: untried.filter((r) => r.owner === owner).length })),
     ontology,
     code,
     system,
@@ -594,7 +609,7 @@ async function main() {
   if (cutShort || isStopped()) return console.log("All agents were stopped during this run: no report.")
   writeFileSync(OUT, JSON.stringify(report, null, 1))
   acts.add({ agent: "qa", did: `finished its checks: ${report.summary.passed} of ${report.summary.checks} hold`, for: "Promotions & Pricing" })
-  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside, ${report.summary.wavers} wavering. Proposed tests that wait for a person's choice: ${report.summary.proposed}`)
+  console.log(`Tester: ${report.summary.passed} of ${report.summary.checks} checks hold${untried.length ? `, and ${untried.length} could not be checked` : ""}. Of the ${report.summary.failed} that fail: ${report.summary.waiting} waiting for a person's answer, ${report.summary.to_fix} to fix, ${report.summary.parked} parked, ${report.summary.set_aside} set aside, ${report.summary.wavers} wavering. Proposed tests that wait for a person's choice: ${report.summary.proposed}`)
   console.log(`Code explorer: ${JSON.stringify(report.code)}`)
   console.log(`System explorer: ${JSON.stringify(report.system)}`)
   console.log(`Developer agent: ${JSON.stringify(report.developer)}`)
@@ -605,6 +620,7 @@ async function main() {
   console.log(`Ontology: ${JSON.stringify(report.ontology)} from ${observations.length} observations`)
   if (report.explorer) console.log(`Explorer: ${JSON.stringify(report.explorer)}`)
   console.log(`General tests: ${JSON.stringify(report.general)}`)
+  for (const u of untried) console.log(` - [${u.kind}, not checked] ${u.owner}: ${u.title}\n     ${u.evidence}`)
   for (const f of failed) console.log(` - [${f.kind}, ${f.asked}] ${f.owner}: ${f.title}\n     ${f.evidence}`)
 }
 

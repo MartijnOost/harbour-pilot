@@ -48,7 +48,7 @@ export function systemHistory({ audit, health, questions = [], choices = {}, tri
     asked_more_than_once: [...byAsk.values()].filter((a) => a.times > 1).sort((a, b) => b.times - a.times).slice(0, 10),
     latest_requests: demand.slice(-15).reverse().map((r) => ({ on: r.at.slice(0, 10), who: clip(r.requester?.label, 60), asked: asked(r), handled: VERDICTS[r.verdict] ?? r.verdict, why: clip(r.reason, 160) || undefined })),
     qa_checks_failing: checks.filter((c) => c.status === "fail").slice(0, 10).map((c) => ({ check: clip(c.title, 120), seen: clip(c.evidence, 200), failing_since: String(c.first_failed ?? "").slice(0, 10) })),
-    qa_checks: { holding: checks.filter((c) => c.status === "pass").length, failing: checks.filter((c) => c.status === "fail").length },
+    qa_checks: { holding: checks.filter((c) => c.status === "pass").length, failing: checks.filter((c) => c.status === "fail").length, ...(checks.some((c) => c.status === "not checked") ? { could_not_be_tried: checks.filter((c) => c.status === "not checked").length } : {}) },
     decisions_made: made.slice(-12),
     decisions_sent_back: sentBack.slice(-6),
     people_in_the_loop: { requests_handed_to_a_person: handled.length, still_waiting: handled.filter((t) => t.state === "waiting").length },

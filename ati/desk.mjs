@@ -50,7 +50,7 @@ export function deskView({ register, confirmed = [], checks = null, questions = 
   // The examples that hold a rule, each with what the QA agent found on its last run (true, false, or null: not tried yet).
   const examplesOf = (id) => (examples[id] ?? []).map((e) => {
     const found = (health?.checks ?? []).find((c) => c.id === `example-${id}-${e.id}`)
-    return { situation: clip(e.situation, 200), action: clip(e.action, 200), result: clip(e.result, 200), held: found ? found.status === "pass" : null, ...(found?.status === "fail" && found.evidence ? { got: clip(found.evidence, 240) } : {}), ...(found?.last_run ? { tried: found.last_run } : {}) }
+    return { situation: clip(e.situation, 200), action: clip(e.action, 200), result: clip(e.result, 200), held: found && found.status !== "not checked" ? found.status === "pass" : null, ...(found?.status === "fail" && found.evidence ? { got: clip(found.evidence, 240) } : {}), ...(found?.last_run ? { tried: found.last_run } : {}) }
   })
   const rules = register.rules.map((r) => {
     const data = asData(r.id)
