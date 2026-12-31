@@ -58,7 +58,7 @@ const COLOURS = ["#f08a7a", "#f0b95a", "#4fd1a1"]
 const HANDLES = ["A person handles everything", "The AI answers, a person handles a change", "The AI answers and prepares changes"]
 const at = (p) => ({ x: Math.round((70 + 990 * p.evolution) * 10) / 10, y: Math.round((590 - 540 * p.visibility) * 10) / 10 })
 
-function drawing({ parts, links, asks }, does) {
+function drawing({ parts, links, asks }, does, along) {
   const by = Object.fromEntries(parts.map((p) => [p.id, at(p)]))
   const ends = (a, b) => `x1="${by[a].x}" y1="${by[a].y}" x2="${by[b].x}" y2="${by[b].y}"`
   const coloured = new Set(asks.map((a) => `${a.from}>${a.to}`))
@@ -66,7 +66,7 @@ function drawing({ parts, links, asks }, does) {
 ${COLUMNS.map((c, i) => `<rect x="${70 + i * 247.5}" y="40" width="247.5" height="555" fill="${i % 2 ? "#1b211f" : "#141917"}"/><text class="ax" x="${193.75 + i * 247.5}" y="620" text-anchor="middle">${c}</text>`).join("")}
 <text class="ax" x="70" y="30">Visible to the customer</text><text class="ax" x="14" y="620">Hidden</text>
 ${links.filter(([a, b]) => !coloured.has(`${a}>${b}`)).map(([a, b]) => `<line class="ln" ${ends(a, b)}/>`).join("")}
-${asks.map((a) => `<g class="ask" id="g-${a.id}" data-map="${a.id}" tabindex="0" role="button" aria-label="${esc(a.label)}"><line class="grab" ${ends(a.from, a.to)}/><line class="see" ${ends(a.from, a.to)} stroke="${COLOURS[does]}"/></g>`).join("\n")}
+${asks.map((a) => `<g class="ask" id="g-${a.id}" data-map="${a.id}" tabindex="0" role="button" aria-label="${esc(a.label)}"><line class="grab" ${ends(a.from, a.to)}/><line class="see" ${ends(a.from, a.to)} stroke="${COLOURS[along(a.id).does]}"/></g>`).join("\n")}
 ${parts.map((p) => {
     const { x, y } = by[p.id], set = !!p.opens, fill = set ? "#4fd1a1" : "#66756e"
     const ring = p.state === "untouched" ? "" : `<circle cx="${x}" cy="${y}" r="12" fill="none" stroke="${p.id === "promotions" ? COLOURS[does] : "#66756e"}" stroke-width="2.5"/>`
@@ -79,22 +79,33 @@ ${parts.map((p) => {
 
 const STATE = { wrapped: "Wrapped", "being transformed": "Being transformed", untouched: "Not wrapped" }
 const NOTHING = { wrapped: "No settings of its own yet: no agent takes requests for this part.", untouched: "Nothing to set: this part is not wrapped." }
-function beside(view) {
+/** The settings of one line. The sliders start where the part stands: stricter only. */
+function lineForm(a, part, now, DOES) {
+  const range = (id, label, min, max, step, value, says) => `<label for="${id}"><strong>${esc(label)}</strong></label><input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}" disabled style="width:100%"><p class="small" id="${id}-says" aria-live="polite">${esc(says)}</p>`
+  return `${range(`l-${a.id}-does`, "Who handles these requests", 0, part.does, 1, now.does, DOES[now.does])}
+${range(`l-${a.id}-sure`, "Sure enough to go ahead", part.sure, 0.95, 0.05, now.sure, now.sure.toFixed(2))}
+<p class="small muted">${now.does === part.does && now.sure === part.sure ? "This line follows Promotions and campaigns." : `Stricter than Promotions and campaigns, which goes ahead from ${part.sure.toFixed(2)}: ${esc(DOES[part.does])}`} It can be stricter, never looser. “Counts as no” is the same for everyone.</p>
+<p id="said-${a.id}" class="said" role="status" hidden></p>
+<div class="acts"><button class="btn plain" type="button" id="look-${a.id}" disabled>What would this have done?</button> <button class="btn" type="button" id="apply-${a.id}" disabled>Apply now</button> <button class="btn plain" type="button" id="follow-${a.id}" disabled>Follow the part again</button></div>
+<div id="replay-${a.id}" class="small" style="margin-top:12px"></div>`
+}
+
+function beside(view, settings, along, DOES) {
   const box = (id, small, title, body) => `<div class="beside" id="m-${id}" hidden><p class="tiny muted">${esc(small)}</p><h2>${esc(title)}</h2>${body}</div>`
   return [
     ...view.parts.map((p) => box(p.id, `${p.kind === "agent" ? "Agent" : p.state === "untouched" && p.opens ? "Part" : STATE[p.state]} · ${p.column}`, p.label,
       `<p>${esc(p.says ?? NOTHING[p.state] ?? NOTHING.wrapped)}</p>${view.asks.filter((a) => a.from === p.id).map((a) => `<p class="small">${esc(cameSays(view.came[a.id]))}</p>`).join("")}${p.link ? `<p class="small"><a href="${esc(p.link[0])}">${esc(p.link[1])}</a></p>` : ""}`)),
-    ...view.asks.map((a) => box(a.id, "From one part to the other", a.label, `<p>${esc(a.says)}</p><p>${esc(cameSays(view.came[a.id]))}</p><p class="small muted">This line follows the sliders of Promotions and campaigns.</p>`)),
+    ...view.asks.map((a) => box(a.id, "From one part to the other", a.label, `<p>${esc(a.says)}</p><p>${esc(cameSays(view.came[a.id]))}</p>${lineForm(a, settings, along(a.id), DOES)}`)),
   ].join("\n")
 }
 
 /** The map with the place beside it. The cards stay in the list under it until one is asked for. */
-export const mapCard = (view, does) => `<section class="onmap" id="map" aria-label="The map">
-<div class="card draw">${drawing(view, does)}</div>
+export const mapCard = (view, settings, along, DOES) => `<section class="onmap" id="map" aria-label="The map">
+<div class="card draw">${drawing(view, settings.does, along)}</div>
 <div class="card side" id="map-side"><p id="map-hint" class="muted">Click a part, an agent or a coloured line. What can be set there comes here.</p>
-${beside(view)}
+${beside(view, settings, along, DOES)}
 <div id="map-slot"></div></div>
-<p class="mapkey small"><span><i style="border-color:${COLOURS[does]}"></i>${HANDLES[does]}</span><span class="muted">Green has settings. A ring is a wrapped part, a diamond an agent.</span></p>
+<p class="mapkey small">${[2, 1, 0].map((n) => `<span><i style="border-color:${COLOURS[n]}"></i>${HANDLES[n]}</span>`).join("")}<span class="muted">Green has settings. A ring is a wrapped part, a diamond an agent.</span></p>
 </section>`
 /** A card in the list, which the map can take beside it. */
 export const inList = (id, html) => `<div id="home-${id}">${html}</div><p class="muted small away" id="away-${id}" hidden>${esc(CARDS[id])}: now beside the map.</p>`
@@ -111,9 +122,9 @@ export const MAP_STYLE = `
 .away{margin:14px 0}
 @media(max-width:1000px){.onmap{grid-template-columns:minmax(0,1fr)}.side{max-height:none}}`
 
-/** The map's part of the page's script. It uses the page's `$`. The choice stands in the address, so it is still there after a change. */
-export const mapScript = (view) => `
-  const MAP = ${JSON.stringify(Object.fromEntries([...view.parts.map((p) => [p.id, p.opens ?? null]), ...view.asks.map((a) => [a.id, "sliders"])])).replace(/</g, "\\u003c")};
+/** The map's part of the page's script. It uses the page's `$`, `busy`, `change` and `lookBack`. `linesOn()` opens the lines for an expert. The choice stands in the address, so it is still there after a change. */
+export const mapScript = (view, DOES) => `
+  const MAP = ${JSON.stringify(Object.fromEntries([...view.parts.map((p) => [p.id, p.opens ?? null]), ...view.asks.map((a) => [a.id, null])])).replace(/</g, "\\u003c")};
   let picked = null, beside = null;
   const pick = (id, keep = true) => {
     if (!Object.hasOwn(MAP, id) || id === picked) return;
@@ -133,6 +144,16 @@ export const mapScript = (view) => `
     $("g-" + id).addEventListener("click", () => pick(id));
     $("g-" + id).addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(id); } });
   });
+  const LINES = ${JSON.stringify(view.asks.map((a) => a.id))}, STOPS = ${JSON.stringify(DOES)};
+  LINES.forEach((id) => {
+    const el = (k) => $("l-" + id + "-" + k), own = () => ({ lines: { [id]: { does: Number(el("does").value), sure: Number(el("sure").value) } } });
+    el("does").addEventListener("input", () => { $("l-" + id + "-does-says").textContent = STOPS[Number(el("does").value)]; $("replay-" + id).textContent = ""; });
+    el("sure").addEventListener("input", () => { $("l-" + id + "-sure-says").textContent = Number(el("sure").value).toFixed(2); $("replay-" + id).textContent = ""; });
+    $("look-" + id).addEventListener("click", () => lookBack($("look-" + id), $("replay-" + id), own()));
+    $("apply-" + id).addEventListener("click", () => change($("apply-" + id), "Applying…", "/ati/cockpit/set", own(), $("said-" + id)));
+    $("follow-" + id).addEventListener("click", () => change($("follow-" + id), "Taking it back…", "/ati/cockpit/set", { lines: { [id]: { does: null, sure: null } } }, $("said-" + id), " This line follows the part again."));
+  });
+  const linesOn = () => LINES.forEach((id) => ["l-" + id + "-does", "l-" + id + "-sure", "look-" + id, "apply-" + id, "follow-" + id].forEach((x) => { $(x).disabled = false; }));
   const asked = /^#at-(.+)$/.exec(String(location.hash));
   pick(asked && Object.hasOwn(MAP, asked[1]) ? asked[1] : "promotions", false);
 `

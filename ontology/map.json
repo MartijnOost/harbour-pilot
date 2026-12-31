@@ -70,8 +70,8 @@
     ["typesafe", "promotions"]
   ],
   "asks": [
-    { "id": "team", "from": "team-agents", "to": "promotions", "label": "Your own teams ask Promotions and campaigns", "says": "Requests of a team: from its agent, or from a person who asks as that team." },
-    { "id": "client", "from": "client-agents", "to": "promotions", "label": "Partners and customers ask Promotions and campaigns", "says": "Requests from outside: a partner's agent, or somebody who asks as a party outside the company." }
+    { "id": "team", "from": "team-agents", "to": "promotions", "who": "Your own teams", "label": "Your own teams ask Promotions and campaigns", "says": "Requests of a team: from its agent, or from a person who asks as that team." },
+    { "id": "client", "from": "client-agents", "to": "promotions", "who": "Partners and customers", "label": "Partners and customers ask Promotions and campaigns", "says": "Requests from outside: a partner's agent, or somebody who asks as a party outside the company." }
   ],
   "agents_not_on_it": {
     "explorer": "It looks at systems that are not on this map.",

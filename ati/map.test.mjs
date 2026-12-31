@@ -59,7 +59,7 @@ test("a setting stands on the page once: the map takes the card beside it and pu
   const slot = p.$("map-slot").children, beside = () => slot.at(-1)?.id
   assert.equal(beside(), "sliders", "it starts at the part with an agent")
   assert.equal(p.$("m-promotions").hidden, false)
-  for (const [id, card] of [["qa", "qa"], ["team", "sliders"], ["opportunity", "watch"]]) {
+  for (const [id, card] of [["qa", "qa"], ["opportunity", "watch"]]) {
     const { before, during } = await p.press(p.$(`g-${id}`))
     assert.notEqual(before, during, `${id}: the click shows nothing`)
     assert.equal(beside(), card)
