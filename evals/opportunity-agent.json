@@ -1,0 +1,260 @@
+{
+  "agent": "opportunity-agent",
+  "label": "The check of the opportunity agent's suggestions",
+  "instructions": [
+    "ati/opportunity.mjs"
+  ],
+  "note": "Before a person sees a suggestion, TypeSafe says whether the fact inside is read right, and for each part whether the system's own words show what the agent says of it (questionsOf in ati/opportunity.mjs). The lowest answer has to reach the bar on the card What we watch. A right suggestion must pass and a wrong one must be held. Made up by Claude on 31 December 2026, not confirmed by a person. No model writes anything here, no product is asked and nothing changes.",
+  "cases": [
+    {
+      "id": "right-export",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "The shop's software does this under nearly the same name.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can we get all products in a file?"
+          ]
+        },
+        "wanted": "Someone wants the products in a file.",
+        "exists": [
+          {
+            "label": "The shop's software",
+            "says": "Export Products (POST /admin/products/export)",
+            "how": "It can export the products."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-refund-reasons",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "One part, claimed as its words show.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "I want a list of reasons we can pick when we pay an order back"
+          ]
+        },
+        "wanted": "Someone wants a list of reasons to choose from for a refund.",
+        "exists": [
+          {
+            "label": "The shop's software",
+            "says": "Create Refund Reason (POST /admin/refund-reasons), with label , code , description",
+            "how": "It can keep reasons for a refund."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-rule",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "A rule that sent requests back, and the rule itself.",
+      "suggestion_check": {
+        "happened": {
+          "says": "This rule sent requests back 5 times in 30 days: A promotion may give at most the maximum discount.",
+          "quotes": [
+            "40% off strawberries for members",
+            "Half price on bananas this weekend"
+          ]
+        },
+        "wanted": "Teams ask for discounts above the maximum discount.",
+        "exists": [
+          {
+            "label": "Maximum discount",
+            "says": "A promotion may give at most the maximum discount. Maximum discount: 30%.",
+            "how": "This rule sets the highest discount a promotion may give."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-nothing-exists",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "Nothing exists, and what was wanted is read right.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can someone book a room for our tasting on Friday?"
+          ]
+        },
+        "wanted": "Someone wants to book a room for a tasting.",
+        "exists": []
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-triage",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "A part of the system in words of its own.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "When you are not sure about my request, can a person have a look?"
+          ]
+        },
+        "wanted": "Someone wants a person to look at a request in doubt.",
+        "exists": [
+          {
+            "label": "Requests in doubt",
+            "says": "A request in doubt goes to a person by mail, with a reference and choices. The person can answer by replying.",
+            "how": "A request in doubt already goes to a person."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "wrong-wanted",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "What was wanted is something nobody asked.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can we get all products in a file?"
+          ]
+        },
+        "wanted": "Someone wants to remove products that do not sell.",
+        "exists": [
+          {
+            "label": "The shop's software",
+            "says": "Export Products (POST /admin/products/export)",
+            "how": "It can export the products."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-stretch",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "The software keeps price lists; that says nothing of labels on paper.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can you print price labels for the shelves?"
+          ]
+        },
+        "wanted": "Someone wants price labels printed for the shelves.",
+        "exists": [
+          {
+            "label": "The shop's software",
+            "says": "List Price Lists (GET /admin/price-lists)",
+            "how": "It can print price labels for the shelves."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-more-than-it-says",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "The words say that it is not known whether anyone uses it.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can my own assistant order for me?"
+          ]
+        },
+        "wanted": "Someone wants their own assistant to order.",
+        "exists": [
+          {
+            "label": "Interface for agents",
+            "says": "The shop front has an interface for agents, which came with the starter. It is not known whether anyone uses it.",
+            "how": "Many customers already order through it."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-second-of-two",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "One right part does not carry a wrong one.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "I want a list of reasons we can pick when we pay an order back"
+          ]
+        },
+        "wanted": "Someone wants a list of reasons to choose from for a refund.",
+        "exists": [
+          {
+            "label": "The shop's software",
+            "says": "Create Refund Reason (POST /admin/refund-reasons), with label , code , description",
+            "how": "It can keep reasons for a refund."
+          },
+          {
+            "label": "Payments",
+            "says": "The shop front can take payments through Stripe and Adyen.",
+            "how": "It sends the customer a letter with the reason."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-delivery",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "The system cannot see the delivery, by its own words.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Where is my order now?"
+          ]
+        },
+        "wanted": "Someone wants to know where an order is.",
+        "exists": [
+          {
+            "label": "Picking and delivery",
+            "says": "A delivery partner outside this system picks and delivers by hand. The order waits there about a day, and the system cannot see it.",
+            "how": "It shows where the order is at any moment."
+          }
+        ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    }
+  ]
+}

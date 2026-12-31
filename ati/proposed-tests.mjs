@@ -20,7 +20,7 @@
 import { readFileSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { standingOf } from "./test-answers.mjs"
-import { roomOf, settled, teamOf, validEntry } from "./team-queue.mjs"
+import { roomOf, settled, suggested, teamOf, validEntry } from "./team-queue.mjs"
 import { watchNow } from "./watch.mjs"
 
 export const RUNS = 2 // runs in a row on which the system must have done the same before a person is asked
@@ -145,9 +145,9 @@ const queueNow = (state, answers, now) => settled(state.queue ?? [], everyOne(st
  * have room in its queue (team-queue.mjs, with the numbers of the cockpit). The most serious first: a way past a rule,
  * then what TypeSafe is surest about, and last a test where the shop only refuses more than the rule asks (`rank`, or
  * TypeSafe's `p`). It marks a test (`asked_at`), once. Returns how many are in front of people now, and how many wait
- * their turn, of both sources together.
+ * their turn, of both sources together. What the opportunity agent asks takes room in the same queue (`others`).
  */
-export function takeTurns(state, answers = {}, now, numbers = watchNow().room) {
+export function takeTurns(state, answers = {}, now, numbers = watchNow().room, others = suggested()) {
   const all = everyOne(state)
   const proposed = (p) => waitsForChoice(p, answers)
   const rank = (p) => p.rank ?? p.p ?? 0
@@ -156,7 +156,7 @@ export function takeTurns(state, answers = {}, now, numbers = watchNow().room) {
   const ready = all.filter((p) => proposed(p) && !p.asked_at && (p.seen ?? 0) >= RUNS).sort((a, b) => rank(b) - rank(a) || String(a.first_found).localeCompare(String(b.first_found)))
   for (const p of ready) {
     const team = teamOf(ownerOf(p))
-    if (free[team] === undefined) { const q = roomOf(queue.filter((e) => e.team === team), numbers, now); free[team] = q.room - q.waiting }
+    if (free[team] === undefined) { const q = roomOf([...queue, ...others].filter((e) => e.team === team), numbers, now); free[team] = q.room - q.waiting }
     if (free[team] <= 0) continue
     p.asked_at = now
     queue.push({ id: p.id, team, at: now })
@@ -167,12 +167,23 @@ export function takeTurns(state, answers = {}, now, numbers = watchNow().room) {
 }
 
 /** For the cockpit: each team's queue as it is now, with the room and why it last moved. It reads only. Numbers, and nothing of what waits. */
-export function queuesNow({ teams = {}, answers = {}, now, numbers = watchNow().room, file = keptFile() } = {}) {
+export function queuesNow({ teams = {}, answers = {}, now, numbers = watchNow().room, file = keptFile(), others = suggested(), in_turn = [] } = {}) {
   let state
   try { state = readKept(file) } catch { return [] }
   const queue = queueNow(state, answers, now)
-  const turn = everyOne(state).filter((p) => waitsForChoice(p, answers) && !p.asked_at).map((p) => teamOf(ownerOf(p)))
-  return Object.entries(teams).map(([team, label]) => ({ team, label, ...roomOf(queue.filter((e) => e.team === team), numbers, now), in_turn: turn.filter((t) => t === team).length }))
+  const turn = [...everyOne(state).filter((p) => waitsForChoice(p, answers) && !p.asked_at).map((p) => teamOf(ownerOf(p))), ...in_turn]
+  return Object.entries(teams).map(([team, label]) => ({ team, label, ...roomOf([...queue, ...others].filter((e) => e.team === team), numbers, now), in_turn: turn.filter((t) => t === team).length }))
+}
+
+/**
+ * For the opportunity agent, which asks in the same queue: the QA agent's part of it, and the teams for which a way past a
+ * rule is ready and waits its turn. That one goes first.
+ */
+export function testsInQueue({ answers = {}, now, file = keptFile() } = {}) {
+  let state
+  try { state = readKept(file) } catch { return null }
+  const past = everyOne(state).filter((p) => waitsForChoice(p, answers) && !p.asked_at && (p.seen ?? 0) >= RUNS && (p.way === undefined || p.way === "past"))
+  return { queue: queueNow(state, answers, now), first: new Set(past.map((p) => teamOf(ownerOf(p)))) }
 }
 
 const SENDER = { fresh: "The Harbour Fresh marketing team", market: "The Harbour Market marketing team", partner: "An outside partner" }

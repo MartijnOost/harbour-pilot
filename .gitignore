@@ -9,6 +9,8 @@ ati/audit.jsonl
 ati/visitor-roles.jsonl
 ati/unplaced.jsonl
 ati/assessed.json
+ati/suggestions.json
+ati/suggestions.json.new
 ati/wording.jsonl
 ati/triage.json
 ati/teams.json

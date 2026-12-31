@@ -32,7 +32,8 @@ import { findContract } from "./spec-fetch.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
-import { assess, recommendations, SYSTEM as ASSESS } from "./assessor.mjs"
+import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, surenessOf, NONE } from "./opportunity.mjs"
+import { makeSuggestions, suggestionsView, suggestionsPage } from "./suggestions.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
 import { worded, wordingMode, recordWording, wordingSummary, checkAnswer } from "./wording.mjs"
@@ -67,7 +68,7 @@ import { systemHistory, historyLine } from "./history.mjs"
 import { makePeople } from "./people.mjs"
 import { mayRead, makeTrailKeys, needsSignIn, wayIn, publicRequests, publicRules, publicLog, publicPage } from "./reading.mjs"
 import { makeTestAnswers, testsView, testsPage, askedTest, testsCount } from "./test-answers.mjs"
-import { keptNow, queuesNow } from "./proposed-tests.mjs"
+import { keptNow, queuesNow, testsInQueue } from "./proposed-tests.mjs"
 import { withWords } from "./kept-back.mjs"
 import { loadExamples } from "./rule-examples.mjs"
 import { makeRuleRegister, rulesPage, deskSwitch, DESK_HOME } from "./rule-register.mjs"
@@ -97,6 +98,8 @@ const acts = makeActs({ send: process.env.TICKET_URL ? keepOnAws : null, log: (l
 const ticketBy = (agent, more = {}) => async (t) => {
   const sent = await openTicket(t)
   if (sent?.created) acts.add({ agent, did: `${sent.times > 1 ? "added to" : "wrote"} ticket ${sent.key}`, ...more })
+  // Somebody has to build this: the opportunity agent first looks at what is there already. The log of acts holds no words.
+  if (sent?.created && !(sent.times > 1) && (["asker", "developer"].includes(agent) || (agent === "code" && more.ref))) suggestions.note({ key: sent.key, summary: t.summary, text: t.description, team: t.product })
   return sent
 }
 /** What the developer agent does on the boards and at GitHub, when it did something. */
@@ -712,21 +715,8 @@ const typedRoles = new Map()
 const UNPLACED_FILE = new URL("./unplaced.jsonl", import.meta.url)
 const ASSESSED_FILE = new URL("./assessed.json", import.meta.url)
 
-/** The assessing agent's model: the conversation tier, with its own instructions. */
-async function assessModel(user) {
-  if (process.env.ASSESS_FIXTURE) return readFileSync(process.env.ASSESS_FIXTURE, "utf8")
-  return (await callModel({ agent: "assessor", large: true, system: ASSESS, user, max_tokens: 5000 })).text
-}
-
-/** After a request found no agent: look whether three now ask for the same thing. Never in the visitor's way. */
-function assessSoon() {
-  setTimeout(() => {
-    if (stop.on()) return
-    assess({ logFile: UNPLACED_FILE, stateFile: ASSESSED_FILE, products: NODES, model: assessModel, ticket: ticketBy("assessor") })
-      .then((r) => { if (r.written?.length || r.dropped?.length) console.log(`Assessing agent: ${JSON.stringify({ written: r.written?.map((w) => w.ticket), added: r.added, dropped: r.dropped })}`) })
-      .catch((error) => console.log(`Assessing agent could not run: ${String(error.message ?? error).slice(0, 160)}`))
-  }, 50)
-}
+/** After a request found no agent: the opportunity agent looks at what there is for it. Never in the visitor's way. */
+const lookSoon = () => { setTimeout(round(() => opportunityRound()), 50).unref() }
 const PRODUCT_CHOICES = ["promotions-pricing", "catalogue", "orders", "accounts", "shop", "none"]
 
 /** The developer agent's model for change requests: the conversation tier. A fixture stands in for it in tests. */
@@ -746,7 +736,7 @@ const testAnswers = makeTestAnswers({ log: (line) => console.log(line) })
 const healthNow = () => { try { return JSON.parse(readFileSync(new URL("./health.json", import.meta.url), "utf8")) } catch { return null } }
 // With what the QA agent thought up itself: a proposed test is no check, so the report does not hold it (proposed-tests.mjs).
 /** Each team's queue of questions, with its room (team-queue.mjs): with the cockpit's numbers, or with others for a look back. */
-const teamQueues = (numbers = cockpit.get().watch.room) => queuesNow({ teams: Object.fromEntries(["promotions-pricing", "shop"].map((t) => [t, DESK_SERVICES[t]])), answers: testAnswers.all(), now: new Date().toISOString(), numbers })
+const teamQueues = (numbers = cockpit.get().watch.room) => queuesNow({ teams: { ...DESK_SERVICES, [NONE]: "What no service covers" }, others: suggestions.queue(), in_turn: suggestions.all().filter((s) => !s.asked_at && !s.answer && s.sure >= cockpit.get().watch.sure).map((s) => s.team), answers: testAnswers.all(), now: new Date().toISOString(), numbers })
 const testsNow = () => testsView({ health: healthNow(), answers: testAnswers.all(), history: testAnswers.history(), now: new Date(), names: !READING_OPEN, kept: keptNow() })
 /**
  * Change requests from Harbour's own teams (change-request.mjs). The developer agent reads the system as it is,
@@ -861,7 +851,7 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
     const out = await visitorTurn({ role, messages: input.messages, product: PRODUCT_CHOICES.includes(input.product) ? input.product : null }, {
-      unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, entry); if (entry.kind !== "unclear") assessSoon() },
+      unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, entry); if (entry.kind !== "unclear") lookSoon() },
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
       frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { through: "through their own agent", playing: played ? { label: played.label } : null }))[1],
       openTicket: ticketBy("asker", { for: role.label }),
@@ -1007,6 +997,54 @@ async function deskData() {
     others: NODES.filter((n) => n.id !== DESK.service.id).map((n) => n.label),
   })
 }
+
+// ---- The opportunity agent, the half that knows the system (opportunity.mjs) ------
+
+/** What it asked, and what people said (suggestions.mjs). A yes to a first question puts one line on the card, in that person's name. */
+const suggestions = makeSuggestions({
+  labels: DESK_SERVICES, log: (line) => { console.log(line); relayLog.add(line) },
+  ticket: (t, s) => ticketBy("opportunity", { for: DESK_SERVICES[s.team] ?? "What no service covers", confirmed: { who: s.answer.by, how: "signed in" } })(t),
+  card: (subject, person) => {
+    const own = cockpit.get().watch.subjects.own
+    return own.some((x) => x.toLowerCase() === subject.toLowerCase()) ? { status: 200, message: "It is on the card already." } : cockpit.set({ watch: { subjects: { own: [...own, subject] } } }, { ...person, expert: true })
+  },
+})
+const EVERY_SERVICE = [
+  { id: DESK_HOME, about: "It decides on promotions, campaigns and prices, and holds every request to the team's rules." }, ...EXPLORED,
+  { id: "shop", about: "It owns the pages customers see." },
+]
+const opportunity = makeOpportunity({
+  store: suggestions, settings: () => cockpit.get().watch, stopped: stop.on, old: earlier(ASSESSED_FILE), log: (line) => { console.log(line); relayLog.add(line) },
+  teams: [...Object.entries(DESK_SERVICES).map(([id, label]) => ({ id, label })), { id: NONE, label: "What no service covers" }],
+  what: () => ({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6) }),
+  inside: async () => insideOf({
+    control: CONTROL_URL, tickets: suggestions.tickets(),
+    services: NODES.map((n) => ({ id: n.id, label: n.label, front_door: n.front_door, about: EVERY_SERVICE.find((s) => s.id === n.id)?.about })),
+    rules: [...(await deskData()).rules.map((r) => ({ id: r.id, name: r.name, statement: r.rule, setting: r.setting, service: DESK_HOME })), ...rules.all().filter((r) => r.state === "in force").map((r) => ({ id: r.id, statement: r.statement, service: r.service }))],
+  }),
+  // It works for the team in the background, so it counts on the budget for that and not on the one for conversations.
+  ask: async ({ system, fixed, user }) => (process.env.OPPORTUNITY_FIXTURE ? readFileSync(process.env.OPPORTUNITY_FIXTURE, "utf8") : (await callModel({ agent: "opportunity", system, fixed, user, max_tokens: 5000 })).text),
+  check: async (q) => (process.env.OPPORTUNITY_FAKE_JUDGE ? Object.fromEntries(Object.keys(q.questions).map((k) => [k, Number(process.env.OPPORTUNITY_FAKE_JUDGE)])) : typed(q)),
+  free: (team) => { const q = teamQueues().find((x) => x.team === team); return q ? q.room - q.waiting - q.in_turn : 0 },
+  turns: () => {
+    const { room: numbers, sure } = cockpit.get().watch, tests = testsInQueue({ answers: testAnswers.all(), now: new Date().toISOString() })
+    if (tests) suggestions.turns({ numbers, sure, others: (team) => tests.queue.filter((e) => e.team === team), first: (team) => tests.first.has(team) })
+  },
+  act: (e) => acts.add({ agent: "opportunity", did: `looked in the system for what exists already: ${e.start.replace("_", " ")}`, ...(e.team ? { for: DESK_SERVICES[e.team] } : {}), ...(e.ref ? { ref: e.ref } : {}) }),
+})
+/** A guest copy has nobody who can sign in, so nobody who could answer: the agent asks nothing there. */
+const opportunityRound = async () => {
+  if (READING_OPEN || stop.on()) return
+  try {
+    const rule = (id) => DESK.rules.find((r) => r.id === id)?.setting?.value
+    suggestions.first(firstQuestions({ ...shopFacts(), max: confirmedRules()[0]?.enforce?.value ?? rule("max-percentage"), days: rule("campaign-window") }, { control: CONTROL_URL }))
+    await suggestions.retry()
+    await opportunity.run()
+  } catch (error) { console.error(`The opportunity agent could not run: ${String(error?.message ?? error).slice(0, 160)}`) }
+}
+// It reads what happened since the last time. Without something new in the logs nothing starts.
+setTimeout(round(() => opportunityRound()), 45e3).unref()
+setInterval(round(() => opportunityRound()), 10 * 60e3).unref()
 
 // ---- The same door for agents: Model Context Protocol ---------------------------
 
@@ -1327,7 +1365,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const tests = testsNow()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: testsCount(tests), requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: recommendations(ASSESSED_FILE) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: testsCount(tests), requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: earlier(ASSESSED_FILE).recommendations }, suggestions: READING_OPEN ? null : { waiting: suggestions.asked(), in_turn: suggestions.waiting(cockpit.get().watch.sure) } })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1346,6 +1384,31 @@ createServer(async (req, res) => {
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
       return res.end(testsPage(view, { style: DESK_STYLE, nonce }))
+    }
+    // What the opportunity agent asks, and a named person's answer (suggestions.mjs).
+    if (req.method === "GET" && path === "/ati/suggestions") {
+      const view = suggestionsView(suggestions, { labels: DESK_SERVICES, names: !READING_OPEN, works: !READING_OPEN, sure: cockpit.get().watch.sure })
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(suggestionsPage(view, { style: DESK_STYLE, nonce }))
+    }
+    if (req.method === "POST" && ["/ati/suggestions/answer", "/ati/suggestions/back"].includes(path)) {
+      if (limited(ip, "ta", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 3000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const id = String(input?.id ?? "").slice(0, 60), person = who(keyOf(req)), team = suggestions.find(id)?.team
+      const r = path.endsWith("/back") ? suggestions.back(id, person) : await suggestions.answer(id, { said: input?.said, reason: input?.reason, until: input?.until, to: input?.to }, person)
+      if (r.status === 200) byPerson(r.did, person, { for: DESK_SERVICES[team] ?? "What no service covers" })
+      return send(r.status, r.status === 200 ? { message: r.message, done: r.done ?? [] } : { error: r.message })
     }
     // The answer itself, or taking one back. A person's own act: it stays open while the agents are stopped (stop.mjs).
     if (req.method === "POST" && ["/ati/tests/answer", "/ati/tests/back"].includes(path)) {
@@ -1789,6 +1852,20 @@ createServer(async (req, res) => {
       const understood = { percentage: input.percentage, audience: input.audience, period: { starts_at: `${input.from}T00:00:00`, ends_at: `${input.until}T23:59:59` } }
       const check = await checkPlan({ text: input.request.slice(0, 500), understood }, { now: new Date(`${input.today}T12:00:00Z`) })
       return send(200, { plan: check ?? { passed: false, why: "not checked: TypeSafe is not connected" } })
+    }
+    // For this server's own QA agent only: put one suggestion of the opportunity agent to TypeSafe.
+    if (req.method === "POST" && path === "/ati/suggestion/check") {
+      const own = process.env.JEV_KEY ? req.headers["x-internal-key"] === process.env.JEV_KEY : ip === direct
+      if (!own) return send(404, { error: "Not found" })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8_000) return send(413, { error: "Request too large" })
+      }
+      const input = JSON.parse(raw || "{}")
+      if (!input.happened?.says || typeof input.wanted !== "string" || !Array.isArray(input.exists)) return send(400, { error: "Send happened, wanted and exists" })
+      const sure = await surenessOf(input, typed).catch(() => null), bar = cockpit.get().watch.sure
+      return send(200, { suggestion: sure === null ? { passed: false, why: "not checked: TypeSafe is not connected" } : { passed: sure >= bar, sure, bar } })
     }
     if (req.method === "GET" && path === "/ati/wording") {
       // How the worded answers do: how many passed their checks, what held the others, and the last few.

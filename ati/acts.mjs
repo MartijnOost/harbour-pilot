@@ -18,7 +18,7 @@ export const AGENTS = {
   service: "Promotions & Pricing agent",
   asker: "The asker's own agent",
   developer: "Developer agent",
-  assessor: "Assessing agent",
+  opportunity: "Opportunity agent",
   qa: "QA agent",
   explorer: "Service explorer",
   workshop: "Workshop agent",
@@ -26,6 +26,8 @@ export const AGENTS = {
   code: "Harbour's own code, no agent",
   person: "A person",
 }
+/** Names that are gone, for the lines that were kept under them. Nobody acts under these. */
+const GONE = { assessor: "Assessing agent (until 31 December 2026)" }
 const FILE = () => process.env.ACTS_FILE || new URL("./acts.jsonl", import.meta.url).pathname
 const clip = (v, n) => { const t = String(v ?? "").replace(/[\s\u0000-\u001f\u007f]+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1)}…` : t }
 
@@ -37,7 +39,7 @@ export const answered = (who) => (who?.via === "teams" ? { who: who.by, how: "in
 /** One act as the line that goes to AWS. The relay keeps 300 characters, so each part has its own room. */
 export function lineOf(a, host = hostname()) {
   const own = a.for && a.access && a.for.startsWith(a.access)
-  return [`ACT ${String(a.at).slice(0, 19)}Z ${clip(host, 15)}`, AGENTS[a.agent] ?? "?", `${clip(a.did, 66)}${a.ok === false ? " (failed)" : ""}`,
+  return [`ACT ${String(a.at).slice(0, 19)}Z ${clip(host, 15)}`, AGENTS[a.agent] ?? GONE[a.agent] ?? "?", `${clip(a.did, 66)}${a.ok === false ? " (failed)" : ""}`,
     a.for && `for ${clip(a.for, own ? 58 : 40)}`, a.access && (own ? "their own access" : `access ${clip(a.access, 28)}`), a.confirmed && `yes: ${clip(yesOf(a.confirmed), 42)}`, a.ref && clip(a.ref, 12)].filter(Boolean).join(" | ")
 }
 
@@ -92,4 +94,4 @@ export function makeActs({ file = FILE(), send = null, every = Number(process.en
 }
 
 /** An act for the control room. Without `names` it says how the yes came in, not whose it was. */
-export const shownAct = (a, { names = false } = {}) => ({ at: a.at, agent: AGENTS[a.agent] ?? a.agent, did: a.did, for: a.for ?? null, access: a.access ?? null, ref: a.ref ?? null, yes: yesOf(names ? a.confirmed : a.confirmed && { how: a.confirmed.how }), ok: a.ok !== false })
+export const shownAct = (a, { names = false } = {}) => ({ at: a.at, agent: AGENTS[a.agent] ?? GONE[a.agent] ?? a.agent, did: a.did, for: a.for ?? null, access: a.access ?? null, ref: a.ref ?? null, yes: yesOf(names ? a.confirmed : a.confirmed && { how: a.confirmed.how }), ok: a.ok !== false })

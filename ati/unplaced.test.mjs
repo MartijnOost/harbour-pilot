@@ -87,11 +87,11 @@ test("a ticket says which product it is for, so the board can put it in that pro
   assert.equal(proposalTicket({ reference: "r", represents: "x", typed: true, request: "q", front: { plan: [] } }).product, "promotions-pricing")
 })
 
-test("what finds no agent opens no ticket by itself: it is noted, and the visitor hears a recommendation may follow", async () => {
+test("what finds no agent opens no ticket by itself: it is noted, and the visitor hears that", async () => {
   for (const product of ["none", "catalogue", "orders"]) {
     const out = await board(product, { created: true, key: "TRA-4", times: 1 })
     assert.equal(out.ticket, undefined)
-    assert.match(out.say, /I noted it\. When more people ask for the same thing, the team gets a recommendation about it\./)
+    assert.match(out.say, /I noted it, so the team can see that it was asked\./)
   }
 })
 

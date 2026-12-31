@@ -19,7 +19,7 @@ export const EFFORT = {
   translator: "medium", wording: "medium", triage: "medium", visitor: "high",
   "developer-land": "medium", "developer-change": "high",
   feasibility: "high", "rule-change": "high", "rules-agent": "high", "desk-talk": "high",
-  "developer-draft": "high", assessor: "high", dashboard: "high", "spec-check": "high",
+  "developer-draft": "high", opportunity: "medium", dashboard: "high", "spec-check": "high",
   "code-explorer": "medium", ontology: "medium", "api-explorer": "medium", "test-writer": "medium", sales: "medium", clients: "medium", attacker: "medium",
 }
 /**

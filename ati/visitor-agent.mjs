@@ -473,9 +473,8 @@ async function takeTurn({ role, messages, product = null }, deps) {
   const base = { request, ...gates, lint: { source: judged.source, questions: Object.fromEntries(Object.entries(LINT).map(([id, l]) => [id, l.q])), answers: judged.answers } }
   // What finds no product is kept for the team: it is what people ask for that nothing answers yet.
   const keep = (kind, node = null) => deps.unplaced?.({ kind, request, as: role.label, product: node?.id ?? null, product_label: node?.label ?? null, scores: judged.answers })
-  // No ticket here. The assessing agent reads what found no agent, and writes a recommendation once
-  // enough people ask for the same thing.
-  const LATER = "I noted it. When more people ask for the same thing, the team gets a recommendation about it."
+  // No ticket here. The opportunity agent looks at what the system has for it, and asks a person of the team.
+  const LATER = "I noted it, so the team can see that it was asked."
   if (product === "none") {
     keep("none")
     return { ...base, routed: { hold: "none" }, say: `Then no product covers this today. ${LATER}` }
