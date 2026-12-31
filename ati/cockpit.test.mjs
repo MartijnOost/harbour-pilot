@@ -11,7 +11,7 @@ const contract = JSON.parse(readFileSync(new URL("./contract.json", import.meta.
 
 test("the cockpit starts where the system was: 0.70, 0.30, and the AI prepares changes within the rules", () => {
   const c = makeCockpit({ now: () => NOW })
-  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, runs: 24, thinks: 2, watch: WATCH })
+  assert.deepEqual(c.get(), { sure: 0.7, doubt: 0.3, does: 2, runs: 24, thinks: 2, watch: WATCH, lines: { team: { does: null, sure: null }, client: { does: null, sure: null } } })
   assert.deepEqual(c.bands(), { low: 0.3, high: 0.7 })
 })
 

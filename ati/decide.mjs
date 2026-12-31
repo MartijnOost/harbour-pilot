@@ -148,8 +148,8 @@ export function decide({ text, agent, answers, requester, contract, products = n
  * A plan the API would accept is still held to what the owning team confirmed.
  * The judge says how likely each rule is broken; these bands decide.
  */
-export function againstRules(rules, probabilities) {
-  const { low: LOW, high: HIGH } = bandsNow()
+export function againstRules(rules, probabilities, bands = null) {
+  const { low: LOW, high: HIGH } = bands ?? bandsNow()
   const broken = rules.filter((_, i) => probabilities[i] >= HIGH)
   if (broken.length) return { verdict: "refused", reason: `The owning team confirmed a rule that this request would break: "${broken[0].statement}" The API itself would still accept it today; ATI holds to what the team means.` }
   const unsure = rules.filter((_, i) => probabilities[i] > LOW)

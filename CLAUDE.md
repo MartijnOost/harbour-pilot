@@ -116,6 +116,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 ## The map in the cockpit (31 Dec 2026)
 - The map stands on top of the cockpit (`ati/map.mjs`). A click on a part, an agent or a coloured line brings its card beside the map. The card is moved, never copied: a setting stands on the page once, and the list under the map works without the map.
 - `ontology/map.json` holds the places and the links. A place is a claim: it changes only with a person's yes. What the system can say itself (which parts are wrapped, what came along a line) is read, never written there.
+- A coloured line has settings of its own (`lines` in `ati/cockpit.mjs`), for the teams or for partners and customers: stricter than the part, never looser. Every place that decides on a request asks `cockpit.along(role)`, not the sliders; `forLine` takes the strictest of the two. A new kind of asker gets its line in `lineOf`.
 - A new agent in `AGENTS` (`ati/acts.mjs`) gets its place on the map, or its reason under `agents_not_on_it`; a test holds it. The map on the site is another file, in the site's stream.
 
 ## What we watch (30 Dec 2026)

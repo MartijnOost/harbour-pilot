@@ -117,7 +117,7 @@ const waits = (fn) => async (...args) => { await stop.running(); return fn(...ar
 const round = (fn) => () => { if (!stop.on()) fn().catch(() => {}) }
 // The cockpit: an expert sets how sure TypeSafe must be and who handles a request. It holds at once (cockpit.mjs).
 const UP_SINCE = new Date().toISOString()
-const cockpit = makeCockpit({ file: new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
+const cockpit = makeCockpit({ file: process.env.COCKPIT_FILE || new URL("./cockpit.json", import.meta.url), log: (line) => console.log(line) })
 useBands(cockpit.bands)
 // The key in an asker's own link to their trail. Without the server's secret (a try-out) a link lasts until the restart.
 const trails = makeTrailKeys({ secret: process.env.JEV_KEY || randomBytes(32), base: process.env.ATI_PUBLIC_URL ?? "" })
@@ -501,13 +501,15 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
 
   const { token, requester } = await session(input.role)
   const judged = agent ? { source: "typed request", answers: null } : await judge(text)
+  // What the cockpit says for this asker: the teams, or partners and customers (the lines of the map).
+  const along = cockpit.along(role)
   // TypeSafe could not be reached. The request was not checked, so it is not decided here and nothing is
   // prepared for it: people look. No stand-in answers in TypeSafe's place.
   const unchecked = !agent && judged.unreachable === true
   // The security gate looks at the request itself. In watch mode it records what it would do and stops nothing.
   const guard = unchecked ? null : gate(judged.answers)
   let decision = unchecked ? { verdict: "people", reason: NOT_CHECKED }
-    : stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract })
+    : stops(guard) ? { verdict: guard.would, reason: guard.reason } : decide({ text, agent, answers: judged.answers, requester, contract, bands: along.bands })
   const id = randomUUID()
   // "The shop should sell this" is for the team that owns the products. It is passed on by mail, at once.
   let passedOn = false
@@ -525,13 +527,13 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
   if (decision.verdict === "escalate" && decision.kind === "product" && !agent && !["tester", "agent"].includes(input.source)) {
     picked = await pickProducts({ text, catalogue: await catalogue(token) }).catch(() => null)
     if (picked && input.source !== "sandbox") recordTranslation(TRANSLATION_FILE, id, picked)
-    if (picked?.passed) decision = decide({ text, agent, answers: judged.answers, requester, contract, products: picked.products })
+    if (picked?.passed) decision = decide({ text, agent, answers: judged.answers, requester, contract, products: picked.products, bands: along.bands })
     // The shop does not sell what was named. That is no gap in this service, and it may be a mistake.
     // Only the asker knows, so the asker is asked. Nothing is counted and nobody is mailed here.
     else if (picked?.missing?.length) decision = { verdict: "questions", kind: "not-sold", questions: [`The shop does not sell ${picked.missing.join(", ")}, so no discount was prepared. Did you mean another product, or should the shop sell ${picked.missing.length > 1 ? "them" : "it"}?`] }
   }
   // The cockpit's "who handles a request": set lower, a request the rules would let through goes to a person instead.
-  const cockpitHeld = heldBy(cockpit.get().does, decision, decision.verdict === "accept" && (decision.plan ?? []).some((c) => c.method !== "GET"))
+  const cockpitHeld = heldBy(along.does, decision, decision.verdict === "accept" && (decision.plan ?? []).some((c) => c.method !== "GET"))
   if (cockpitHeld) decision = cockpitHeld
   const base = {
     id,
@@ -593,7 +595,7 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
       const subject = { asked_by: playing?.label ?? role.label, ...(agent ? { typed_request: agent } : { text }), understood: decision.understood }
       const ps = process.env.RULES_JUDGE_FIXTURE ? rules.map(() => Number(process.env.RULES_JUDGE_FIXTURE)) : await (await import("./judge-jev.mjs")).judgeRules(subject, rules.map((r) => r.statement))
       base.team_rules = rules.map((r, i) => ({ statement: r.statement, from: r.from, breaks: ps[i] }))
-      held = againstRules(rules, ps)
+      held = againstRules(rules, ps, along.bands)
     } catch (error) {
       // Not checked means not carried out.
       held = { verdict: "people", reason: `This could not be checked against the ${rules.length} rule(s) the owning team confirmed (${String(error.message ?? error).slice(0, 80)}). People decide.` }
@@ -1545,7 +1547,7 @@ createServer(async (req, res) => {
       const known = who(keyOf(req), "cockpit")
       const person = known ? { ...known, expert: true } : null
       if (!person) return send(403, { error: "Only an expert can use the cockpit's sliders. Others can look." })
-      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}), ...(typeof input.runs === "number" ? { runs: input.runs } : {}), ...(typeof input.thinks === "number" ? { thinks: input.thinks } : {}), ...(input.watch !== undefined ? { watch: input.watch } : {}) }
+      const asked = { ...(typeof input.does === "number" ? { does: input.does } : {}), ...(typeof input.sure === "number" ? { sure: input.sure } : {}), ...(typeof input.doubt === "number" ? { doubt: input.doubt } : {}), ...(typeof input.runs === "number" ? { runs: input.runs } : {}), ...(typeof input.thinks === "number" ? { thinks: input.thinks } : {}), ...(input.watch !== undefined ? { watch: input.watch } : {}), ...(input.lines !== undefined ? { lines: input.lines } : {}) }
       if (path.endsWith("/replay")) {
         const next = checkedSettings(asked, cockpit.get())
         if (!next.ok) return send(400, { error: next.why })

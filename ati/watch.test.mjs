@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { DAYS, FAR, STARTS, SUBJECTS, WATCH, checkedWatch, lookBack, watchChanges, watchNow, webAddress } from "./watch.mjs"
-import { checked, cockpitPage, makeCockpit } from "./cockpit.mjs"
+import { LINES, checked, cockpitPage, makeCockpit } from "./cockpit.mjs"
 import { ROOM } from "./team-queue.mjs"
 
 const NOW = new Date("2026-12-30T22:00:00Z")
@@ -58,7 +58,7 @@ test("the settings are kept in the cockpit's file; the QA agent reads the room t
   writeFileSync(file, JSON.stringify({ settings: { sure: 0.8, doubt: 0.3, does: 2, runs: 12, thinks: 2 }, history: [] }))
   assert.deepEqual(watchNow(file), WATCH, "from before there was a card")
   const c = makeCockpit({ file, now: () => NOW })
-  assert.deepEqual(c.get(), { sure: 0.8, doubt: 0.3, does: 2, runs: 12, thinks: 2, watch: WATCH })
+  assert.deepEqual(c.get(), { sure: 0.8, doubt: 0.3, does: 2, runs: 12, thinks: 2, watch: WATCH, lines: LINES })
   c.set({ watch: { room: { start: 6 } } }, expert)
   assert.deepEqual(watchNow(file).room, { start: 6, quick: 7, late: 7 })
   assert.equal(makeCockpit({ file }).get().watch.room.start, 6)
