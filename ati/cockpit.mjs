@@ -109,7 +109,7 @@ export function makeCockpit({ file = null, now = () => new Date(), log = () => {
     log(`Cockpit: ${person.name} ${what}. Before ${JSON.stringify(before)}, now ${JSON.stringify(settings)}.`)
     return { status: 200, message: ["does", "sure", "doubt", "lines"].some((k) => JSON.stringify(before[k]) !== JSON.stringify(settings[k])) ? "Applied. It holds for the next request."
       : ["runs", "thinks"].some((k) => before[k] !== settings[k]) ? "Applied. It holds from the QA agent's next round, within the hour."
-        : "Applied. The opportunity agent and the room in the queues follow it from their next round. What is only for looking outside waits until that is built.", settings: { ...settings } }
+        : "Applied. The opportunity agent and the room in the queues follow it from their next round.", settings: { ...settings } }
   }
   return {
     get: () => ({ ...state.settings }),
@@ -187,7 +187,7 @@ const lineChanges = (h) => MAP.asks.flatMap((a) => ["does", "sure"].flatMap((k) 
 }))
 
 /** The cockpit's page. Whoever may read may look; only an expert's sliders move. */
-export function cockpitPage({ settings, history = [], watchHistory = [], queues = [], map = null, nonce = "", style = "", switcher = "", copy = false }) {
+export function cockpitPage({ settings, history = [], watchHistory = [], queues = [], map = null, nonce = "", style = "", switcher = "", copy = false, outside = false }) {
   const stricterLines = MAP.asks.filter((a) => settings.lines?.[a.id] && (forLine(settings, a.id).does !== settings.does || forLine(settings, a.id).sure !== settings.sure))
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const slider = (id, label, help, min, max, step, value, stops = null) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
@@ -227,7 +227,7 @@ ${slider("thinks", "Think up new tests", "The AI model writes new tests from the
 <p class="small" id="cost" aria-live="polite" style="margin-top:12px">${esc(costSays(settings))}</p>
 <div class="go" style="margin-top:14px"><button class="btn" type="button" id="apply-qa" disabled>Apply now</button></div>
 </section>`)}
-${inList("watch", watchCard({ watch: settings.watch, queues, changes: watchHistory.length ? `<ul class="notes">${watchHistory.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${esc(watchChanges(h.before.watch, h.after.watch).join("; "))}</li>`).join("")}</ul>` : "" }))}
+${inList("watch", watchCard({ watch: settings.watch, queues, outside, changes: watchHistory.length ? `<ul class="notes">${watchHistory.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${esc(watchChanges(h.before.watch, h.after.watch).join("; "))}</li>`).join("")}</ul>` : "" }))}
 <div class="row">
 <section class="card rules"><h2>Changes to the sliders</h2><p class="sub">Every change, who made it, and what it was before.</p>
 ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${[...Object.keys(NAMES).filter((k) => differs(h, k)).map((k) => `${NAMES[k]} ${esc(kept(h.before, k))} → ${esc(kept(h.after, k))}`), ...lineChanges(h).map(esc)].join(", ")}</li>`).join("")}</ul>` : '<p class="muted">No change yet. These are the settings the system started with.</p>'}

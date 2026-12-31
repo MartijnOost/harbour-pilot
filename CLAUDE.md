@@ -120,7 +120,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A new agent in `AGENTS` (`ati/acts.mjs`) gets its place on the map, or its reason under `agents_not_on_it`; a test holds it. The map on the site is another file, in the site's stream.
 
 ## What we watch (30 Dec 2026)
-- The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. The agent looks inside the system only (see below); nothing looks outside, and the card says so in its first lines. Those words change in the same pull request that builds a part of it. A function on AWS and a search service wait for Martijn's yes.
+- The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. Since 31 Dec 2026 the agent looks outside too (see below). News from a source starts no look yet, and the card says so in its first lines. Those words change in the same pull request that builds it.
 - Each team has one queue for what agents ask it (`ati/team-queue.mjs`), in place of five proposed tests a week. The opportunity agent's suggestions are in it too. "Promotions & Pricing" and "Promotions & Pricing: ATI" are one team. A failing check is not in it.
 - The room is worked out from when each question was asked and answered, never kept. It grows only after a full queue: a queue that was not full says nothing of a team's limit. What left by itself is no answer.
 - How often the QA agent thinks up tests does not follow the queue: what it finds waits, the most serious first.
@@ -136,7 +136,16 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A finding whose words are kept back starts no look. The log says numbers, never what was asked.
 - Its model was chosen on 31 Dec 2026 with 13 made-up examples (`evals/models/opportunity-agent.json`): the smaller model held 31 of 39 with the first instructions and 14 of 16 with the present ones, the larger one 12 of 13 with the first. So the smaller one stays. Its mistake was pointing to "a person looks at it" as something that exists already. Before the model or the instructions change: `node ati/opportunity-examples.mjs 3`.
 - It does not run on the guest copy: nobody can sign in there, so nobody could answer.
-- Nothing in these two files may reach outside; a test holds it. The half that reads outside gets a place of its own that cannot reach the system.
+- Nothing in these two files may reach outside; a test holds it. The half that reads outside is a function of its own on AWS that cannot reach the system (`lambdas/harbour-outside-reader`).
+
+## The look outside (31 Dec 2026)
+- `ati/outside.mjs` is the only way to the half that reads outside. Out go general words (`generalWords`, then TypeSafe) and the sources on the card. Back come short findings, each with its sentence and address. A new thing that has to cross goes through this file and its test.
+- What a stranger wrote goes to people and to TypeSafe, never into a question or an instruction to a model here. The option to read it first, and its question, are code's words (`shown`). A page's own sentence stays off the ticket, because agents may read tickets.
+- A finding TypeSafe is not sure of is left out; the suggestion stays. A ticket or a finding for which nothing exists inside is asked about only when something was found outside.
+- Each page is read again at most a day before a person sees the suggestion (`fresh`); `turns` shows nothing that was not.
+- AWS's terms: show the source's link with each result, and keep no bulk copy. 100 searches a day, one look takes four.
+- Its address is set for the first Harbour only, in `ati/server.mjs`. The function knows that one server's key.
+- What it finds on law can be old: the date is the one the search gives, which can be the day a page changed.
 
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.

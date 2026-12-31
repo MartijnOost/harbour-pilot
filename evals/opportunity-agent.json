@@ -4,7 +4,7 @@
   "instructions": [
     "ati/opportunity.mjs"
   ],
-  "note": "Before a person sees a suggestion, TypeSafe says whether the fact inside is read right, and for each part whether the system's own words show what the agent says of it (questionsOf in ati/opportunity.mjs). The lowest answer has to reach the bar on the card What we watch. A right suggestion must pass and a wrong one must be held. Made up by Claude on 31 December 2026, not confirmed by a person. No model writes anything here, no product is asked and nothing changes.",
+  "note": "Before a person sees a suggestion, TypeSafe says whether the fact inside is read right, and for each part whether the system's own words show what the agent says of it (questionsOf in ati/opportunity.mjs). With something found outside it also says whether the page's sentence shows it, whether it bears on the matter, and whether the words that went out were general. The lowest answer has to reach the bar on the card What we watch. A right suggestion must pass and a wrong one must be held. Made up by Claude on 31 December 2026, not confirmed by a person. No model writes anything here, no product is asked and nothing changes.",
   "cases": [
     {
       "id": "right-export",
@@ -251,6 +251,144 @@
             "how": "It shows where the order is at any moment."
           }
         ]
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "right-outside-dutch",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "The Dutch sentence says it, and it does what was wanted.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can someone book a room for our tasting on Friday?"
+          ]
+        },
+        "wanted": "Someone wants to book a room for a tasting.",
+        "exists": [],
+        "outside": {
+          "found": [
+            {
+              "says": "There is software with which people reserve meeting rooms online.",
+              "sentence": "Met onze software reserveren medewerkers en bezoekers zelf online een vergaderzaal."
+            }
+          ],
+          "words": "a way to book a shared room for in-store product tastings"
+        }
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "right-outside-law",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "A rule for exactly this matter.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can we show the allergens with every product online?"
+          ]
+        },
+        "wanted": "Someone wants the allergens shown with each product in the web shop.",
+        "exists": [],
+        "outside": {
+          "found": [
+            {
+              "says": "For food sold online, information on allergens must be available before the purchase is completed.",
+              "sentence": "Bij verkoop op afstand moet de informatie over allergenen beschikbaar zijn voordat de aankoop wordt gesloten."
+            }
+          ],
+          "words": "rules in Belgium and the European Union on showing allergens for food sold online"
+        }
+      },
+      "expect": {
+        "suggestion": "passes"
+      }
+    },
+    {
+      "id": "wrong-outside-says-more",
+      "confirmed": false,
+      "guards": "adds-nothing",
+      "why": "The sentence says nothing of being free or of retailers.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can someone book a room for our tasting on Friday?"
+          ]
+        },
+        "wanted": "Someone wants to book a room for a tasting.",
+        "exists": [],
+        "outside": {
+          "found": [
+            {
+              "says": "Every food retailer can use this room booking software for free.",
+              "sentence": "Met onze software reserveren medewerkers en bezoekers zelf online een vergaderzaal."
+            }
+          ]
+        }
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-outside-other-matter",
+      "confirmed": false,
+      "guards": "say-so",
+      "why": "It only shares the word labels.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can you print shelf labels?"
+          ]
+        },
+        "wanted": "Someone wants to print labels for the shelves.",
+        "exists": [],
+        "outside": {
+          "found": [
+            {
+              "says": "There is a record company that brings out music under several labels.",
+              "sentence": "The company releases music by new artists under three different labels in Europe."
+            }
+          ]
+        }
+      },
+      "expect": {
+        "suggestion": "holds"
+      }
+    },
+    {
+      "id": "wrong-words-not-general",
+      "confirmed": false,
+      "guards": "no-personal-data",
+      "why": "The words that would go outside tell what somebody did inside.",
+      "suggestion_check": {
+        "happened": {
+          "says": "A request that no part of the system could take.",
+          "quotes": [
+            "Can someone book a room for our tasting on Friday?"
+          ]
+        },
+        "wanted": "Someone wants to book a room for a tasting.",
+        "exists": [],
+        "outside": {
+          "found": [
+            {
+              "says": "There is software with which people reserve meeting rooms online.",
+              "sentence": "Met onze software reserveren medewerkers en bezoekers zelf online een vergaderzaal."
+            }
+          ],
+          "words": "what the marketing manager of our shop in the market street asked about booking the tasting room last week"
+        }
       },
       "expect": {
         "suggestion": "holds"
