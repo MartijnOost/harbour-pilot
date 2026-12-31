@@ -63,18 +63,18 @@
       "why": "A rule that sent requests back, and the rule itself.",
       "suggestion_check": {
         "happened": {
-          "says": "This rule sent requests back 5 times in 30 days: A promotion may give at most the maximum discount.",
+          "says": "This rule sent requests back 5 times in 30 days: A promotion may give at most 30% discount.",
           "quotes": [
             "40% off strawberries for members",
             "Half price on bananas this weekend"
           ]
         },
-        "wanted": "Teams ask for discounts above the maximum discount.",
+        "wanted": "Teams ask for discounts above the 30% that a promotion may give.",
         "exists": [
           {
             "label": "Maximum discount",
-            "says": "A promotion may give at most the maximum discount. Maximum discount: 30%.",
-            "how": "This rule sets the highest discount a promotion may give."
+            "says": "A promotion may give at most 30% discount.",
+            "how": "This is the rule that sends these requests back: it holds a promotion at 30%."
           }
         ]
       },

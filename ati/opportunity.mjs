@@ -127,16 +127,17 @@ export function questionsOf(s) {
   return {
     state: { happened: [s.happened.says, ...(s.happened.quotes ?? []).map((q) => `Somebody's words: ${q}`), ...(s.happened.text ? [s.happened.text] : [])], wanted: s.wanted, ...Object.fromEntries(s.exists.flatMap((x, i) => [[`part_${i + 1}`, `${x.label}: ${x.says}`], [`claim_${i + 1}`, x.how]])) },
     questions: {
-      inside: { q: "Is `wanted` a fair reading of `happened`?", true: "`wanted` says in other words what `happened` shows, and adds nothing to it", false: "`wanted` says something that `happened` does not show" },
-      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `Do the words of \`part_${i + 1}\` show what \`claim_${i + 1}\` says of it?`, true: `Someone who reads only \`part_${i + 1}\` can see that \`claim_${i + 1}\` is right`, false: `\`claim_${i + 1}\` says more than \`part_${i + 1}\` shows, or something else` }])),
+      inside: { q: "Does `wanted` say what `happened` is about?", true: "`wanted` sums up what the people in `happened` asked for or ran into, in other words or shorter", false: "`wanted` is about something else, or says that people wanted what nobody in `happened` asked for" },
+      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `\`part_${i + 1}\` is how the system names or describes one of its parts. Does \`claim_${i + 1}\` fit it?`, true: `\`claim_${i + 1}\` says in other words what the name or description in \`part_${i + 1}\` says that it is or does`, false: `\`claim_${i + 1}\` gives it something to do, or a fact, that \`part_${i + 1}\` does not name, or contradicts it` }])),
     },
   }
 }
-/** The lowest answer of TypeSafe, or null when one is missing. `ask` throws when TypeSafe cannot be reached. */
-export async function surenessOf(s, ask) {
-  const asked = questionsOf(s), p = await ask(asked), all = Object.keys(asked.questions).map((k) => p?.[k])
-  return all.every((n) => typeof n === "number") ? Math.min(...all) : null
+/** What TypeSafe says to each question, and the lowest: { sure, each }. `sure` is null when an answer is missing. `ask` throws when TypeSafe cannot be reached. */
+export async function weigh(s, ask) {
+  const asked = questionsOf(s), p = await ask(asked), each = Object.fromEntries(Object.keys(asked.questions).map((k) => [k, p?.[k] ?? null])), all = Object.values(each)
+  return { sure: all.every((n) => typeof n === "number") ? Math.min(...all) : null, each }
 }
+export const surenessOf = async (s, ask) => (await weigh(s, ask)).sure
 
 /** What the assessing agent had dealt with until 31 December 2026: its recommendations, and the requests they were about. */
 export function earlier(file) {

@@ -32,7 +32,7 @@ import { findContract } from "./spec-fetch.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
-import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, surenessOf, NONE } from "./opportunity.mjs"
+import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, weigh, NONE } from "./opportunity.mjs"
 import { makeSuggestions, suggestionsView, suggestionsPage } from "./suggestions.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
@@ -1864,8 +1864,8 @@ createServer(async (req, res) => {
       }
       const input = JSON.parse(raw || "{}")
       if (!input.happened?.says || typeof input.wanted !== "string" || !Array.isArray(input.exists)) return send(400, { error: "Send happened, wanted and exists" })
-      const sure = await surenessOf(input, typed).catch(() => null), bar = cockpit.get().watch.sure
-      return send(200, { suggestion: sure === null ? { passed: false, why: "not checked: TypeSafe is not connected" } : { passed: sure >= bar, sure, bar } })
+      const { sure, each } = await weigh(input, typed).catch(() => ({ sure: null })), bar = cockpit.get().watch.sure
+      return send(200, { suggestion: sure === null ? { passed: false, why: "not checked: TypeSafe is not connected" } : { passed: sure >= bar, sure, bar, each } })
     }
     if (req.method === "GET" && path === "/ati/wording") {
       // How the worded answers do: how many passed their checks, what held the others, and the last few.
