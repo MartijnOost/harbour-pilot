@@ -70,7 +70,7 @@ export function makeCockpit({ file = null, now = () => new Date(), log = () => {
     log(`Cockpit: ${person.name} ${what}. Before ${JSON.stringify(before)}, now ${JSON.stringify(settings)}.`)
     return { status: 200, message: ["does", "sure", "doubt"].some((k) => before[k] !== settings[k]) ? "Applied. It holds for the next request."
       : ["runs", "thinks"].some((k) => before[k] !== settings[k]) ? "Applied. It holds from the QA agent's next round, within the hour."
-        : "Applied. The room in the queues follows it from the QA agent's next round. The other settings wait for the opportunity agent.", settings: { ...settings } }
+        : "Applied. The opportunity agent and the room in the queues follow it from their next round. What is only for looking outside waits until that is built.", settings: { ...settings } }
   }
   return {
     get: () => ({ ...state.settings }),

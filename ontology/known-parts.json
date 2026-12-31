@@ -1,0 +1,14 @@
+{
+  "_about": "Parts of the system the opportunity agent may point at (ati/opportunity.mjs), besides the services, the rules in force, the shop's own calls and the tickets. The words are the ones the published map gives as evidence, https://transformaitive.com/harbour-map, read on 31 December 2026. A sentence here is shown to people as what the system has: change it when the system changes.",
+  "url": "https://transformaitive.com/harbour-map",
+  "parts": [
+    { "id": "promotion-banner", "label": "Promotion banner", "says": "Harbour's own addition to the shop front: it shows a promotion that runs as a banner in the shop." },
+    { "id": "product-search", "label": "Product search", "says": "The shop front has product search, with an adapter for the products and own helpers around it." },
+    { "id": "agent-interface", "label": "Interface for agents", "says": "The shop front has an interface for agents, which came with the starter. It is not known whether anyone uses it." },
+    { "id": "payments", "label": "Payments", "says": "The shop front can take payments through Stripe and Adyen." },
+    { "id": "delivery", "label": "Picking and delivery", "says": "A delivery partner outside this system picks and delivers by hand. The order waits there about a day, and the system cannot see it." },
+    { "id": "team-agents", "label": "Agents for a team", "says": "An agent speaks for a team and puts its request to Promotions & Pricing in plain words." },
+    { "id": "rules-agent", "label": "Rules agent", "says": "For an open decision it shows what each draft rule would change. It answers questions about the rules, and people decide." },
+    { "id": "triage", "label": "Requests in doubt", "says": "A request in doubt goes to a person by mail, with a reference and choices. The person can answer by replying." }
+  ]
+}

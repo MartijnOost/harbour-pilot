@@ -48,7 +48,7 @@ test("the card has its own list of changes and its own step back; the sliders ke
   c.set({ watch: { far: 1 } }, expert)
   c.undo(expert)
   assert.deepEqual([c.get().watch.far, c.get().sure], [1, 0.7], "and the other way round")
-  assert.match(c.set({ watch: { sure: 0.8 } }, expert).message, /wait for the opportunity agent/)
+  assert.match(c.set({ watch: { sure: 0.8 } }, expert).message, /opportunity agent and the room in the queues follow it.*looking outside waits/)
   assert.equal(makeCockpit({ now: () => NOW }).undo(expert, "watch").status, 409)
 })
 
@@ -111,8 +111,8 @@ const page = (over = {}) => cockpitPage({ settings: checked({}).settings, nonce:
 test("the card says plainly that nothing looks outside yet, and what works today", () => {
   const html = page({ queues: [{ team: "promotions-pricing", label: "Promotions and Pricing", room: 3, waiting: 9, in_turn: 2, oldest: ago(1), moved: null }, { team: "shop", label: "Shop front", room: 1, waiting: 0, in_turn: 0, oldest: null, moved: { at: ago(1), from: 3, to: 1, why: "Something waited longer than 7 days, so the room halved." } }] })
   const card = html.slice(html.indexOf('id="watch"'), html.indexOf("Changes to the sliders"))
-  assert.match(card, /<strong>Nothing looks outside yet\.<\/strong> The opportunity agent is not built\./)
-  assert.match(card, /Only the room in a team's queue works today/)
+  assert.match(card, /<strong>Nothing looks outside yet\.<\/strong> The opportunity agent looks in your own system only/)
+  assert.match(card, /<a href="\/ati\/suggestions">Suggestions<\/a>/)
   assert.match(card, /9 wait, with room for 3\. The queue is full: nothing new is asked\. 2 more wait their turn\./)
   assert.match(card, /Room 3 → 1 on 2026-12-29\. Something waited longer/)
   for (const s of WATCH.sources) assert.ok(card.includes(`<a href="${s.url}"`), "an address is a link")

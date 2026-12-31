@@ -109,12 +109,22 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - A setting that is added later is missing in what the server kept: give it a default, and let a step back over an older change leave it alone. What it costs a day stands next to it, measured from the relay's log.
 
 ## What we watch (30 Dec 2026)
-- The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. The agent is not built, and nothing looks outside: the card says so in its first lines. Those words change in the same pull request that builds a part of it. A function on AWS and a search service wait for Martijn's yes.
-- Each team has one queue for what agents ask it (`ati/team-queue.mjs`), in place of five proposed tests a week. The opportunity agent's suggestions join it. "Promotions & Pricing" and "Promotions & Pricing: ATI" are one team. A failing check is not in it.
+- The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. The agent looks inside the system only (see below); nothing looks outside, and the card says so in its first lines. Those words change in the same pull request that builds a part of it. A function on AWS and a search service wait for Martijn's yes.
+- Each team has one queue for what agents ask it (`ati/team-queue.mjs`), in place of five proposed tests a week. The opportunity agent's suggestions are in it too. "Promotions & Pricing" and "Promotions & Pricing: ATI" are one team. A failing check is not in it.
 - The room is worked out from when each question was asked and answered, never kept. It grows only after a full queue: a queue that was not full says nothing of a team's limit. What left by itself is no answer.
 - How often the QA agent thinks up tests does not follow the queue: what it finds waits, the most serious first.
 - The card has its own list of changes and its own step back. A step back of the sliders leaves it alone, and the other way round.
 - A source is a page on the open web (`webAddress`): whatever reads it later must check the address again, also after a redirect.
+
+## The opportunity agent (31 Dec 2026)
+- `ati/opportunity.mjs` takes the place of the assessing agent. When something happens (`eventsOf` in `ati/watch.mjs`) it looks at what the system already has, and asks the owning team one question. A look starts from an event, never from a clock: the round of ten minutes only reads what is new. One look per event, at most twelve a day.
+- What exists comes from a list that code makes (`insideOf`), with the system's own words and an address. The model picks from it by id. A new part of the system gets its line in `ontology/known-parts.json`.
+- TypeSafe gets one small question for the fact inside and one for each part; the lowest answer counts. Its test set is `evals/opportunity-agent.json`. Below the bar on the card nobody sees the suggestion; the page says how many.
+- What people are asked, and their answers, are in `ati/suggestions.mjs`, page `/ati/suggestions`. The server alone writes `ati/suggestions.json`, the QA agent alone writes `explorer.json`; the room of a queue is worked out from both. A way past a rule goes first.
+- "Explore it" makes one ticket, once. No answer changes the shop. A yes to a first question (`ontology/first-questions.json`) puts a line on the card, only by somebody who may change that card.
+- A finding whose words are kept back starts no look. The log says numbers, never what was asked.
+- It does not run on the guest copy: nobody can sign in there, so nobody could answer.
+- Nothing in these two files may reach outside; a test holds it. The half that reads outside gets a place of its own that cannot reach the system.
 
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.

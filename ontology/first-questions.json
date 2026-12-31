@@ -1,0 +1,62 @@
+{
+  "_about": "The first questions of the opportunity agent (ati/opportunity.mjs), asked once, when a part has been set up. Each stands on a fact about the system: `needs` names what code reads from the system itself before the question is asked, and the words between braces are filled in from there. `subject` is the line a yes puts on the card What we watch. Martijn read these five on 30 December 2026 in the design; the facts from the map are the ones the map on the site shows.",
+  "questions": [
+    {
+      "id": "offers",
+      "team": "promotions-pricing",
+      "needs": [
+        "max",
+        "days"
+      ],
+      "knows": "Your rules allow a discount of at most {max}% and a campaign of at most {days} days.",
+      "from": "The rules in force",
+      "url": "{control}/ati/desk",
+      "question": "Shall I watch how high and how long other food retailers' discounts are?",
+      "subject": "How high and how long other food retailers' discounts are"
+    },
+    {
+      "id": "own-agents",
+      "team": "shop",
+      "needs": [
+        "agent_interface"
+      ],
+      "knows": "The shop front came with an interface for agents, and the map asks whether anyone uses it.",
+      "from": "Harbour's map",
+      "url": "https://transformaitive.com/harbour-map",
+      "question": "Shall I watch which shops let customers' own agents order?",
+      "subject": "Shops that let customers' own agents order"
+    },
+    {
+      "id": "maker-notes",
+      "team": "shop",
+      "needs": [
+        "medusa"
+      ],
+      "knows": "The shop runs on Medusa {medusa}.",
+      "from": "The shop's own code",
+      "url": "https://github.com/MartijnOost/harbour-shop/blob/main/apps/backend/package.json",
+      "question": "Shall I read Medusa's release notes for things your teams asked for?",
+      "subject": "What your teams asked for, in Medusa's release notes"
+    },
+    {
+      "id": "delivery",
+      "team": "orders",
+      "needs": [],
+      "knows": "An order waits about a day at the delivery partner. It is the one step the system cannot see.",
+      "from": "Harbour's map",
+      "url": "https://transformaitive.com/harbour-map",
+      "question": "Shall I look at what delivery partners offer to follow an order?",
+      "subject": "What delivery partners offer to follow an order"
+    },
+    {
+      "id": "releasing",
+      "team": "shop",
+      "needs": [],
+      "knows": "The map says releasing a change to the shop is done by hand, and that it is a commodity in the market.",
+      "from": "Harbour's map",
+      "url": "https://transformaitive.com/harbour-map",
+      "question": "Shall I look for a ready-made way to release changes to the shop?",
+      "subject": "Ready-made ways to release a change"
+    }
+  ]
+}

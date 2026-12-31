@@ -1,7 +1,7 @@
 /**
  * Who may read what of the side where Harbour is run (Martijn, 26 Dec 2026).
  *
- *   signed in, with a role   The control room, the tests and their answers, the rules desk, the cockpit, the explorer,
+ *   signed in, with a role   The control room, the tests and their answers, the suggestions, the rules desk, the cockpit, the explorer,
  *                            every trail and the full log.
  *   the one who asked        The trail of that one request: the link in the answer carries a long key made from the
  *                            reference and this server's own secret. The short reference alone opens nothing.
@@ -33,7 +33,7 @@ export function makeTrailKeys({ secret, base = "" }) {
   }
 }
 
-const PAGES = [/^\/ati\/control$/, /^\/ati\/tests$/, /^\/ati\/desk$/, /^\/ati\/desk\/(decision|consequences|rules)\//, /^\/ati\/cockpit$/, /^\/ati\/ref\//, /^\/ati\/explore$/, /^\/ati\/explore\/(runs$|run\/)/, /^\/ati\/wholesaler(\/talk)?$/]
+const PAGES = [/^\/ati\/control$/, /^\/ati\/tests$/, /^\/ati\/suggestions$/, /^\/ati\/desk$/, /^\/ati\/desk\/(decision|consequences|rules)\//, /^\/ati\/cockpit$/, /^\/ati\/ref\//, /^\/ati\/explore$/, /^\/ati\/explore\/(runs$|run\/)/, /^\/ati\/wholesaler(\/talk)?$/]
 /** Whether reading this address takes a sign-in. */
 export const needsSignIn = (path) => PAGES.some((p) => p.test(path))
 

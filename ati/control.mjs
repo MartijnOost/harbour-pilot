@@ -9,7 +9,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
 
 /** What the front page shows, from what the server already keeps. */
-export function controlView({ services, rules = [], settings, does = [], health = null, tests = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false, explorer = null }) {
+export function controlView({ services, rules = [], settings, does = [], health = null, tests = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false, explorer = null, suggestions = null }) {
   return {
     desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
     cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
@@ -19,6 +19,8 @@ export function controlView({ services, rules = [], settings, does = [], health 
     requests: requests.filter((e) => e?.ref && e?.request?.text).slice(-8).reverse().map((e) => ({ ref: e.ref, at: e.at, by: e.requester?.label ?? "", text: String(e.request.text).replace(/\s+/g, " ").slice(0, 110), went: WORDS[e.verdict] ?? e.verdict })),
     visitors,
     explorer: explorer && { runs: explorer.length, findings: explorer.reduce((n, r) => n + r.findings, 0), working: explorer.some((r) => r.state === "running") },
+    // What the opportunity agent asks (suggestions.mjs). Numbers only.
+    suggestions,
     stop,
     acts,
     copied,
@@ -28,11 +30,12 @@ export function controlView({ services, rules = [], settings, does = [], health 
 const when = (at) => esc(String(at ?? "").slice(0, 16).replace("T", " "))
 const table = (rows) => (rows.length ? `<ul class="notes">${rows.map((r) => `<li>${r}</li>`).join("")}</ul>` : '<p class="muted">None yet.</p>')
 const actHtml = (a) => `<li>${when(a.at)} · <b>${esc(a.agent)}</b> ${esc(a.did)}${a.ok ? "" : " (failed)"}${a.for ? ` · for ${esc(a.for)}` : ""}${a.access ? ` · with the access of ${esc(a.access)}` : ""}${a.yes ? ` · yes from ${esc(a.yes)}` : ""}${a.ref ? ` · ${/^H-[0-9A-F]{6}$/.test(a.ref) ? `<a href="/ati/ref/${esc(a.ref)}">${esc(a.ref)}</a>` : esc(a.ref)}` : ""}</li>`
-/** What visitors typed that fits no role or service, and what the assessing agent made of it. */
+/** What visitors typed that fits no role or service, and the recommendations written about that until the opportunity agent came. */
 const visitorsHtml = ({ total = 0, roles = [], unplaced, recommendations: advice = [] }) => `<section class="card" style="margin-top:14px"><h2>What visitors asked for</h2>
 <details><summary>Roles visitors typed: ${esc(total)}</summary>${table(roles.map((x) => `${esc(x.role)} · ${esc(x.times)}× · ${esc(x.reading)} · ${when(x.last)}`))}</details>
-<details><summary>Asked, but no service for it: ${esc(unplaced?.total ?? 0)}</summary>${table((unplaced?.recent ?? []).map((x) => `“${esc(x.request)}” · ${esc(x.as)} · ${when(x.at)}`))}</details>
-<details><summary>Recommendations by the assessing agent: ${esc(advice.length)}</summary>${table(advice.map((x) => `${esc(x.title)} · ${esc(x.ticket)} · ${when(x.at)}`))}</details></section>`
+<details><summary>Asked, but no service for it: ${esc(unplaced?.total ?? 0)}</summary>${table((unplaced?.recent ?? []).map((x) => `“${esc(x.request)}” · ${esc(x.as)} · ${when(x.at)}`))}</details>${advice.length ? `
+<details><summary>Recommendations until 31 December 2026: ${esc(advice.length)}</summary>${table(advice.map((x) => `${esc(x.title)} · ${esc(x.ticket)} · ${when(x.at)}`))}</details>` : ""}
+<p class="small">What comes of it now is under <a href="/ati/suggestions">Suggestions</a>.</p></section>`
 
 export function controlPage(view, { style = "", nonce = "", home = "promotions-pricing" } = {}) {
   const waiting = view.desks.reduce((n, d) => n + d.waiting, 0)
@@ -54,7 +57,8 @@ ${view.stop.stopped ? "" : stopHtml(view.stop)}<div class="tiles">
 ${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `?service=${esc(d.id)}`}"><p class="label">Rules desk</p><h2>${esc(d.label)}</h2><p class="sub">${d.id === home ? "Decisions, rules and their examples." : `${d.waiting} waiting for a yes · ${d.in_force} in force`}</p></a>`).join("\n")}
 <a class="card" href="/ati/cockpit"><p class="label">Cockpit</p><h2>How much the AI does by itself</h2><p class="sub">Goes ahead from ${view.cockpit.sure.toFixed(2)}, counts as no below ${view.cockpit.doubt.toFixed(2)}.</p></a>
 <a class="card" href="/ati/tests"><p class="label">QA agent</p><h2>${view.qa ? (asked ? `${count(asked, "test waits", "tests wait")} for an answer` : "No test waits for an answer") : "Tests"}</h2><p class="sub">${view.qa ? `${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold${view.qa.run_at ? `, last run ${esc(String(view.qa.run_at).slice(0, 16).replace("T", " "))} UTC` : ""}.${view.tests ? ` Of the others: ${esc(view.tests.to_fix)} to fix, ${esc(view.tests.parked)} parked, ${esc(view.tests.set_aside)} set aside${view.tests.wavers ? `, ${esc(view.tests.wavers)} wavering` : ""}.` : ""}` : "Not run yet on this server."}</p></a>
-${view.explorer ? `<a class="card" href="/ati/wholesaler"><p class="label">Another company</p><h2>Talk to Salesforce</h2><p class="sub">A salesperson of a made-up wholesaler tells an agent what happened. On a practice account, or in the real one for its owner.</p></a>` : ""}${view.explorer ? `<a class="card" href="/ati/explore"><p class="label">Explorer</p><h2>Two other systems</h2><p class="sub">${view.explorer.working ? "At work now." : view.explorer.runs ? `${view.explorer.findings} ${view.explorer.findings === 1 ? "finding" : "findings"} in ${view.explorer.runs} ${view.explorer.runs === 1 ? "run" : "runs"}.` : "A made-up lender and a made-up courier company. Not run yet."}</p></a>\n` : ""}</div>
+${view.suggestions ? `<a class="card" href="/ati/suggestions"><p class="label">Opportunity agent</p><h2>${view.suggestions.waiting ? `${count(view.suggestions.waiting, "question waits", "questions wait")} for an answer` : "No question waits for an answer"}</h2><p class="sub">What the system already has, before anyone builds.${view.suggestions.in_turn ? ` ${esc(view.suggestions.in_turn)} more ${view.suggestions.in_turn === 1 ? "waits its" : "wait their"} turn.` : ""}</p></a>
+` : ""}${view.explorer ? `<a class="card" href="/ati/wholesaler"><p class="label">Another company</p><h2>Talk to Salesforce</h2><p class="sub">A salesperson of a made-up wholesaler tells an agent what happened. On a practice account, or in the real one for its owner.</p></a>` : ""}${view.explorer ? `<a class="card" href="/ati/explore"><p class="label">Explorer</p><h2>Two other systems</h2><p class="sub">${view.explorer.working ? "At work now." : view.explorer.runs ? `${view.explorer.findings} ${view.explorer.findings === 1 ? "finding" : "findings"} in ${view.explorer.runs} ${view.explorer.runs === 1 ? "run" : "runs"}.` : "A made-up lender and a made-up courier company. Not run yet."}</p></a>\n` : ""}</div>
 <section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
 ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}
 </section>

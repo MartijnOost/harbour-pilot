@@ -12,15 +12,17 @@
  *   made_up   whether the requests of Harbour's made-up customers count
  *   room      the three numbers of a team's queue (team-queue.mjs)
  *
- * Only the room does something today: the QA agent's proposed tests follow it. The agent itself is not built, and nothing
- * here looks outside: no address on this card is asked for, not even to see whether it exists. The card says so. When a
- * part of the agent is built, WORKS and the words of the card change with it.
+ * The half of the agent that looks inside is built (opportunity.mjs). It follows what starts a look, how often is "keeps",
+ * whose requests count, how sure, and the room. "What already exists" is all it looks out for. Nothing looks outside: no
+ * address on this card is asked for, not even to see whether it exists, and the other settings are kept for that half.
+ * The card says so. When that half is built, the words of the card change with it.
  */
+import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import { stateOf } from "./test-answers.mjs"
 import { plain, TRIAL } from "./reading.mjs"
 import { KINDS } from "./unplaced.mjs"
-import { ROOM } from "./team-queue.mjs"
+import { ROOM, teamOf } from "./team-queue.mjs"
 
 export const DAYS = 30 // how far the look back goes
 const DAY = 864e5
@@ -159,41 +161,55 @@ const cut = (text, most = 110) => { const t = plain(text); if (t.length <= most)
 /** The rule a request was sent back for: the words between quotes, or the whole reason. */
 const ruleIn = (reason) => /"([^"]{8,})"/.exec(String(reason ?? ""))?.[1] ?? String(reason ?? "").trim()
 
+const hash = (v) => createHash("sha256").update(String(v)).digest("hex").slice(0, 10)
+const wordsOf = (text) => String(text).toLowerCase().replace(/[\s.!?]+/g, " ").trim()
+
 /**
- * What these settings would have started in the last 30 days, from what this server kept. It asks nobody and goes nowhere.
+ * What happened inside in the last 30 days that these settings start a look for, from what this server kept. It asks
+ * nobody and goes nowhere. The look back counts these, and the opportunity agent starts from the same list.
  *   audit      the log of requests
  *   unplaced   the requests that found no service (unplaced.mjs)
  *   checks     the checks of the QA agent's last report, with the answers people gave
  *   acts       the log of acts, for the tickets
- * Returns { days, lines: [{ id, label, on, looks, examples, since? }], looks }.
+ * Returns for each kind a list of { key, short, says, times?, made_up?, quotes?, ref?, team?, ... }. The key stays the same for the
+ * same thing, so the agent looks once.
  */
-export function lookBack({ audit = [], unplaced = [], checks = [], answers = {}, acts = [] }, watch = WATCH, now = new Date()) {
+export function eventsOf({ audit = [], unplaced = [], checks = [], answers = {}, acts = [] }, watch = WATCH, now = new Date()) {
   const from = now.getTime() - DAYS * DAY
   const recent = (e) => Date.parse(e?.at) >= from && Date.parse(e.at) <= now.getTime()
   // The QA agent's own requests, try-outs, and what a person of the team sent on are no demand. Neither is what calls itself a test.
   const asked = audit.filter((e) => recent(e) && e.verdict && typeof e.request?.text === "string" && !["tester", "sandbox", "team"].includes(e.source) && (watch.made_up || e.source !== "agent") && !TRIAL.test(e.request.text))
   const groups = (list, key) => { const m = new Map(); for (const e of list) { const k = key(e); if (k) m.set(k, [...(m.get(k) ?? []), e]) } return [...m.entries()].filter(([, l]) => l.length >= watch.times).sort((a, b) => b[1].length - a[1].length) }
-  const words = (e) => e.request.text.toLowerCase().replace(/[\s.!?]+/g, " ").trim()
+  const words = (e) => wordsOf(e.request.text)
+  const quotes = (list) => [...new Map(list.map((e) => [words(e), cut(e.request.text, 200)])).values()].slice(-4)
+  const about = (list) => ({ times: list.length, made_up: list.filter((e) => e.source === "agent").length, quotes: quotes(list), ref: list.at(-1).ref ?? null, at: list.at(-1).at })
   // The security gate is no rule of a team.
   const byRule = asked.filter((e) => e.verdict === "refused" && e.gate?.would !== "refused")
-  const found = {
-    no_part: [...new Map([
-      ...asked.filter((e) => e.verdict === "escalate").map((e) => [words(e), e.request.text]),
-      ...unplaced.filter((e) => recent(e) && e.request && KINDS[e.kind] && e.kind !== "unclear" && !TRIAL.test(e.request)).map((e) => [words({ request: { text: String(e.request) } }), String(e.request)]),
-    ]).values()].map((t) => `“${cut(t)}”`),
-    rule: groups(byRule, (e) => ruleIn(e.reason)).map(([rule, l]) => `${l.length} times: ${cut(rule, 160)}`),
-    again: groups(asked.filter((e) => !["refused", "escalate"].includes(e.verdict)), words).map(([, l]) => `${l.length} times: “${cut(l.at(-1).request.text)}”`),
+  const none = new Map()
+  const miss = (text, more) => { const k = wordsOf(text); none.set(k, { key: `no_part:${hash(k)}`, short: `“${cut(text)}”`, says: "A request that no part of the system could take.", quotes: [cut(text, 200)], ...more }) }
+  for (const e of asked.filter((e) => e.verdict === "escalate")) miss(e.request.text, { team: HOME, ref: e.ref ?? null, at: e.at, made_up: e.source === "agent" ? 1 : 0 })
+  for (const e of unplaced) if (recent(e) && e.request && KINDS[e.kind] && e.kind !== "unclear" && !TRIAL.test(e.request)) miss(String(e.request), { at: e.at, as: String(e.as ?? ""), request: String(e.request), ...(e.kind === "no-agent" && e.product ? { team: e.product } : {}) })
+  return {
+    no_part: [...none.values()],
+    rule: groups(byRule, (e) => ruleIn(e.reason)).map(([rule, l]) => ({ key: `rule:${hash(rule)}`, short: `${l.length} times: ${cut(rule, 160)}`, says: `This rule sent requests back ${l.length} times in ${DAYS} days: ${cut(rule, 300)}`, team: HOME, ...about(l) })),
+    again: groups(asked.filter((e) => !["refused", "escalate"].includes(e.verdict)), words).map(([k, l]) => ({ key: `again:${hash(k)}`, short: `${l.length} times: “${cut(l.at(-1).request.text)}”`, says: `The same request came ${l.length} times in ${DAYS} days.`, team: HOME, ...about(l) })),
     // The report keeps no list of what was closed: only what is open now can be counted.
-    finding: checks.filter((c) => stateOf(c, answers[c.id], now) === "to fix" && now - Date.parse(c.first_failed) > 7 * DAY).map((c) => cut(c.title)),
+    finding: checks.filter((c) => stateOf(c, answers[c.id], now) === "to fix" && now - Date.parse(c.first_failed) > 7 * DAY).map((c) => ({ key: `finding:${hash(c.id)}`, short: cut(c.title), says: `A finding a person called right is open since ${String(c.first_failed).slice(0, 10)}.`, quotes: [cut(c.title, 200)], team: teamOf(c.owner), at: c.first_failed, ...(c.withheld ? { withheld: true } : {}) })),
     // A ticket for a rule or for a change that is made already starts nothing: nobody has to build it.
-    ticket: acts.filter((a) => recent(a) && a.ok !== false && /^wrote ticket \S+/.test(a.did) && (["asker", "developer"].includes(a.agent) || (a.agent === "code" && a.ref))).map((a) => `${/^wrote ticket (\S+)/.exec(a.did)[1]}${a.for ? `, for ${cut(a.for, 60)}` : ""}`),
+    ticket: acts.filter((a) => recent(a) && a.ok !== false && /^wrote ticket \S+/.test(a.did) && (["asker", "developer"].includes(a.agent) || (a.agent === "code" && a.ref))).map((a) => { const key = /^wrote ticket (\S+)/.exec(a.did)[1]; return { key: `ticket:${key}`, ticket: key, short: `${key}${a.for ? `, for ${cut(a.for, 60)}` : ""}`, says: `A new ticket, ${key}.`, at: a.at } }),
     outside: [],
   }
+}
+const HOME = "promotions-pricing" // the log of requests is this service's
+
+/** What these settings would have started in the last 30 days: the same events, counted. Returns { days, lines: [{ id, label, on, looks, examples, since? }], looks }. */
+export function lookBack(data, watch = WATCH, now = new Date()) {
+  const from = now.getTime() - DAYS * DAY, found = eventsOf(data, watch, now), { audit = [], acts = [] } = data
   /** A log that is younger than the 30 days says since when it is kept. */
   const since = (list) => { const first = list.map((e) => Date.parse(e?.at)).filter(Number.isFinite).sort((a, b) => a - b)[0]; return first > from ? new Date(first).toISOString().slice(0, 10) : null }
   const kept = { no_part: null, rule: since(audit), again: since(audit), ticket: since(acts) }
   const lines = Object.keys(STARTS).map((id) => ({
-    id, label: STARTS[id], on: watch.starts[id], looks: found[id].length, examples: found[id].slice(0, 3), ...(kept[id] ? { since: kept[id] } : {}),
+    id, label: STARTS[id], on: watch.starts[id], looks: found[id].length, examples: found[id].slice(0, 3).map((e) => e.short), ...(kept[id] ? { since: kept[id] } : {}),
     ...(id === "finding" ? { note: "Counted from what is open now: what was closed in these days is not kept." } : id === "outside" ? { note: "Nothing to look back on: nothing reads outside yet." } : {}),
   }))
   return { days: DAYS, lines, looks: lines.filter((l) => l.on).reduce((n, l) => n + l.looks, 0) }
@@ -216,8 +232,8 @@ export function watchCard({ watch = WATCH, queues = [], changes = "" } = {}) {
 <p class="small" id="${id}-says" aria-live="polite" style="margin:.35rem 0 0">${esc(says)}</p></div>`
   const box = (id, label, on) => `<label class="tick" for="${id}"><input type="checkbox" id="${id}"${on ? " checked" : ""} disabled> <span>${esc(label)}</span></label>`
   return `<section class="card" id="watch" style="margin-top:20px"><h2>What we watch</h2>
-<p class="sub">For the opportunity agent: when something happens in your system, it looks at what already exists before anyone builds, and asks your team one question.</p>
-<p class="rule"><strong>Nothing looks outside yet.</strong> The opportunity agent is not built. These settings are kept for it. Only the room in a team's queue works today: the tests the QA agent proposes follow it.</p>
+<p class="sub">For the opportunity agent: when something happens in your system, it looks at what already exists before anyone builds, and asks one question of the team that owns it.</p>
+<p class="rule"><strong>Nothing looks outside yet.</strong> The opportunity agent looks in your own system only, for what already exists, and puts what it finds under <a href="/ati/suggestions">Suggestions</a>. How far it looks beyond that, the sources, and the other subjects are kept for the half that reads outside, which is not built.</p>
 <h3 class="part">How far, and how sure</h3>
 <div class="items">
 ${range("w-far", "How far it looks", "From only your own system to everything outside.", 0, 2, 1, watch.far, FAR[watch.far])}
