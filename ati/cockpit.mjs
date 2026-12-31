@@ -13,6 +13,8 @@
  * And a card of its own for what the opportunity agent watches, with the room in each team's queue (watch.mjs). It has
  * its own list of changes and its own step back.
  *
+ * On top is the map (map.mjs): a click on a part or a line brings its card beside it.
+ *
  * A change takes effect at once, so three things come with it: only an expert may make it, every change is kept
  * with who made it and what it was before, and one step back is always possible. Before a change is applied the
  * cockpit can show what it would have done to the requests of the last 30 days (replay).
@@ -22,6 +24,7 @@
  */
 import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { OFTEN, RUNS, THINKS, costSays, runsSay, thinksSay } from "./how-often.mjs"
+import { MAP_STYLE, inList, mapCard, mapScript } from "./map.mjs"
 import { WATCH, WATCH_STYLE, checkedWatch, watchCard, watchChanges, watchScript } from "./watch.mjs"
 
 export const DEFAULTS = Object.freeze({ sure: 0.7, doubt: 0.3, does: 2, ...OFTEN, watch: WATCH })
@@ -139,7 +142,7 @@ export function replay(entries, settings, { decide, contract, current = DEFAULTS
 const NAMES = { does: "who handles a request", sure: "sure enough", doubt: "counts as no", runs: "test runs a day", thinks: "new tests thought up, times a day" }
 
 /** The cockpit's page. Whoever may read may look; only an expert's sliders move. */
-export function cockpitPage({ settings, history = [], watchHistory = [], queues = [], nonce = "", style = "", switcher = "", copy = false }) {
+export function cockpitPage({ settings, history = [], watchHistory = [], queues = [], map = null, nonce = "", style = "", switcher = "", copy = false }) {
   const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
   const slider = (id, label, help, min, max, step, value, stops = null) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
 <p class="sub" style="margin:.2rem 0 .5rem">${esc(help)}</p>
@@ -149,14 +152,15 @@ export function cockpitPage({ settings, history = [], watchHistory = [], queues 
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>Cockpit · Harbour</title>
 <style>${style}
-input[type=range]{accent-color:#4fd1a1}input[type=range]:disabled{opacity:.55}${WATCH_STYLE}</style></head>
+input[type=range]{accent-color:#4fd1a1}input[type=range]:disabled{opacity:.55}${WATCH_STYLE}${map ? MAP_STYLE : ""}</style></head>
 <body><div class="page">
 <header class="top"><div><span class="brand">Cockpit</span><span class="muted">How much the AI does by itself</span></div>
 <div class="me"><span id="who" class="small soft">You are looking. Only an expert can move the sliders.</span></div></header>
 ${switcher}
 <section class="card agent"><p class="label">Now</p><h1 id="now">${esc(DOES[settings.does])}</h1>
 <p class="soft">TypeSafe lets a request go ahead from <strong id="now-sure">${settings.sure.toFixed(2)}</strong> and counts an answer below <strong id="now-doubt">${settings.doubt.toFixed(2)}</strong> as no. In between a person decides.</p></section>
-<section class="card"><h2>The sliders</h2>
+${map ? mapCard(map, settings.does) : ""}
+${inList("sliders", `<section class="card" id="sliders"><h2>The sliders</h2>
 <p class="sub">A change holds for the next request. Look first at what it would have done.</p>
 <p id="said" class="said" role="status" hidden></p>
 <div class="items">
@@ -166,8 +170,8 @@ ${slider("doubt", "Counts as no", "Below this, TypeSafe's answer counts as no. L
 </div>
 <div class="go" style="margin-top:14px"><button class="btn plain" type="button" id="look" disabled>What would this have done?</button> <button class="btn" type="button" id="apply" disabled>Apply now</button> <button class="btn plain" type="button" id="undo" disabled>One step back</button></div>
 <div id="replay" class="small" style="margin-top:12px"></div>
-</section>
-<section class="card" id="qa"><h2>How often the QA agent works</h2>
+</section>`)}
+${inList("qa", `<section class="card" id="qa"><h2>How often the QA agent works</h2>
 <p class="sub">Fewer runs find a fault later. After a change of the system the tests always run.${copy ? " This copy stands idle most days, so here they run at most once a day, whatever the slider says." : ""}</p>
 <p id="said-qa" class="said" role="status" hidden></p>
 <div class="items">
@@ -176,8 +180,8 @@ ${slider("thinks", "Think up new tests", "The AI model writes new tests from the
 </div>
 <p class="small" id="cost" aria-live="polite" style="margin-top:12px">${esc(costSays(settings))}</p>
 <div class="go" style="margin-top:14px"><button class="btn" type="button" id="apply-qa" disabled>Apply now</button></div>
-</section>
-${watchCard({ watch: settings.watch, queues, changes: watchHistory.length ? `<ul class="notes">${watchHistory.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${esc(watchChanges(h.before.watch, h.after.watch).join("; "))}</li>`).join("")}</ul>` : "" })}
+</section>`)}
+${inList("watch", watchCard({ watch: settings.watch, queues, changes: watchHistory.length ? `<ul class="notes">${watchHistory.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${esc(watchChanges(h.before.watch, h.after.watch).join("; "))}</li>`).join("")}</ul>` : "" }))}
 <div class="row">
 <section class="card rules"><h2>Changes to the sliders</h2><p class="sub">Every change, who made it, and what it was before.</p>
 ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.at).slice(0, 16).replace("T", " "))} · ${esc(h.by)} ${esc(h.what)}: ${Object.keys(NAMES).filter((k) => (h.before[k] ?? OFTEN[k]) !== (h.after[k] ?? OFTEN[k])).map((k) => `${NAMES[k]} ${esc(h.before[k] ?? OFTEN[k])} → ${esc(h.after[k] ?? OFTEN[k])}`).join(", ")}</li>`).join("")}</ul>` : '<p class="muted">No change yet. These are the settings the system started with.</p>'}
@@ -198,7 +202,7 @@ ${history.length ? `<ul class="notes">${history.map((h) => `<li>${esc(String(h.a
   ["does", "sure", "doubt"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = id === "does" ? DOES[Number($(id).value)] : Number($(id).value).toFixed(2); $("replay").textContent = ""; }));
   const qa = () => ({ runs: QA.runs[Number($("runs").value)], thinks: QA.thinks[Number($("thinks").value)] });
   ["runs", "thinks"].forEach((id) => $(id).addEventListener("input", () => { $(id + "-says").textContent = QA.say[id][Number($(id).value)]; $("cost").textContent = QA.cost[Number($("runs").value)][Number($("thinks").value)]; }));
-${watchScript(settings.watch)}
+${watchScript(settings.watch)}${map ? mapScript(map) : ""}
   if (key) post("/ati/desk/me", {}).then(({ j }) => {
     if (!(j && j.person)) return;
     if (!j.person.expert) { $("who").textContent = "You are here as " + j.person.name + ". You can look; only an expert can move the sliders."; return; }

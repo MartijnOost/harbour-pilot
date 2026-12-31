@@ -17,6 +17,7 @@ import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules, useBands } from "./decide.mjs"
 import { checkPlan, afterCheck, overMaximum, rulesToAsk } from "./plan-check.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
+import { mapView } from "./map.mjs"
 import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
 import { lookBack } from "./watch.mjs"
 import { controlView, controlPage } from "./control.mjs"
@@ -1522,7 +1523,7 @@ createServer(async (req, res) => {
     }
     // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
-      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues() }
+      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT) }) }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
