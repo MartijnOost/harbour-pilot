@@ -389,11 +389,11 @@ test("the page: an answer on a proposed test shows where it goes, before the QA 
   const fails = { id: "rule-other", kind: "rule", owner: "Promotions & Pricing", title: "Another rule", status: "fail", evidence: "Expected 400", first_failed: T0 }
   const room = (answers, checks = [holds, fails]) => testsCount(testsView({ health: health(checks), answers, now: NOW, kept }))
   assert.deepEqual(room({}), { waiting: 2, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 })
-  assert.deepEqual(room({ [id]: said(id, "right") }), { waiting: 1, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0 }, "chosen, and not one of the report's checks yet")
-  assert.deepEqual(room({ [id]: said(id, "wrong"), "rule-other": said("rule-other", "wrong") }), { waiting: 0, oldest_days: null, to_fix: 0, parked: 0, set_aside: 1, wavers: 0 }, "a proposed test that ended is none of the checks")
-  assert.deepEqual(room({ [id]: said(id, "right") }, [holds, check]), { waiting: 0, oldest_days: null, to_fix: 1, parked: 0, set_aside: 0, wavers: 0 }, "after the next run it is one of them")
-  assert.deepEqual(testsCount(testsView({ health: health([holds, fails]), answers: {}, now: NOW, kept, names: false })), { waiting: 2, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0 }, "read without a sign-in: counted, not shown")
-  assert.deepEqual(testsCount(null), { waiting: 0, oldest_days: null, to_fix: 0, parked: 0, set_aside: 0, wavers: 0 })
+  assert.deepEqual(room({ [id]: said(id, "right") }), { waiting: 1, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 }, "chosen, and not one of the report's checks yet")
+  assert.deepEqual(room({ [id]: said(id, "wrong"), "rule-other": said("rule-other", "wrong") }), { waiting: 0, oldest_days: null, to_fix: 0, parked: 0, set_aside: 1, wavers: 0, not_checked: 0 }, "a proposed test that ended is none of the checks")
+  assert.deepEqual(room({ [id]: said(id, "right") }, [holds, check]), { waiting: 0, oldest_days: null, to_fix: 1, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 }, "after the next run it is one of them")
+  assert.deepEqual(testsCount(testsView({ health: health([holds, fails]), answers: {}, now: NOW, kept, names: false })), { waiting: 2, oldest_days: 0, to_fix: 0, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 }, "read without a sign-in: counted, not shown")
+  assert.deepEqual(testsCount(null), { waiting: 0, oldest_days: null, to_fix: 0, parked: 0, set_aside: 0, wavers: 0, not_checked: 0 })
   // A proposed test that the shop refuses now is no question, whatever the file still says.
   const closed = { tests: kept.tests.map((t) => ({ ...t, open: false })), last_run: null }
   assert.deepEqual([testsView({ health: health([holds]), answers: {}, now: NOW, kept: closed }).proposed.length, inFront(closed, {}).length, inFront(kept, {}).length, inFront(kept, {}, new Set([id])).length], [0, 0, 1, 0])

@@ -65,8 +65,8 @@ test("the report for anyone gets numbers only", () => {
   assert.deepEqual(countsOf(checks, answers, NOW), { waiting: 1, to_fix: 1, parked: 1, set_aside: 2, wavers: 0, not_checked: 0 })
   // What a dashboard counts as a finding: only the failing test a person called right.
   const stand = standing(checks, answers, NOW)
-  assert.deepEqual(Object.fromEntries(Object.entries(stand).map(([state, list]) => [state, list.map((c) => c.id)])), { waiting: ["a"], "to fix": ["b"], parked: ["c"], "set aside": ["d", "e"], wavers: [] })
-  assert.deepEqual(standing([{ id: "ok", status: "pass" }], answers, NOW), { waiting: [], "to fix": [], parked: [], "set aside": [], wavers: [] })
+  assert.deepEqual(Object.fromEntries(Object.entries(stand).map(([state, list]) => [state, list.map((c) => c.id)])), { waiting: ["a"], "to fix": ["b"], parked: ["c"], "set aside": ["d", "e"], wavers: [], "not checked": [] })
+  assert.deepEqual(standing([{ id: "ok", status: "pass" }], answers, NOW), { waiting: [], "to fix": [], parked: [], "set aside": [], wavers: [], "not checked": [] })
 })
 
 test("who answers: a team member of the service that owns the part, or an admin; a reader looks", () => {
