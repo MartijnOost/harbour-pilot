@@ -34,6 +34,7 @@ import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-chan
 import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
 import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, weigh, NONE } from "./opportunity.mjs"
+import { makeOutside } from "./outside.mjs"
 import { makeSuggestions, suggestionsView, suggestionsPage } from "./suggestions.mjs"
 import { gate, stops } from "./gate.mjs"
 import { checkOut, checkBack } from "./client-gate.mjs"
@@ -1016,7 +1017,11 @@ const EVERY_SERVICE = [
   { id: DESK_HOME, about: "It decides on promotions, campaigns and prices, and holds every request to the team's rules." }, ...EXPLORED,
   { id: "shop", about: "It owns the pages customers see." },
 ]
+/** The half that reads outside is a function of its own on AWS (lambdas/harbour-outside-reader). It knows the first Harbour's key only. */
+const outsideReader = makeOutside({ url: process.env.OUTSIDE_URL ?? (CONTROL_URL === "https://control.harbour.transformaitive.nl" ? "https://spaahygtwgam7osynz37joftve0qtyon.lambda-url.eu-west-1.on.aws/" : ""), key: process.env.JEV_KEY, goOn: () => goOn(stop.on) })
 const opportunity = makeOpportunity({
+  outside: outsideReader,
+  actOutside: (s, found) => acts.add({ agent: "opportunity", did: `looked outside, in general words, for what exists already: ${found} found · ${s.id}`, ...(DESK_SERVICES[s.team] ? { for: DESK_SERVICES[s.team] } : {}) }),
   store: suggestions, settings: () => cockpit.get().watch, stopped: stop.on, old: earlier(ASSESSED_FILE), log: (line) => { console.log(line); relayLog.add(line) },
   teams: [...Object.entries(DESK_SERVICES).map(([id, label]) => ({ id, label })), { id: NONE, label: "What no service covers" }],
   what: () => ({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6) }),
@@ -1390,7 +1395,7 @@ createServer(async (req, res) => {
     }
     // What the opportunity agent asks, and a named person's answer (suggestions.mjs).
     if (req.method === "GET" && path === "/ati/suggestions") {
-      const view = suggestionsView(suggestions, { labels: DESK_SERVICES, names: !READING_OPEN, works: !READING_OPEN, sure: cockpit.get().watch.sure })
+      const view = suggestionsView(suggestions, { labels: DESK_SERVICES, names: !READING_OPEN, works: !READING_OPEN, sure: cockpit.get().watch.sure, outside: !!outsideReader && !READING_OPEN && cockpit.get().watch.far > 0 })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1525,7 +1530,7 @@ createServer(async (req, res) => {
     }
     // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
-      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT) }) }
+      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT) }), outside: !!outsideReader && !READING_OPEN }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {

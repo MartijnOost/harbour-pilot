@@ -12,10 +12,9 @@
  *   made_up   whether the requests of Harbour's made-up customers count
  *   room      the three numbers of a team's queue (team-queue.mjs)
  *
- * The half of the agent that looks inside is built (opportunity.mjs). It follows what starts a look, how often is "keeps",
- * whose requests count, how sure, and the room. "What already exists" is all it looks out for. Nothing looks outside: no
- * address on this card is asked for, not even to see whether it exists, and the other settings are kept for that half.
- * The card says so. When that half is built, the words of the card change with it.
+ * The agent follows all of it (opportunity.mjs), but for one switch: a look starts from something inside, so news from a
+ * source starts nothing yet. The card says so. This file asks for no address on the card, not even to see whether it
+ * exists: only the half that reads outside does (outside.mjs), and it checks the address again.
  */
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
@@ -210,7 +209,7 @@ export function lookBack(data, watch = WATCH, now = new Date()) {
   const kept = { no_part: null, rule: since(audit), again: since(audit), ticket: since(acts) }
   const lines = Object.keys(STARTS).map((id) => ({
     id, label: STARTS[id], on: watch.starts[id], looks: found[id].length, examples: found[id].slice(0, 3).map((e) => e.short), ...(kept[id] ? { since: kept[id] } : {}),
-    ...(id === "finding" ? { note: "Counted from what is open now: what was closed in these days is not kept." } : id === "outside" ? { note: "Nothing to look back on: nothing reads outside yet." } : {}),
+    ...(id === "finding" ? { note: "Counted from what is open now: what was closed in these days is not kept." } : id === "outside" ? { note: "Not in use yet: a look starts from something that happens inside." } : {}),
   }))
   return { days: DAYS, lines, looks: lines.filter((l) => l.on).reduce((n, l) => n + l.looks, 0) }
 }
@@ -225,7 +224,7 @@ const NUMBERS = {
 }
 export const roomSays = (q) => `${q.waiting === 0 ? "Nothing waits" : q.waiting === 1 ? "1 waits" : `${q.waiting} wait`}, with room for ${q.room}.${q.waiting >= q.room ? " The queue is full: nothing new is asked." : ""}${q.in_turn ? ` ${q.in_turn} more ${q.in_turn === 1 ? "waits its" : "wait their"} turn.` : ""}`
 
-export function watchCard({ watch = WATCH, queues = [], changes = "" } = {}) {
+export function watchCard({ watch = WATCH, queues = [], changes = "", outside = false } = {}) {
   const range = (id, label, help, min, max, step, value, says) => `<div class="item"><label for="${id}"><strong>${esc(label)}</strong></label>
 <p class="sub" style="margin:.2rem 0 .5rem">${esc(help)}</p>
 <input type="range" id="${id}" min="${min}" max="${max}" step="${step}" value="${value}" disabled style="width:100%">
@@ -233,7 +232,7 @@ export function watchCard({ watch = WATCH, queues = [], changes = "" } = {}) {
   const box = (id, label, on) => `<label class="tick" for="${id}"><input type="checkbox" id="${id}"${on ? " checked" : ""} disabled> <span>${esc(label)}</span></label>`
   return `<section class="card" id="watch" style="margin-top:20px"><h2>What we watch</h2>
 <p class="sub">For the opportunity agent: when something happens in your system, it looks at what already exists before anyone builds, and asks one question of the team that owns it.</p>
-<p class="rule"><strong>Nothing looks outside yet.</strong> The opportunity agent looks in your own system only, for what already exists, and puts what it finds under <a href="/ati/suggestions">Suggestions</a>. How far it looks beyond that, the sources, and the other subjects are kept for the half that reads outside, which is not built.</p>
+<p class="rule">${outside ? `<strong>It looks inside first, then outside.</strong> Outside it searches in Dutch and in English, with general words only: no names, no numbers, nothing of yours. What reads outside cannot reach your system. What it finds stands under <a href="/ati/suggestions">Suggestions</a>, with its source. A look starts when something happens inside. The switch for news from a source is not in use yet.` : `<strong>Nothing looks outside here.</strong> On this server the opportunity agent is not connected to the half that reads outside.`}</p>
 <h3 class="part">How far, and how sure</h3>
 <div class="items">
 ${range("w-far", "How far it looks", "From only your own system to everything outside.", 0, 2, 1, watch.far, FAR[watch.far])}

@@ -96,7 +96,7 @@ export function validate(set, charter) {
     } else if (c.suggestion_check) {
       // A case for the check of a suggestion: what happened, what the agent made of it, and what it says exists already.
       const s = c.suggestion_check
-      if (typeof s?.happened?.says !== "string" || typeof s.wanted !== "string" || !Array.isArray(s.exists) || !s.exists.every((x) => ["label", "says", "how"].every((k) => typeof x?.[k] === "string" && x[k]))) wrong.push(`${at}: suggestion_check needs what happened, what was wanted, and what exists`)
+      if (typeof s?.happened?.says !== "string" || typeof s.wanted !== "string" || !Array.isArray(s.exists) || !s.exists.every((x) => ["label", "says", "how"].every((k) => typeof x?.[k] === "string" && x[k])) || (s.outside !== undefined && !(Array.isArray(s.outside?.found) && s.outside.found.every((f) => ["says", "sentence"].every((k) => typeof f?.[k] === "string" && f[k]))))) wrong.push(`${at}: suggestion_check needs what happened, what was wanted, and what exists`)
     } else if (c.plan_check) {
       // A case for the check of a plan against the request: a request and the plan made of it, on a fixed day.
       const p = c.plan_check

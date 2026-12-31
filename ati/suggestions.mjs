@@ -17,7 +17,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { plain } from "./reading.mjs"
 import { roomOf, suggestionsFile } from "./team-queue.mjs"
-import { OPTIONS } from "./opportunity.mjs"
+import { OPTIONS, fresh, shown } from "./opportunity.mjs"
 
 const DAY = 864e5
 const KEEP = { items: 400, looked: 3000, tickets: 60 }
@@ -27,6 +27,8 @@ const isDay = (v) => /^\d{4}-\d{2}-\d{2}$/.test(String(v ?? "")) && !Number.isNa
 
 /** A team member of the team it is asked of, or an admin. A reader looks. */
 export const maySay = (person, team) => !!person && (person.admin === true || (person.role === "member" && (person.services ?? []).includes(team)))
+/** What a line on the card does. A look starts from what happens inside, never from a clock. */
+const WATCHED = "When something in your system touches it, the opportunity agent looks for it outside too."
 const mayCard = (person) => !!person && (person.admin === true || (person.services ?? []).includes("cockpit"))
 
 function load(file) {
@@ -90,7 +92,9 @@ export function makeSuggestions({ file = suggestionsFile(), labels = {}, ticket 
     },
     /** The same matter came up again: it joins the question that is there. */
     join(id, e) { const s = find(id); if (s) keep({ items: change(id, { also: [...(s.also ?? []), { at: at(), says: clip(e.says, 300), quotes: e.quotes ?? [] }].slice(-10) }) }) },
-    weighed: (id, sure) => keep({ items: change(id, { sure }) }),
+    change: (id, more) => keep({ items: change(id, more) }),
+    /** Only what no person was asked yet: nothing was found inside or outside. */
+    remove: (id) => keep({ items: state.items.filter((s) => s.id !== id || s.asked_at || s.answer || s.before || s.passed) }),
     /** The first questions of a part that was set up, once. */
     first(questions) { if (!state.first && !unreadable && questions.length) keep({ first: at(), items: [...state.items, ...questions.filter((q) => !find(q.id)).map((q) => ({ ...q, kind: "first", sure: 1, found: at(), asked_at: null }))] }) },
 
@@ -100,7 +104,7 @@ export function makeSuggestions({ file = suggestionsFile(), labels = {}, ticket 
      */
     turns({ numbers, sure, others = () => [], first = () => false }) {
       if (state.items.some(due)) keep({ items: state.items.map((s) => (due(s) ? { ...s, before: s.answer, answer: null, asked_at: null } : s)) })
-      const ready = state.items.filter((s) => !s.asked_at && !s.answer && typeof s.sure === "number" && s.sure >= sure).sort((a, b) => a.found.localeCompare(b.found))
+      const ready = state.items.filter((s) => !s.asked_at && !s.answer && typeof s.sure === "number" && s.sure >= sure && !s.outside?.waits && fresh(s, now())).sort((a, b) => a.found.localeCompare(b.found))
       const queue = [...state.queue], taken = new Set()
       for (const s of ready) {
         if (first(s.team)) continue
@@ -138,7 +142,7 @@ export function makeSuggestions({ file = suggestionsFile(), labels = {}, ticket 
         const r = card(s.subject, person)
         if (r.status !== 200) return wrong(r.status, r.message)
         answer = { ...answer, on_card: true }
-        told = ["The line is on the card “What we watch”.", "Nothing reads outside yet, so nothing is watched until that half of the agent is built."]
+        told = ["The line is on the card “What we watch”.", WATCHED]
       }
       if (!keep({ queue: closed(id), items: change(id, { answer }) })) return wrong(500, "Your answer could not be kept on this server.")
       const did = `answered a suggestion: ${{ explore: "explore it", yes: "yes", no: "no", later: "not now" }[said]} · ${id}`
@@ -155,7 +159,7 @@ export function makeSuggestions({ file = suggestionsFile(), labels = {}, ticket 
       const r = card(s.subject, person)
       if (r.status !== 200) return wrong(r.status, r.message)
       if (!keep({ items: change(s.id, { answer: { ...s.answer, on_card: true, carded_by: person.name } }) })) return wrong(500, "It is on the card, but that could not be kept here.")
-      return { status: 200, message: "The line is on the card “What we watch”.", done: ["Nothing reads outside yet, so nothing is watched until that half of the agent is built."], did: `put a suggestion's line on the card · ${s.id}` }
+      return { status: 200, message: "The line is on the card “What we watch”.", done: [WATCHED], did: `put a suggestion's line on the card · ${s.id}` }
     },
     /** Takes "no" or "not now" back: the question waits its turn again. */
     back(id, person) {
@@ -182,8 +186,8 @@ export function makeSuggestions({ file = suggestionsFile(), labels = {}, ticket 
 }
 
 /** The ticket. It quotes what happened and names what exists, so whoever takes it up reads that first. */
-export function ticketOf(s, labels = {}) {
-  const h = s.happened
+export function ticketOf(item, labels = {}) {
+  const s = shown(item), h = s.happened, out = s.outside
   return {
     summary: clip(`Explore: ${s.title}`, 200), labels: ["playground", "opportunity"], product: labels[s.team] ? s.team : "none",
     description: [
@@ -191,9 +195,11 @@ export function ticketOf(s, labels = {}) {
       ...(h.quotes ?? []).map((q) => `- "${q}"`), `What it is about: ${s.wanted}`,
       s.exists.length ? "What exists already. Read this before working anything out:" : "The opportunity agent found nothing in the system that does this already.",
       ...s.exists.map((x) => `- ${x.label}. ${x.how} The system's own words: "${x.says}" ${x.url}`),
+      // The page's own sentence stays on the page with the suggestions: a ticket is read by agents too, and a stranger wrote it.
+      ...(out?.found?.length ? ["What was found outside:", ...out.found.map((f) => `- ${f.says} ${f.url}`)] : []),
       "Options:", ...s.options.map((o, i) => `${i + 1}. ${o.what} (${OPTIONS[o.kind]}${o.kind === s.suggest ? "; suggested" : ""})`),
       `The question that was answered with "explore it": ${s.question}`,
-      `Written by the opportunity agent after the answer of a named person of the team. It looked in the system only, not outside. Reference: ${s.id}`,
+      `Written by the opportunity agent after the answer of a named person of the team. ${out?.asked?.length ? `It also looked outside, on ${out.at.slice(0, 10)}.` : "It looked in the system only, not outside."} Reference: ${s.id}`,
     ].join("\n"),
   }
 }
@@ -201,13 +207,13 @@ export function ticketOf(s, labels = {}) {
 // ---- The page --------------------------------------------------------------------------------------
 
 /** What the page shows. `names` is false where it is read without a sign-in (a guest copy): then it says only how many there are. */
-export function suggestionsView(store, { labels = {}, names = true, sure = 0.7, works = true } = {}) {
+export function suggestionsView(store, { labels = {}, names = true, sure = 0.7, works = true, outside = false } = {}) {
   const all = store.all(), open = all.filter((s) => s.asked_at && !s.answer)
   const turn = store.waiting(sure)
   const low = all.filter((s) => !s.asked_at && !s.answer && typeof s.sure === "number" && s.sure < sure).length
-  if (!names) return { works, open: [], hidden: open.length, in_turn: turn, not_sure: low, answered: [], looks: [], labels }
+  if (!names) return { works, outside, open: [], hidden: open.length, in_turn: turn, not_sure: low, answered: [], looks: [], labels }
   return {
-    works, broken: store.broken(), open, hidden: 0, in_turn: turn, not_sure: low, labels,
+    works, outside, broken: store.broken(), open, hidden: 0, in_turn: turn, not_sure: low, labels,
     answered: all.filter((s) => s.answer).sort((a, b) => b.answer.at.localeCompare(a.answer.at)).slice(0, 40),
     looks: store.looks().sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20),
   }
@@ -220,14 +226,25 @@ const OUTCOME = { suggestion: "a suggestion", same: "the same as an earlier one"
 const link = (url, words) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(words)}</a>`
 const team = (view, id) => view.labels[id] ?? "What no service covers"
 
-function itemHtml(view, s, days) {
+const ABOUT = { exists: "what exists already", laws: "laws", offers: "competitors' offers", prices: "competitors' prices" }
+/** What was found outside, in the words of the page, and in which words was asked. */
+function outsideHtml(o) {
+  if (!o?.at) return ""
+  const asked = (o.asked ?? []).map((l) => `“${esc(l.words)}” <span class="muted">(${esc(l.subject === "own" ? l.about : ABOUT[l.subject])})</span>`).join(", ")
+  const nothing = { off: "I did not look outside: the card says to look inside only.", words: "I did not look outside: this could not be put in words that are general enough.", failed: "I could not look outside this time." }[o.why] ?? "I found nothing outside that I am sure enough of."
+  return `<dt>What exists outside</dt><dd>${o.found.length ? `<ul class="notes">${o.found.map((f) => `<li>${esc(f.says)}<br><span class="muted">${link(f.url, f.site)}${f.dutch ? ", in Dutch" : ""}: “${esc(f.sentence)}”${f.published ? ` Page dated ${esc(f.published)}.` : ""} Read on ${esc(String(o.again ?? o.at).slice(0, 10))}.</span></li>`).join("")}</ul>` : nothing}${asked ? `<p class="muted">Asked outside in these words only: ${asked}.</p>` : ""}</dd>
+`
+}
+
+function itemHtml(view, item, days) {
+  const s = item.kind === "suggestion" ? shown(item) : item
   const id = esc(s.id), a = s.answer, h = s.happened
   const body = s.kind === "first"
     ? `<p><span class="muted">What I know: </span>${esc(s.knows)} <span class="muted">(${link(s.source.url, s.source.label)})</span></p>`
     : `<dl class="parts"><dt>What happened</dt><dd>${esc(h.says)}${h.made_up ? ` <span class="muted">${esc(h.made_up)} of these came from the made-up customers.</span>` : ""}${h.quotes?.length ? `<ul class="notes">${h.quotes.map((q) => `<li>“${esc(q)}”</li>`).join("")}</ul>` : ""}${h.ref ? `<a href="/ati/ref/${esc(h.ref)}">The last request</a>` : ""}${h.ticket ? link(`https://transformaitive.atlassian.net/browse/${h.ticket}`, `Ticket ${h.ticket}`) : ""}${s.also?.length ? `<p class="muted">It came up ${s.also.length} more ${s.also.length === 1 ? "time" : "times"} since: ${esc(s.also.at(-1).says)}</p>` : ""}</dd>
 <dt>What it is about</dt><dd>${esc(s.wanted)}</dd>
 <dt>What exists already</dt><dd>${s.exists.length ? `<ul class="notes">${s.exists.map((x) => `<li>${esc(x.how)}<br><span class="muted">${link(x.url, x.label)}: “${esc(x.says)}”</span></li>`).join("")}</ul>` : "I found nothing in your system that does this."}</dd>
-<dt>Options</dt><dd><ul class="notes">${s.options.map((o) => `<li>${esc(o.what)}${o.kind === s.suggest ? " <strong>I suggest this one.</strong>" : ""}</li>`).join("")}</ul></dd></dl>`
+${outsideHtml(s.outside)}<dt>Options</dt><dd><ul class="notes">${s.options.map((o) => `<li>${esc(o.what)}${o.kind === s.suggest ? " <strong>I suggest this one.</strong>" : ""}</li>`).join("")}</ul></dd></dl>`
   const others = Object.entries(view.labels).filter(([t]) => t !== s.team)
   const act = a
     ? `<div class="answered"><p><strong>${esc(a.by)}: ${SAID[a.said]}.</strong> <span class="muted">${when(a.at)}</span></p>${a.until ? `<p>Asked again on ${esc(a.until)}.</p>` : ""}${a.reason ? `<p><span class="muted">Reason: </span>${esc(a.reason)}</p>` : ""}${a.said === "explore" ? `<p>${a.ticket ? link(`https://transformaitive.atlassian.net/browse/${a.ticket}`, `Ticket ${a.ticket}`) : "The ticket is not on the board yet. It is tried again."}</p>` : ""}${a.said === "yes" ? `<p>${a.on_card ? 'On the card <a href="/ati/cockpit#watch">What we watch</a>.' : "An expert of the cockpit still has to put it on the card."}</p>` : ""}</div>
@@ -263,7 +280,7 @@ dl.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,9rem)
 <div class="me"><span id="who" class="small soft">Not signed in.</span> <a class="small" href="/ati/control">Control room</a> <a class="small" href="/ati/tests">Tests</a> <a class="small" href="/ati/cockpit#watch">What we watch</a> <a class="small" href="/ati/signin?to=/ati/suggestions">Sign in or out</a></div></header>
 <section class="card agent"><p class="label">Reuse first</p>
 <h1>${n === 0 ? "No question waits for an answer" : n === 1 ? "1 question waits for an answer" : `${n} questions wait for an answer`}</h1>
-<p class="soft">When something happens in the system, the opportunity agent looks at what the system already has, before anyone builds. Then it asks the team that owns it one question. It looks inside only: nothing reads outside yet. It changes nothing in the system, and neither does an answer.${view.in_turn ? ` <strong>${view.in_turn} more ${view.in_turn === 1 ? "waits its" : "wait their"} turn:</strong> a question is shown when its team has room for one more, next to the <a href="/ati/tests">tests</a> that wait for the same team.` : ""}${view.not_sure ? ` ${view.not_sure} ${view.not_sure === 1 ? "is" : "are"} not shown, because TypeSafe was not sure enough of the facts.` : ""}</p>
+<p class="soft">When something happens in the system, the opportunity agent looks at what the system already has, before anyone builds. ${view.outside ? "Then it looks outside, in general words only. " : ""}Then it asks the team that owns it one question. It changes nothing in the system, and neither does an answer.${view.in_turn ? ` <strong>${view.in_turn} more ${view.in_turn === 1 ? "waits its" : "wait their"} turn:</strong> a question is shown when its team has room for one more, next to the <a href="/ati/tests">tests</a> that wait for the same team.` : ""}${view.not_sure ? ` ${view.not_sure} ${view.not_sure === 1 ? "is" : "are"} not shown, because TypeSafe was not sure enough of the facts.` : ""}</p>
 ${view.works ? "" : "<p>On this copy nobody can sign in, so nobody could answer. The agent does not ask anything here.</p>"}${view.broken ? "<p><strong>The file with the suggestions cannot be read, so the agent asks nothing.</strong></p>" : ""}</section>
 <section class="card"><h2>Waiting for an answer</h2><p class="sub"><strong>Explore it:</strong> it becomes a ticket on the team's board, with what exists already. <strong>Not now:</strong> it is asked again on the day you choose. <strong>No:</strong> it is not asked again, and the agent reads your reason. A yes to a first question puts one line on the card “What we watch”.</p>
 ${view.open.length ? `<div class="items">\n${view.open.map((s) => itemHtml(view, s, days)).join("\n")}\n</div>` : `<p class="muted">${view.hidden ? "What is asked shows only to people who are signed in." : "Nothing waits."}</p>`}

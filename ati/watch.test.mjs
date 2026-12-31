@@ -48,7 +48,7 @@ test("the card has its own list of changes and its own step back; the sliders ke
   c.set({ watch: { far: 1 } }, expert)
   c.undo(expert)
   assert.deepEqual([c.get().watch.far, c.get().sure], [1, 0.7], "and the other way round")
-  assert.match(c.set({ watch: { sure: 0.8 } }, expert).message, /opportunity agent and the room in the queues follow it.*looking outside waits/)
+  assert.match(c.set({ watch: { sure: 0.8 } }, expert).message, /opportunity agent and the room in the queues follow it from their next round\.$/)
   assert.equal(makeCockpit({ now: () => NOW }).undo(expert, "watch").status, 409)
 })
 
@@ -95,7 +95,7 @@ test("the look back counts what happened here in the last 30 days, by what start
   assert.deepEqual(line(r, "ticket").examples, ["PP-1, for Purchasing", "PP-2"])
   assert.equal(line(r, "ticket").since, ago(2).slice(0, 10), "a log that is younger says since when")
   assert.equal(line(r, "rule").since, undefined)
-  assert.match(line(r, "outside").note, /nothing reads outside yet/)
+  assert.match(line(r, "outside").note, /Not in use yet: a look starts from something that happens inside/)
 
   const other = (watch) => lookBack(given, checkedWatch(watch).watch, NOW)
   assert.deepEqual(line(other({ made_up: false }), "again").examples, ["3 times: “Which promotions run?”"], "without the made-up customers")
@@ -108,10 +108,11 @@ test("the look back counts what happened here in the last 30 days, by what start
 
 const page = (over = {}) => cockpitPage({ settings: checked({}).settings, nonce: "n", ...over })
 
-test("the card says plainly that nothing looks outside yet, and what works today", () => {
-  const html = page({ queues: [{ team: "promotions-pricing", label: "Promotions and Pricing", room: 3, waiting: 9, in_turn: 2, oldest: ago(1), moved: null }, { team: "shop", label: "Shop front", room: 1, waiting: 0, in_turn: 0, oldest: null, moved: { at: ago(1), from: 3, to: 1, why: "Something waited longer than 7 days, so the room halved." } }] })
+test("the card says plainly whether it looks outside here, and what is not in use yet", () => {
+  const html = page({ outside: true, queues: [{ team: "promotions-pricing", label: "Promotions and Pricing", room: 3, waiting: 9, in_turn: 2, oldest: ago(1), moved: null }, { team: "shop", label: "Shop front", room: 1, waiting: 0, in_turn: 0, oldest: null, moved: { at: ago(1), from: 3, to: 1, why: "Something waited longer than 7 days, so the room halved." } }] })
   const card = html.slice(html.indexOf('id="watch"'), html.indexOf("Changes to the sliders"))
-  assert.match(card, /<strong>Nothing looks outside yet\.<\/strong> The opportunity agent looks in your own system only/)
+  assert.match(card, /<strong>It looks inside first, then outside\.<\/strong>[^]*The switch for news from a source is not in use yet/)
+  assert.match(page(), /<strong>Nothing looks outside here\.<\/strong>/, "as on a guest copy")
   assert.match(card, /<a href="\/ati\/suggestions">Suggestions<\/a>/)
   assert.match(card, /9 wait, with room for 3\. The queue is full: nothing new is asked\. 2 more wait their turn\./)
   assert.match(card, /Room 3 → 1 on 2026-12-29\. Something waited longer/)

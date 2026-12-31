@@ -116,7 +116,7 @@ test("the first questions are asked once, and a yes puts the line on the card on
   assert.equal((await t.store.answer(qs[0].id, { said: "card" }, anna)).status, 403)
   assert.equal((await t.store.answer(qs[0].id, { said: "card" }, { name: "Bo", role: "member", services: ["cockpit"] })).status, 200)
   assert.equal((await t.store.answer(qs[0].id, { said: "card" }, admin)).status, 409)
-  assert.match((await t.store.answer(qs[1].id, { said: "yes" }, admin)).done.join(" "), /Nothing reads outside yet/)
+  assert.match((await t.store.answer(qs[1].id, { said: "yes" }, admin)).done.join(" "), /looks for it outside too/)
   assert.deepEqual(t.cards, [[qs[0].subject, "Bo"], [qs[1].subject, "Cas"]])
   assert.equal((await t.store.answer(qs[1].id, { said: "explore" }, admin)).status, 409)
 })
