@@ -128,7 +128,7 @@ export function questionsOf(s) {
     state: { happened: [s.happened.says, ...(s.happened.quotes ?? []).map((q) => `Somebody's words: ${q}`), ...(s.happened.text ? [s.happened.text] : [])], wanted: s.wanted, ...Object.fromEntries(s.exists.flatMap((x, i) => [[`part_${i + 1}`, `${x.label}: ${x.says}`], [`claim_${i + 1}`, x.how]])) },
     questions: {
       inside: { q: "Does `wanted` say what `happened` is about?", true: "`wanted` sums up what the people in `happened` asked for or ran into, in other words or shorter", false: "`wanted` is about something else, or says that people wanted what nobody in `happened` asked for" },
-      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `\`part_${i + 1}\` is how the system names or describes one of its parts. Does \`claim_${i + 1}\` fit it?`, true: `\`claim_${i + 1}\` says in other words what the name or description in \`part_${i + 1}\` says that it is or does`, false: `\`claim_${i + 1}\` gives it something to do, or a fact, that \`part_${i + 1}\` does not name, or contradicts it` }])),
+      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `\`part_${i + 1}\` is how the system names or describes one of its parts. Does \`claim_${i + 1}\` fit it?`, true: `\`claim_${i + 1}\` says in other words what the name or description in \`part_${i + 1}\` says that it is or does. What \`happened\` tells of this same part may be repeated`, false: `\`claim_${i + 1}\` gives it something to do, or a fact, that \`part_${i + 1}\` does not name, or contradicts it` }])),
     },
   }
 }
