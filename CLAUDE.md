@@ -113,6 +113,11 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - How often a day the QA agent runs, and how often new tests are thought up, are settings there too (`ati/how-often.mjs`, 30 Dec 2026). The server's timer still starts it every hour: it looks at the clock and stops when it is not yet time. After a restart of the AI layer it always runs. By hand: `node tester.mjs now`.
 - A setting that is added later is missing in what the server kept: give it a default, and let a step back over an older change leave it alone. What it costs a day stands next to it, measured from the relay's log.
 
+## The map in the cockpit (31 Dec 2026)
+- The map stands on top of the cockpit (`ati/map.mjs`). A click on a part, an agent or a coloured line brings its card beside the map. The card is moved, never copied: a setting stands on the page once, and the list under the map works without the map.
+- `ontology/map.json` holds the places and the links. A place is a claim: it changes only with a person's yes. What the system can say itself (which parts are wrapped, what came along a line) is read, never written there.
+- A new agent in `AGENTS` (`ati/acts.mjs`) gets its place on the map, or its reason under `agents_not_on_it`; a test holds it. The map on the site is another file, in the site's stream.
+
 ## What we watch (30 Dec 2026)
 - The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. The agent looks inside the system only (see below); nothing looks outside, and the card says so in its first lines. Those words change in the same pull request that builds a part of it. A function on AWS and a search service wait for Martijn's yes.
 - Each team has one queue for what agents ask it (`ati/team-queue.mjs`), in place of five proposed tests a week. The opportunity agent's suggestions are in it too. "Promotions & Pricing" and "Promotions & Pricing: ATI" are one team. A failing check is not in it.
