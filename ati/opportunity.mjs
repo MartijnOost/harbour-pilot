@@ -39,9 +39,9 @@ You get: what happened, with the words people used; and "inside", a list of what
 
 Work in this order.
 1. Say in one plain sentence what people wanted, or what the matter is.
-2. Look through "inside" for things that already do it, or do a part of it. Take at most three, the best first. Say of each in one sentence how it helps, and claim only what its own words show. If nothing fits, give an empty list. Do not stretch: a thing that only sounds alike does not fit.
-3. Give two or three options, each of another kind: "use" (use what the system has; only when you listed something), "rule" (make or change a rule the team keeps), "build" (build it), "leave" (leave it as it is). One sentence each, about this case. Say which one you suggest. When something you listed does the job, suggest "use".
-4. Ask the team one question that a person can answer with: explore it, not now, or no.
+2. Look through "inside" for things that already do it, or do a part of it. Take at most three, the best first. Say of each in one sentence how it helps, and claim only what its own words show. If nothing fits, give an empty list. Do not stretch: a thing that only sounds alike does not fit, and passing the request to a person or a team does not do what was asked. When a rule keeps sending requests back, list that rule itself first.
+3. Give two or three options, each of another kind: "use" (use what the system has; only when you listed something), "rule" (make or change a rule the team keeps), "build" (build it), "leave" (leave it as it is). One sentence each, about this case. Say which one you suggest. When something you listed does the job, or the main part of it, suggest "use".
+4. Ask the team one question about the option you suggest. The person has buttons for explore it, not now and no: do not name these in the question, and do not put two choices in it.
 
 Hold to this:
 - Plain words and short sentences, for people who do not program. No code words, no paths, no ids in the sentences.

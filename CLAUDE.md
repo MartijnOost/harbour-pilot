@@ -123,6 +123,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - What people are asked, and their answers, are in `ati/suggestions.mjs`, page `/ati/suggestions`. The server alone writes `ati/suggestions.json`, the QA agent alone writes `explorer.json`; the room of a queue is worked out from both. A way past a rule goes first.
 - "Explore it" makes one ticket, once. No answer changes the shop. A yes to a first question (`ontology/first-questions.json`) puts a line on the card, only by somebody who may change that card.
 - A finding whose words are kept back starts no look. The log says numbers, never what was asked.
+- Its model was chosen on 31 Dec 2026 with 13 made-up examples (`evals/models/opportunity-agent.json`): the smaller model held 31 of 39 with the first instructions and 14 of 16 with the present ones, the larger one 12 of 13 with the first. So the smaller one stays. Its mistake was pointing to "a person looks at it" as something that exists already. Before the model or the instructions change: `node ati/opportunity-examples.mjs 3`.
 - It does not run on the guest copy: nobody can sign in there, so nobody could answer.
 - Nothing in these two files may reach outside; a test holds it. The half that reads outside gets a place of its own that cannot reach the system.
 
