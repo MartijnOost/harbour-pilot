@@ -39,9 +39,9 @@ You get: what happened, with the words people used; and "inside", a list of what
 
 Work in this order.
 1. Say in one plain sentence what people wanted, or what the matter is.
-2. Look through "inside" for things that already do it, or do a part of it. Take at most three, the best first. Say of each in one sentence how it helps, and claim only what its own words show. If nothing fits, give an empty list. Do not stretch: a thing that only sounds alike does not fit.
-3. Give two or three options, each of another kind: "use" (use what the system has; only when you listed something), "rule" (make or change a rule the team keeps), "build" (build it), "leave" (leave it as it is). One sentence each, about this case. Say which one you suggest. When something you listed does the job, suggest "use".
-4. Ask the team one question that a person can answer with: explore it, not now, or no.
+2. Look through "inside" for things that already do it, or do a part of it. Take at most three, the best first. Say of each in one sentence how it helps, and claim only what its own words show. If nothing fits, give an empty list. Do not stretch: a thing that only sounds alike does not fit, and passing the request to a person or a team does not do what was asked. When a rule keeps sending requests back, list that rule itself first.
+3. Give two or three options, each of another kind: "use" (use what the system has; only when you listed something), "rule" (make or change a rule the team keeps), "build" (build it), "leave" (leave it as it is). One sentence each, about this case. Say which one you suggest. When something you listed does the job, or the main part of it, suggest "use".
+4. Ask the team one question about the option you suggest. The person has buttons for explore it, not now and no: do not name these in the question, and do not put two choices in it.
 
 Hold to this:
 - Plain words and short sentences, for people who do not program. No code words, no paths, no ids in the sentences.
@@ -127,16 +127,17 @@ export function questionsOf(s) {
   return {
     state: { happened: [s.happened.says, ...(s.happened.quotes ?? []).map((q) => `Somebody's words: ${q}`), ...(s.happened.text ? [s.happened.text] : [])], wanted: s.wanted, ...Object.fromEntries(s.exists.flatMap((x, i) => [[`part_${i + 1}`, `${x.label}: ${x.says}`], [`claim_${i + 1}`, x.how]])) },
     questions: {
-      inside: { q: "Is `wanted` a fair reading of `happened`?", true: "`wanted` says in other words what `happened` shows, and adds nothing to it", false: "`wanted` says something that `happened` does not show" },
-      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `Do the words of \`part_${i + 1}\` show what \`claim_${i + 1}\` says of it?`, true: `Someone who reads only \`part_${i + 1}\` can see that \`claim_${i + 1}\` is right`, false: `\`claim_${i + 1}\` says more than \`part_${i + 1}\` shows, or something else` }])),
+      inside: { q: "Does `wanted` say what `happened` is about?", true: "`wanted` sums up what the people in `happened` asked for or ran into, in other words or shorter", false: "`wanted` is about something else, or says that people wanted what nobody in `happened` asked for" },
+      ...Object.fromEntries(s.exists.map((x, i) => [`source_${i + 1}`, { q: `\`part_${i + 1}\` is how the system names or describes one of its parts. Does \`claim_${i + 1}\` fit it?`, true: `\`claim_${i + 1}\` says in other words what the name or description in \`part_${i + 1}\` says that it is or does`, false: `\`claim_${i + 1}\` gives it something to do, or a fact, that \`part_${i + 1}\` does not name, or contradicts it` }])),
     },
   }
 }
-/** The lowest answer of TypeSafe, or null when one is missing. `ask` throws when TypeSafe cannot be reached. */
-export async function surenessOf(s, ask) {
-  const asked = questionsOf(s), p = await ask(asked), all = Object.keys(asked.questions).map((k) => p?.[k])
-  return all.every((n) => typeof n === "number") ? Math.min(...all) : null
+/** What TypeSafe says to each question, and the lowest: { sure, each }. `sure` is null when an answer is missing. `ask` throws when TypeSafe cannot be reached. */
+export async function weigh(s, ask) {
+  const asked = questionsOf(s), p = await ask(asked), each = Object.fromEntries(Object.keys(asked.questions).map((k) => [k, p?.[k] ?? null])), all = Object.values(each)
+  return { sure: all.every((n) => typeof n === "number") ? Math.min(...all) : null, each }
 }
+export const surenessOf = async (s, ask) => (await weigh(s, ask)).sure
 
 /** What the assessing agent had dealt with until 31 December 2026: its recommendations, and the requests they were about. */
 export function earlier(file) {
