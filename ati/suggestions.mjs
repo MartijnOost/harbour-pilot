@@ -192,8 +192,8 @@ export function ticketOf(item, labels = {}) {
     summary: clip(`Explore: ${s.title}`, 200), labels: ["playground", "opportunity"], product: labels[s.team] ? s.team : "none",
     description: [
       `What happened: ${h.says}${h.made_up ? ` ${h.made_up} of these came from the made-up customers.` : ""}`,
-      ...(h.quotes ?? []).map((q) => `- "${q}"`), `What it is about: ${s.wanted}`,
-      s.exists.length ? "What exists already. Read this before working anything out:" : "The opportunity agent found nothing in the system that does this already.",
+      ...(h.quotes ?? []).map((q) => `- "${q}"`), `${s.part ? "Why this step" : "What it is about"}: ${s.wanted}`,
+      s.exists.length ? "What exists already. Read this before working anything out:" : s.part ? "The opportunity agent found nothing in the system that this step can use." : "The opportunity agent found nothing in the system that does this already.",
       ...s.exists.map((x) => `- ${x.label}. ${x.how} The system's own words: "${x.says}" ${x.url}`),
       // The page's own sentence stays on the page with the suggestions: a ticket is read by agents too, and a stranger wrote it.
       ...(out?.found?.length ? ["What was found outside:", ...out.found.map((f) => `- ${f.says} ${f.url}`)] : []),
@@ -241,9 +241,10 @@ function itemHtml(view, item, days) {
   const id = esc(s.id), a = s.answer, h = s.happened
   const body = s.kind === "first"
     ? `<p><span class="muted">What I know: </span>${esc(s.knows)} <span class="muted">(${link(s.source.url, s.source.label)})</span></p>`
-    : `<dl class="parts"><dt>What happened</dt><dd>${esc(h.says)}${h.made_up ? ` <span class="muted">${esc(h.made_up)} of these came from the made-up customers.</span>` : ""}${h.quotes?.length ? `<ul class="notes">${h.quotes.map((q) => `<li>“${esc(q)}”</li>`).join("")}</ul>` : ""}${h.ref ? `<a href="/ati/ref/${esc(h.ref)}">The last request</a>` : ""}${h.ticket ? link(`https://transformaitive.atlassian.net/browse/${h.ticket}`, `Ticket ${h.ticket}`) : ""}${s.also?.length ? `<p class="muted">It came up ${s.also.length} more ${s.also.length === 1 ? "time" : "times"} since: ${esc(s.also.at(-1).says)}</p>` : ""}</dd>
-<dt>What it is about</dt><dd>${esc(s.wanted)}</dd>
-<dt>What exists already</dt><dd>${s.exists.length ? `<ul class="notes">${s.exists.map((x) => `<li>${esc(x.how)}<br><span class="muted">${link(x.url, x.label)}: “${esc(x.says)}”</span></li>`).join("")}</ul>` : "I found nothing in your system that does this."}</dd>
+    : `<dl class="parts"><dt>What happened</dt><dd>${esc(h.says)}${h.made_up ? ` <span class="muted">${esc(h.made_up)} of these came from the made-up customers.</span>` : ""}${h.quotes?.length ? `<ul class="notes">${h.quotes.map((q) => `<li>“${esc(q)}”</li>`).join("")}</ul>` : ""}${h.ref ? `<a href="/ati/ref/${esc(h.ref)}">The last request</a>` : ""}${s.part ? `<br><a href="/ati/cockpit#at-${esc(s.part)}">See it on the map</a>` : ""}${h.ticket ? link(`https://transformaitive.atlassian.net/browse/${h.ticket}`, `Ticket ${h.ticket}`) : ""}${s.also?.length ? `<p class="muted">It came up ${s.also.length} more ${s.also.length === 1 ? "time" : "times"} since: ${esc(s.also.at(-1).says)}</p>` : ""}</dd>
+${s.said ? `<dt>What the part's own agent says</dt><dd>${esc(s.said)}</dd>
+` : ""}<dt>${s.part ? "Why this step" : "What it is about"}</dt><dd>${esc(s.wanted)}</dd>
+<dt>What exists already</dt><dd>${s.exists.length ? `<ul class="notes">${s.exists.map((x) => `<li>${esc(x.how)}<br><span class="muted">${link(x.url, x.label)}: “${esc(x.says)}”</span></li>`).join("")}</ul>` : s.part ? "Nothing in your system that this step can use." : "I found nothing in your system that does this."}</dd>
 ${outsideHtml(s.outside)}<dt>Options</dt><dd><ul class="notes">${s.options.map((o) => `<li>${esc(o.what)}${o.kind === s.suggest ? " <strong>I suggest this one.</strong>" : ""}</li>`).join("")}</ul></dd></dl>`
   const others = Object.entries(view.labels).filter(([t]) => t !== s.team)
   const act = a
@@ -259,7 +260,7 @@ ${outsideHtml(s.outside)}<dt>Options</dt><dd><ul class="notes">${s.options.map((
 <label for="e-${id}">Somebody else knows this better</label><select id="e-${id}">${others.map(([t, l]) => `<option value="${esc(t)}">${esc(l)}</option>`).join("")}</select>
 <div class="acts"><button class="btn plain" type="button" data-say="else" data-id="${id}">Ask that team</button></div></details>`
   return `<article class="item" id="s-${id}">
-<div class="meta"><span class="pill ${a ? "grey" : "amber"}">${s.kind === "first" ? "First question" : "Suggestion"}</span><span class="muted">For ${esc(team(view, s.team))}${s.kind === "suggestion" ? ` · TypeSafe is ${Math.round(s.sure * 100)}% sure of the facts` : ""}</span></div>
+<div class="meta"><span class="pill ${a ? "grey" : "amber"}">${s.kind === "first" ? "First question" : s.part ? "A step on the map" : "Suggestion"}</span><span class="muted">For ${esc(team(view, s.team))}${s.kind === "suggestion" ? ` · TypeSafe is ${Math.round(s.sure * 100)}% sure of the facts` : ""}</span></div>
 <h3>${esc(s.question)}</h3>
 ${body}
 ${act}

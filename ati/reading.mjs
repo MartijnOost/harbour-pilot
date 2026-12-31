@@ -33,7 +33,7 @@ export function makeTrailKeys({ secret, base = "" }) {
   }
 }
 
-const PAGES = [/^\/ati\/control$/, /^\/ati\/tests$/, /^\/ati\/suggestions$/, /^\/ati\/desk$/, /^\/ati\/desk\/(decision|consequences|rules)\//, /^\/ati\/cockpit$/, /^\/ati\/ref\//, /^\/ati\/explore$/, /^\/ati\/explore\/(runs$|run\/)/, /^\/ati\/wholesaler(\/talk)?$/]
+const PAGES = [/^\/ati\/control$/, /^\/ati\/tests$/, /^\/ati\/suggestions$/, /^\/ati\/desk$/, /^\/ati\/desk\/(decision|consequences|rules)\//, /^\/ati\/cockpit$/, /^\/ati\/map\//, /^\/ati\/ref\//, /^\/ati\/explore$/, /^\/ati\/explore\/(runs$|run\/)/, /^\/ati\/wholesaler(\/talk)?$/]
 /** Whether reading this address takes a sign-in. */
 export const needsSignIn = (path) => PAGES.some((p) => p.test(path))
 

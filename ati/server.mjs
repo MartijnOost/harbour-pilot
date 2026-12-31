@@ -17,7 +17,8 @@ import { judge, QUESTIONS, NOT_CHECKED } from "./judge.mjs"
 import { decide, againstRules, useBands } from "./decide.mjs"
 import { checkPlan, afterCheck, overMaximum, rulesToAsk } from "./plan-check.mjs"
 import { confirmedRules } from "./rules-in-force.mjs"
-import { mapView } from "./map.mjs"
+import { cameAlong, mapView } from "./map.mjs"
+import { makeEvolve } from "./evolve.mjs"
 import { makeCockpit, cockpitPage, heldBy, replay, checked as checkedSettings, DOES } from "./cockpit.mjs"
 import { lookBack } from "./watch.mjs"
 import { controlView, controlPage } from "./control.mjs"
@@ -1040,6 +1041,22 @@ const opportunity = makeOpportunity({
   },
   act: (e) => acts.add({ agent: "opportunity", did: `looked in the system for what exists already: ${e.start.replace("_", " ")}`, ...(e.team ? { for: DESK_SERVICES[e.team] } : {}), ...(e.ref ? { ref: e.ref } : {}) }),
 })
+/** What it would take for a part of the map to move to the right (evolve.mjs). It shares the opportunity agent's ways in and out, its looks a day and its queue. */
+const evolve = makeEvolve({
+  file: process.env.EVOLVE_FILE || new URL("./evolve.json", import.meta.url).pathname,
+  store: suggestions, settings: () => cockpit.get().watch, stopped: stop.on, outside: outsideReader, log: (line) => { console.log(line); relayLog.add(line) },
+  events: opportunity.events, inside: opportunity.inside, ask: opportunity.ask, check: opportunity.check, weigh: () => opportunity.run({ most: 0 }),
+  knows: async (p) => {
+    const rules = p.id === "guardrails" || p.id === "promotions" ? (await deskData()).rules : [], held = loadExamples(), examples = rules.filter((r) => held[r.id]?.length).length
+    const came = p.id === "promotions" ? Object.values(cameAlong(linesOf(AUDIT))).reduce((n, c) => n + c.asked, 0) : null
+    return [
+      ...(rules.length ? [`Rules in force, in plain words: ${rules.map((r) => r.rule).join(" ")}`, `${examples} of these ${rules.length} rules ${examples === 1 ? "has" : "have"} examples that are tried on the real shop.`] : ["No rules of this part are written down at the rules desk."]),
+      ...(came === null ? [] : [`${came} requests came to this part in the last 30 days.`]),
+      p.agents?.includes("service") ? "This part has an agent of its own." : "This part has no agent of its own.",
+    ]
+  },
+  act: (p) => acts.add({ agent: "opportunity", did: `looked at what it would take to move a part of the map: ${p.id}`, ...(DESK_SERVICES[p.team] ? { for: DESK_SERVICES[p.team] } : {}) }),
+})
 /** A guest copy has nobody who can sign in, so nobody who could answer: the agent asks nothing there. */
 const opportunityRound = async () => {
   if (READING_OPEN || stop.on()) return
@@ -1048,6 +1065,7 @@ const opportunityRound = async () => {
     suggestions.first(firstQuestions({ ...shopFacts(), max: confirmedRules()[0]?.enforce?.value ?? rule("max-percentage"), days: rule("campaign-window") }, { control: CONTROL_URL }))
     await suggestions.retry()
     await opportunity.run()
+    await evolve.run()
   } catch (error) { console.error(`The opportunity agent could not run: ${String(error?.message ?? error).slice(0, 160)}`) }
 }
 // It reads what happened since the last time. Without something new in the logs nothing starts.
@@ -1528,9 +1546,27 @@ createServer(async (req, res) => {
       res.setHeader("set-cookie", keepCookie(r.key))
       return send(200, { message: r.message, person: who(r.key) ?? { name: r.name }, until: r.until })
     }
+    // "What would it take?" for a part of the map: somebody asks, and the page asks how it stands (evolve.mjs).
+    if (req.method === "POST" && (path === "/ati/map/ask" || path === "/ati/map/look")) {
+      if (path.endsWith("/ask") && limited(ip, "ma", 20, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 1000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") } catch { return send(400, { error: "Send it as JSON." }) }
+      const id = String(input?.part ?? "").slice(0, 40), person = who(keyOf(req))
+      if (!person?.role) return send(403, { error: "Only a named person with a role can ask this. Sign in first." })
+      if (path.endsWith("/look")) return send(200, { going: evolve.going(id) })
+      if (!(mayStop(person) || mayStart(person))) return send(403, { error: "Asking takes a role as admin or team member, or the cockpit. You can look." })
+      const r = evolve.want(id, person)
+      if (r.status === 200 && r.going) { byPerson("asked what it would take to move a part of the map", person); evolve.run().catch((error) => console.error(`The look at a part of the map failed: ${String(error?.message ?? error).slice(0, 160)}`)) }
+      return send(r.status, r.status === 200 ? { message: r.message, going: !!r.going } : { error: r.message })
+    }
     // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
-      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT) }), outside: !!outsideReader && !READING_OPEN }
+      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT), facts: evolve.view() }), outside: !!outsideReader && !READING_OPEN }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {

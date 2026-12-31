@@ -115,9 +115,17 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## The map in the cockpit (31 Dec 2026)
 - The map stands on top of the cockpit (`ati/map.mjs`). A click on a part, an agent or a coloured line brings its card beside the map. The card is moved, never copied: a setting stands on the page once, and the list under the map works without the map.
-- `ontology/map.json` holds the places and the links. A place is a claim: it changes only with a person's yes. What the system can say itself (which parts are wrapped, what came along a line) is read, never written there.
+- `ontology/map.json` holds the links, and the places the published map gave. Nobody moves a part, a person nor an agent: the facts do (see the next section). What the system can say itself (which parts are wrapped, what came along a line) is read, never written there.
 - A coloured line has settings of its own (`lines` in `ati/cockpit.mjs`), for the teams or for partners and customers: stricter than the part, never looser. Every place that decides on a request asks `cockpit.along(role)`, not the sliders; `forLine` takes the strictest of the two. A new kind of asker gets its line in `lineOf`.
 - A new agent in `AGENTS` (`ati/acts.mjs`) gets its place on the map, or its reason under `agents_not_on_it`; a test holds it. The map on the site is another file, in the site's stream.
+
+## What would it take to move to the right? (31 Dec 2026)
+- Martijn, 31 Dec: no dragging; agents advise; the facts decide a place, nobody confirms it. `ati/evolve.mjs` holds the loop. It runs when somebody presses the button at a part, or when something new happens to that part (`on` in the map's file), at most once a month for one part. Never from a clock.
+- A part has two places. The market: the published map, and at most one column further when two makers sell it ready-made, or three offer it as a standard service, each on a sentence TypeSafe is sure of. How you treat it: files of the system (`made`); the lowest column that is true counts. A new part gets its `made`, `look_for`, `team` and `on`.
+- When a file named in `made` moves, the part moves too. That is meant when the thing itself changed; after a mere rename, correct the file name in the map's file.
+- Outside go only the words in `look_for`, written by us. The model reads which column the market is in, never what a stranger wrote.
+- The advice is one step, or to leave it. It goes to the owning team as a suggestion, in the same queue, with the same twelve looks a day; "leave it" asks nobody. A no is read before the next advice.
+- `ati/evolve.json` is the server's own file. TypeSafe's questions on a step are in the set `evals/opportunity-agent.json` (the cases with `part`).
 
 ## What we watch (30 Dec 2026)
 - The card in the cockpit for the opportunity agent (`ati/watch.mjs`): how far it looks, what starts a look, sources, subjects, how sure, whose requests count, and the room in a team's queue. Since 31 Dec 2026 the agent looks outside too (see below). News from a source starts no look yet, and the card says so in its first lines. Those words change in the same pull request that builds it.
