@@ -164,6 +164,19 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Not on the guest copy. The switch for made-up customers on the card "What we watch" stops them.
 - `ati/jobs.test.mjs` is about the jobs on GitHub, not about these.
 
+## Genesis agents (1 Jan 2027)
+- `ati/genesis.mjs`, pages `/ati/genesis` and `/ati/genesis/<id>` (`ati/genesis-page.mjs`): small, temporary helpers for one job customers try to get done. A job above the bar on the card "What we watch" gets three drafted ideas. Nothing starts before a person's yes: they say whether the job is real, and tick the ideas and the rules of thumb.
+- The borders are in code and in `BORDERS`, and the two say the same. An agent changes its own words, way of working and rules of thumb, never a border. What it asks beyond them goes to a person (`room`).
+- It talks with made-up customers and with people who are signed in, never with a real customer. It gets what the shop shows and nothing else: no login, no key, no answer key. An order a made-up customer places with it never reaches the shop, and the opportunity agent does not read those visits.
+- An answer goes out only after code and TypeSafe let it pass. Without TypeSafe there is a fixed sentence. Prices and totals come from code.
+- Each call to the model is counted and kept before it is made, those of its made-up customer too: 25 a day and 250 in all for one agent, 90 a day for all of them together.
+- A change goes one at a time and only after its tests (`tried`). It stops by itself when its calls are used up, when the last eight customers did not use it, or when one rule of thumb broke five times in a row.
+- It writes no code of its own yet. That needs a place without this server's keys and files; do not run its code here.
+- Everybody with a role looks and talks. A member of the shop front's team, or an admin, makes, tells, steps back, stops and starts. That one person may do all of it is how it is now.
+- People hear by mail when it needs them, at most three mails a day. The log has one line, "Genesis agents:", with numbers and never a word of a conversation.
+- Not on the guest copy. The switch for made-up customers on the card "What we watch" stops them too.
+- On 1 Jan 2027 the instructions were tried on the live model outside the server; TypeSafe could not be asked from there. Look at how many answers it holds on the live page before its questions change.
+
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.
 - While stopped, every address that takes something in is closed, except the list `PEOPLE` in `ati/stop.mjs`. A new address is closed by itself; opening it is a choice, and `ati/stop.test.mjs` names every one that is open.

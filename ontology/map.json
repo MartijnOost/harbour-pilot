@@ -74,6 +74,7 @@
     { "id": "client", "from": "client-agents", "to": "promotions", "who": "Partners and customers", "label": "Partners and customers ask Promotions and campaigns", "says": "Requests from outside: a partner's agent, or somebody who asks as a party outside the company." }
   ],
   "agents_not_on_it": {
+    "genesis": "Each of them stands on the map by itself while it works (ati/genesis.mjs).",
     "explorer": "It looks at systems that are not on this map.",
     "customer": "It plays a person outside the system, who comes to the shop.",
     "workshop": "It works on the guest copy only, for the guest's own choice of part.",

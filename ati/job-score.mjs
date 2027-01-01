@@ -114,7 +114,7 @@ export function customersPage({ rows, numbers: n, works = true, on = true }, { s
 dl.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,10rem) 1fr;gap:6px 14px}dl.parts dt{color:#a3b0aa}dl.parts dd{margin:0;min-width:0;overflow-wrap:anywhere}dl.parts ul{margin:0}@media(max-width:640px){dl.parts{grid-template-columns:1fr}}</style></head>
 <body><div class="page">
 <header class="top"><div><span class="brand">Made-up customers</span><span class="muted">Harbour · does the opportunity agent find the job?</span></div>
-<div class="me"><a class="small" href="/ati/control">Control room</a> <a class="small" href="/ati/suggestions">Suggestions</a> <a class="small" href="/ati/cockpit#watch">What we watch</a></div></header>
+<div class="me"><a class="small" href="/ati/control">Control room</a> <a class="small" href="/ati/suggestions">Suggestions</a> <a class="small" href="/ati/genesis">Genesis agents</a> <a class="small" href="/ati/cockpit#watch">What we watch</a></div></header>
 <section class="card agent"><p class="label">Jobs to be done</p>
 <h1>${n.came === 0 ? "Nobody has come yet" : n.waits ? `${n.came} of ${n.customers} customers came` : `Right on ${good} of ${n.came} customers`}</h1>
 <p class="soft">Each customer has a situation and tries to solve it in the shop. The opportunity agent sees only what the shop saw, and drafts the job behind it. Here its draft stands next to the job that was meant, which neither the customer nor the agent was told.</p>

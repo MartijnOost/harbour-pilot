@@ -32,6 +32,8 @@ ati/customer-jobs.json
 ati/customer-jobs.json.new
 ati/job-score.json
 ati/job-score.json.new
+ati/genesis.json
+ati/genesis.json.new
 ati/dashboards.json
 ati/spec-checks.json
 ati/rule-proposals.json

@@ -23,6 +23,7 @@ export const AGENTS = {
   explorer: "Service explorer",
   workshop: "Workshop agent",
   customer: "A made-up customer",
+  genesis: "Genesis agent",
   sales: "Wholesaler's sales agent",
   code: "Harbour's own code, no agent",
   person: "A person",
