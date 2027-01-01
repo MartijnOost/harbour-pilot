@@ -35,7 +35,8 @@ test("every agent that acts stands on the map, or the file says why not: a new a
 test("what is wrapped comes from the system: the calls the agent knows, and the rules kept as data", () => {
   const states = (over) => Object.fromEntries(view(over).parts.map((p) => [p.id, p.state]))
   for (const p of MAP.parts) assert.ok(!(p.paths && p.state), `${p.id}: the system says it, the file does not`)
-  assert.equal(states().guardrails, "being transformed")
+  assert.equal(states().guardrails, "being renewed")
+  assert.match(page(), /id="m-guardrails"[^>]*><p[^>]*>Being renewed · /, "step 3 of the method is called Renew since 1 January 2027")
   assert.equal(states({ rules: [] }).guardrails, "wrapped")
   assert.equal(states({ contract: { operations: {} } }).prices, "untouched")
   assert.equal(stateOf(part("prices"), { contract: { operations: { "/admin/price-lists": ["get"] } }, rules: [] }), "wrapped")
