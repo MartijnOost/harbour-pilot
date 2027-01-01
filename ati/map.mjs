@@ -36,7 +36,7 @@ export function cameAlong(audit, now = new Date()) {
   const from = now.getTime() - DAYS * 864e5
   const out = Object.fromEntries(MAP.asks.map((a) => [a.id, { asked: 0, accept: 0, people: 0, refused: 0, questions: 0, escalate: 0 }]))
   for (const e of audit) {
-    if (!e?.verdict || !e.request || ["tester", "sandbox", "team"].includes(e.source)) continue
+    if (!e?.verdict || !e.request || ["tester", "sandbox", "team"].includes(e.source) || e.visit) continue
     const at = Date.parse(e.at)
     if (!(at >= from && at <= now.getTime())) continue
     const line = out[lineOf(e.requester)]

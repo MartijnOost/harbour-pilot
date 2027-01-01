@@ -27,7 +27,10 @@ import { proposals } from "./developer.mjs"
 import { makeChangeRequests } from "./change-request.mjs"
 import { carryOut } from "./catalogue-change.mjs"
 import { look, picture, inLines } from "./system-picture.mjs"
-import { clients, AGENTS } from "./clients.mjs"
+import { clients, AGENTS, shopFor } from "./clients.mjs"
+import { makeCustomers, WHO } from "./customers.mjs"
+import { makeJobs } from "./customer-jobs.mjs"
+import { customersPage, makeScore } from "./job-score.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
 import { findContract } from "./spec-fetch.mjs"
@@ -494,7 +497,7 @@ const askerOf = (base) => `${base.requester.label} (${base.through ?? ASKED[base
 /** The calls that ran, for the log: the method and the address, without what stands in the query. */
 const callsOf = (steps) => [...new Set(steps.map((s) => `${s.method} ${String(s.path).split("?")[0]}`))].join(", ")
 
-async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10, through = null } = {}) {
+async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, holdMinutes = 10, through = null, visit = null } = {}) {
   const role = ROLES[input.role]
   if (!role) return [400, { error: "Unknown requester" }]
   const text = typeof input.text === "string" ? input.text.slice(0, 500) : ""
@@ -547,6 +550,8 @@ async function decideAndCarryOut(input, ip, { playing = null, handedBy = null, h
     source: ["tester", "team", "sandbox", "mcp", "agent"].includes(input.source) ? input.source : "visitor",
     // Which agent handles it, with whose access; and the asker's own agent, when it came through that.
     agent: ACTORS.service, access: role.label, ...(through ? { through } : {}),
+    // Asked during a visit of a made-up customer: the opportunity agent reads the visit as a whole (customer-jobs.mjs).
+    ...(visit ? { visit } : {}),
     judge: { source: judged.source, questions: QUESTIONS, answers: judged.answers, ...(unchecked ? { unreachable: true } : {}) },
     gate: guard ? { mode: guard.mode, would: guard.would, on: guard.on, answers: guard.answers } : null,
     verdict: decision.verdict,
@@ -847,7 +852,7 @@ const describe = (id) => ({ id, label: ROLES[id].label, about: ROLES[id].about, 
  * nothing here goes around the judge, the contract or the team's rules.
  * Off unless VISITOR_AGENT=on, so that merging this changes nothing on a running server.
  */
-async function handleVisitorAgent(input, ip, source = "visitor", played = null, who = `ip:${ip}`) {
+async function handleVisitorAgent(input, ip, source = "visitor", played = null, who = `ip:${ip}`, visit = null) {
   if (process.env.VISITOR_AGENT !== "on") return [404, { error: "Not found" }]
   if (!played && !AGENT_ROLES.includes(input.role)) return [400, { error: "Unknown requester" }]
   // A typed role borrows a known requester's login to look, and only ever proposes.
@@ -856,13 +861,13 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
     : { id: input.role, label: ROLES[input.role].label, proposes: !!ROLES[input.role].proposes }
   try {
     const out = await visitorTurn({ role, messages: input.messages, product: PRODUCT_CHOICES.includes(input.product) ? input.product : null }, {
-      unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, entry); if (entry.kind !== "unclear") lookSoon() },
+      unplaced: source === "tester" ? null : (entry) => { recordUnplaced(UNPLACED_FILE, { ...entry, ...(source === "agent" ? { made_up: true } : {}), ...(visit ? { visit } : {}) }); if (entry.kind !== "unclear" && !visit) lookSoon() },
       // The QA agent's conversations are labelled as such, so they never count as demand and open no ticket.
-      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { through: "through their own agent", playing: played ? { label: played.label } : null }))[1],
+      frontDoor: async (roleId, text) => (await handleRequest({ role: roleId, text, source }, ip, { through: "through their own agent", playing: played ? { label: played.label } : null, visit, person: !visit }))[1],
       openTicket: ticketBy("asker", { for: role.label }),
       // One team's agent hands a request to the team whose call it is. That team's agent handles it as its own,
       // inside its own rights and rules, and it waits in that team's inbox for a person there.
-      handOver: async ({ to, from, request }) => {
+      handOver: visit ? null : async ({ to, from, request }) => {
         const [, front] = await handleRequest({ role: to, text: request, source }, ip, { handedBy: from, through: `handed over by ${from}`, holdMinutes: HANDOVER_MINUTES, words: false })
         const item = {
           id: randomUUID().slice(0, 8), who, to, to_label: ROLES[to].label, from, request, at: new Date().toISOString(),
@@ -873,7 +878,8 @@ async function handleVisitorAgent(input, ip, source = "visitor", played = null, 
         const { who: _, plan_id, ...shown } = item
         return shown
       },
-      tickets: source !== "tester",
+      tickets: source !== "tester" && !visit,
+      why_no_ticket: visit ? "A made-up customer opens no ticket." : undefined,
       // A change request from one of Harbour's own teams: the developer agent works out where it lands. Not for a typed
       // role, not for an outside agent, and never for the QA agent's own conversations.
       changeRequest: source === "tester" || played || ROLES[input.role].kind !== "team" ? null : (r) => {
@@ -1025,7 +1031,7 @@ const opportunity = makeOpportunity({
   actOutside: (s, found) => acts.add({ agent: "opportunity", did: `looked outside, in general words, for what exists already: ${found} found · ${s.id}`, ...(DESK_SERVICES[s.team] ? { for: DESK_SERVICES[s.team] } : {}) }),
   store: suggestions, settings: () => cockpit.get().watch, stopped: stop.on, old: earlier(ASSESSED_FILE), log: (line) => { console.log(line); relayLog.add(line) },
   teams: [...Object.entries(DESK_SERVICES).map(([id, label]) => ({ id, label })), { id: NONE, label: "What no service covers" }],
-  what: () => ({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6) }),
+  what: () => ({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6), jobs: jobs.events() }),
   inside: async () => insideOf({
     control: CONTROL_URL, tickets: suggestions.tickets(),
     services: NODES.map((n) => ({ id: n.id, label: n.label, front_door: n.front_door, about: EVERY_SERVICE.find((s) => s.id === n.id)?.about })),
@@ -1071,6 +1077,43 @@ const opportunityRound = async () => {
 // It reads what happened since the last time. Without something new in the logs nothing starts.
 setTimeout(round(() => opportunityRound()), 45e3).unref()
 setInterval(round(() => opportunityRound()), 10 * 60e3).unref()
+
+/**
+ * Made-up customers with a situation (customers.mjs), the jobs the opportunity agent finds in their visits (customer-jobs.mjs), and
+ * the comparison with the jobs that were meant (job-score.mjs). Only the last one reads the answer key.
+ */
+const madeUp = () => !READING_OPEN && cockpit.get().watch.made_up
+const say = (line) => { console.log(line); relayLog.add(line) }
+const ownFile = (name) => new URL(`./${name}`, import.meta.url).pathname
+const customers = makeCustomers({
+  file: process.env.CUSTOMERS_FILE || ownFile("customers.json"), shop: shopFor(), on: madeUp, stopped: stop.on, log: say,
+  ask: async (system, user) => (await callModel({ agent: "customer", system, user, max_tokens: 3000 })).text,
+  // The door visitors use, as somebody from outside. Nothing is prepared, handed over or put on a board for them.
+  door: async ({ messages, product, visit }) => {
+    const [status, body] = await handleVisitorAgent({ messages, product }, "customer", "agent", { base: "partner-agent", label: WHO }, `customer:${visit}`, visit)
+    if (status !== 200) throw Object.assign(new Error(body.error ?? `the door answered ${status}`), { stopped: !!body.stopped, limit: status === 429, unavailable: status === 503 || status === 404 })
+    // The logs say that it is made up; the customer and the opportunity agent get the answer as a real customer would.
+    return { say: String(body.say ?? "").replaceAll(" (made up)", ""), choices: body.choices?.map(({ id, label }) => ({ id, label })) }
+  },
+  act: ({ visit, lines }) => acts.add({ agent: "customer", did: `ordered in the shop: ${lines} ${lines === 1 ? "product" : "products"} · ${visit}` }),
+})
+const jobs = makeJobs({
+  file: process.env.JOBS_FILE || ownFile("customer-jobs.json"), traces: customers.traces, stopped: stop.on, log: say,
+  on: () => !READING_OPEN && cockpit.get().watch.starts.job, sure: () => cockpit.get().watch.sure, ask: (q) => opportunity.ask(q), check: (q) => opportunity.check(q),
+  act: (v) => acts.add({ agent: "opportunity", did: `read a customer's visit for the job behind it · ${v.id}` }),
+})
+const score = makeScore({ file: process.env.JOB_SCORE_FILE || ownFile("job-score.json"), customers: customers.list, visits: customers.visits, of: jobs.of, check: (q) => opportunity.check(q), sure: () => cockpit.get().watch.sure, stopped: stop.on, log: say })
+const customersRound = async () => {
+  if (READING_OPEN) return
+  const before = score.line()
+  await customers.round()
+  await jobs.run()
+  await score.run()
+  const after = score.line()
+  if (after !== before) { say(`Made-up customers: ${JSON.stringify(score.numbers())}`); say(`Made-up customers, one by one: ${after}`) }
+}
+setTimeout(round(() => customersRound()), Number(process.env.CUSTOMERS_FIRST) || 75e3).unref()
+setInterval(round(() => customersRound()), Number(process.env.CUSTOMERS_EVERY) || 5 * 60e3).unref()
 
 // ---- The same door for agents: Model Context Protocol ---------------------------
 
@@ -1422,6 +1465,16 @@ createServer(async (req, res) => {
       })
       return res.end(suggestionsPage(view, { style: DESK_STYLE, nonce }))
     }
+    // The made-up customers, what the opportunity agent made of their visits, and the jobs that were meant.
+    if (req.method === "GET" && path === "/ati/customers") {
+      const view = { rows: score.view(), numbers: score.numbers(), works: !READING_OPEN, on: madeUp() }
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+      })
+      return res.end(customersPage(view, { style: DESK_STYLE }))
+    }
     if (req.method === "POST" && ["/ati/suggestions/answer", "/ati/suggestions/back"].includes(path)) {
       if (limited(ip, "ta", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
@@ -1596,7 +1649,7 @@ createServer(async (req, res) => {
         // The card "What we watch" looks back at what happened here: what it would have started, and the room in the queues.
         if (input.watch !== undefined) {
           const now = new Date(), is = teamQueues(), then = teamQueues(next.settings.watch.room)
-          return send(200, { ...lookBack({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6) }, next.settings.watch, now), rooms: is.map((q, i) => ({ label: q.label, now: q.room, then: then[i]?.room ?? q.room })) })
+          return send(200, { ...lookBack({ audit: linesOf(AUDIT), unplaced: linesOf(UNPLACED_FILE), checks: healthNow()?.checks ?? [], answers: testAnswers.all(), acts: acts.last(1e6), jobs: jobs.events() }, next.settings.watch, now), rooms: is.map((q, i) => ({ label: q.label, now: q.room, then: then[i]?.room ?? q.room })) })
         }
         const entries = existsSync(AUDIT) ? readFileSync(AUDIT, "utf8").trim().split("\n").slice(-3000).map((l) => { try { return JSON.parse(l) } catch { return null } }).filter((e) => e && Date.parse(e.at) >= since) : []
         return send(200, replay(entries, next.settings, { decide, contract, current: cockpit.get(), changes: (answers, bands) => (answers?.asks_discount ?? 0) >= bands.high }))

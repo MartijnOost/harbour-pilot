@@ -75,6 +75,7 @@
   ],
   "agents_not_on_it": {
     "explorer": "It looks at systems that are not on this map.",
+    "customer": "It plays a person outside the system, who comes to the shop.",
     "workshop": "It works on the guest copy only, for the guest's own choice of part.",
     "sales": "It works for another company, on Salesforce.",
     "code": "No agent.",

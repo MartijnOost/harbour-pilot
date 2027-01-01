@@ -1,0 +1,15 @@
+{
+  "_about": "The answer key: the job behind each made-up customer of customers.json. null: this customer misses nothing, so a job found there is made up. Only ati/job-score.mjs reads this file. It never goes to the one who plays a customer, nor to the opportunity agent; ati/customers.test.mjs holds that.",
+  "jobs": {
+    "yasmine": "Put one meal on the table that everyone can eat, without worry",
+    "bart": "Get the family through the week without running out of money",
+    "greta": "Manage alone, without having to ask the neighbours",
+    "tom": "Eat fresh food without throwing it away",
+    "aisha": "Change what the family eats, without having to study it",
+    "koen": "Look after the team without having to think about it every week",
+    "lina": "Feel able to cook for myself",
+    "ruben": null,
+    "els": null,
+    "farid": null
+  }
+}

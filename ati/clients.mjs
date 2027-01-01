@@ -68,6 +68,55 @@ Choose a basket from the catalogue for this visit, the way the one you represent
 
 Reply with only strict JSON: {"basket": [{"title": "a product title exactly as in the catalogue", "quantity": 1}], "why": "one plain sentence on why this basket, at most 25 words"}`
 
+const shopsIn = async () => (await store("GET", "/store/regions")).json.regions[0]
+const shelf = async (region) => ((await store("GET", `/store/products?limit=20&region_id=${region.id}&fields=title,subtitle,*variants.calculated_price`)).json?.products ?? [])
+  .map((p) => ({ title: p.title, kind: p.subtitle ?? null, variant: p.variants?.[0]?.id, price: p.variants?.[0]?.calculated_price?.calculated_amount }))
+  .filter((p) => p.variant && typeof p.price === "number")
+/** Orders a cart, as the shop front does: address, shipping, payment, done. Returns the order's number, or null. */
+async function placeOrder({ id, region, token, name, email }) {
+  const land = region.countries[0].iso_2
+  const address = { first_name: name, last_name: "Client-agent", address_1: "1 Quay Street", city: "Paris", postal_code: "75001", country_code: land === "dk" ? "fr" : land }
+  const step = async (what, promise) => { const x = await promise; if (x.status !== 200) throw new Error(`${what} answered ${x.status}`); return x }
+  await step("setting the address", store("POST", `/store/carts/${id}`, { email, shipping_address: address, billing_address: address }, token))
+  const options = (await store("GET", `/store/shipping-options?cart_id=${id}`, null, token)).json?.shipping_options ?? []
+  if (!options.length) throw new Error("no shipping option is offered")
+  await step("choosing shipping", store("POST", `/store/carts/${id}/shipping-methods`, { option_id: options[0].id }, token))
+  const collection = await step("starting payment", store("POST", "/store/payment-collections", { cart_id: id }, token))
+  const providers = (await store("GET", `/store/payment-providers?region_id=${region.id}`, null, token)).json?.payment_providers ?? []
+  if (!providers.length) throw new Error("the region has no payment provider")
+  await step("opening a payment session", store("POST", `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, { provider_id: providers[0].id }, token))
+  const done = await step("completing the order", store("POST", `/store/carts/${id}/complete`, null, token))
+  if (done.json?.type && done.json.type !== "order") throw new Error(`completing the order answered: ${String(done.json.error?.message ?? done.json.type).slice(0, 80)}`)
+  return done.json?.order?.display_id ?? null
+}
+
+/** The real shop for the made-up customers (customers.mjs): what Harbour Fresh shows somebody without an account, and ordering there. */
+export function shopFor() {
+  let region = null, products = []
+  return {
+    async look() {
+      region = await shopsIn()
+      products = await shelf(region)
+      if (!products.length) throw new Error("the shop shows no products")
+      const banners = ((await store("GET", "/store/harbour/banners")).json?.banners ?? []).filter((b) => b.live)
+      return { products: products.map(({ variant, ...p }) => p), offers: banners.map((b) => ({ offer: b.title, discount: b.discount, for_members_only: b.members_only })) }
+    },
+    /** Resolves to { ok } or { ok: false, why }: the customer hears why and can do something else. */
+    async order(items, { id: who, name }) {
+      try {
+        const cart = await store("POST", "/store/carts", { region_id: region.id, metadata: { made_up_customer: who } })
+        if (cart.status !== 200) return { ok: false, why: "the shop could not start a basket" }
+        for (const i of items) {
+          const r = await store("POST", `/store/carts/${cart.json.cart.id}/line-items`, { variant_id: products.find((p) => p.title === i.title).variant, quantity: i.quantity })
+          if (r.status !== 200) return { ok: false, why: `${i.title} cannot be ordered in this number now` }
+        }
+        await placeOrder({ id: cart.json.cart.id, region, name, email: `${who}.made-up@harbour.test` })
+        return { ok: true }
+      } catch (error) { if (error?.stopped) throw error; return { ok: false, why: String(error?.message ?? error).slice(0, 120) } }
+    },
+  }
+}
+
 async function shop(agent, { now, order }) {
   const noticed = [], findings = []
   let token = null
@@ -76,10 +125,7 @@ async function shop(agent, { now, order }) {
     if (!login.json?.token) throw new Error("could not sign in as the member household")
     token = login.json.token
   }
-  const region = (await store("GET", "/store/regions")).json.regions[0]
-  const products = ((await store("GET", `/store/products?limit=20&region_id=${region.id}&fields=title,*variants.calculated_price`)).json?.products ?? [])
-    .map((p) => ({ title: p.title, variant: p.variants?.[0]?.id, price: p.variants?.[0]?.calculated_price?.calculated_amount }))
-    .filter((p) => p.variant && typeof p.price === "number")
+  const region = await shopsIn(), products = await shelf(region)
   if (!products.length) throw new Error("the shop shows no products")
   const banners = ((await store("GET", "/store/harbour/banners")).json?.banners ?? []).filter((b) => b.live)
   const offered = banners.filter((b) => agent.member || !b.members_only)
@@ -136,19 +182,8 @@ async function shop(agent, { now, order }) {
   const basket = picked.map((l) => `${l.quantity} × ${l.product.title}`).join(", ")
   let did = `Put ${basket} in the cart: ${euro(subtotal)}${discount ? `, ${euro(discount)} off` : ""}. Left the cart.`
   if (order) {
-    const address = { first_name: agent.name, last_name: "Client-agent", address_1: "1 Quay Street", city: "Paris", postal_code: "75001", country_code: region.countries[0].iso_2 === "dk" ? "fr" : region.countries[0].iso_2 }
-    const email = agent.member ? "member@harbour.test" : `${agent.id}.guest@harbour.test`
-    const step = async (what, promise) => { const x = await promise; if (x.status !== 200) throw new Error(`${what} answered ${x.status}`); return x }
-    await step("setting the address", store("POST", `/store/carts/${id}`, { email, shipping_address: address, billing_address: address }, token))
-    const options = (await store("GET", `/store/shipping-options?cart_id=${id}`, null, token)).json?.shipping_options ?? []
-    if (!options.length) throw new Error("no shipping option is offered")
-    await step("choosing shipping", store("POST", `/store/carts/${id}/shipping-methods`, { option_id: options[0].id }, token))
-    const collection = await step("starting payment", store("POST", "/store/payment-collections", { cart_id: id }, token))
-    const providers = (await store("GET", `/store/payment-providers?region_id=${region.id}`, null, token)).json?.payment_providers ?? []
-    if (!providers.length) throw new Error("the region has no payment provider")
-    await step("opening a payment session", store("POST", `/store/payment-collections/${collection.json.payment_collection.id}/payment-sessions`, { provider_id: providers[0].id }, token))
-    const done = await step("completing the order", store("POST", `/store/carts/${id}/complete`, null, token))
-    did = `Ordered ${basket}: ${euro(subtotal)}${discount ? `, ${euro(discount)} off` : ""}${done.json?.order?.display_id ? `, order ${done.json.order.display_id}` : ""}.`
+    const done = await placeOrder({ id, region, token, name: agent.name, email: agent.member ? "member@harbour.test" : `${agent.id}.guest@harbour.test` })
+    did = `Ordered ${basket}: ${euro(subtotal)}${discount ? `, ${euro(discount)} off` : ""}${done ? `, order ${done}` : ""}.`
   }
   return { entry: { did, why, chosen_by, noticed, numbers: { subtotal, discount, percent_off: got, promised, ordered: !!order } }, findings }
 }
