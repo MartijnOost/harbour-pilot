@@ -4,7 +4,7 @@
  *
  * The places and the links are in ontology/map.json: it starts at the published map, and only the facts move a part (evolve.mjs). What the
  * system can say itself is not written there but read here: which parts are wrapped (the calls our agent knows), whether
- * the guardrails are being transformed (rules kept as data), and what came along each coloured line in the last 30 days.
+ * the guardrails are being renewed (rules kept as data), and what came along each coloured line in the last 30 days.
  *
  * A part has two places since 31 December 2026: where the market is, and how you treat it (evolve.mjs). Where they differ the
  * map shows both, and "What would it take?" asks the opportunity agent for one step. Nobody drags a part.
@@ -21,9 +21,9 @@ export const CARDS = { sliders: "The sliders", qa: "How often the QA agent works
 const DAYS = 30
 export const columnOf = (part) => COLUMNS[Math.max(0, Math.min(3, Math.floor(part.evolution * 4)))]
 
-/** untouched, wrapped or being transformed: from what the system has. `contract`: ati/contract.json; `rules`: the rules kept as data. */
+/** untouched, wrapped or being renewed: from what the system has. `contract`: ati/contract.json; `rules`: the rules kept as data. */
 export function stateOf(part, { contract, rules }) {
-  if (part.rules_as_data) return rules.length ? "being transformed" : "wrapped"
+  if (part.rules_as_data) return rules.length ? "being renewed" : "wrapped"
   if (part.paths) return part.paths.some((p) => Object.hasOwn(contract.operations, p)) ? "wrapped" : "untouched"
   return part.state ?? "untouched"
 }
@@ -85,7 +85,7 @@ ${parts.map((p) => {
 </svg>`
 }
 
-const STATE = { wrapped: "Wrapped", "being transformed": "Being transformed", untouched: "Not wrapped" }
+const STATE = { wrapped: "Wrapped", "being renewed": "Being renewed", untouched: "Not wrapped" }
 const day = (at) => esc(String(at ?? "").slice(0, 10)), out = (url, words) => `<a href="${esc(url)}" rel="noopener noreferrer">${esc(words)}</a>`
 const SAID = { explore: "explore it", no: "no", later: "not now" }
 /** The advice of the last look, and where it stands. */
