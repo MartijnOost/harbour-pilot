@@ -9,7 +9,7 @@ const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const WORDS = { accept: "went ahead", people: "to a person", refused: "refused", questions: "a question back", escalate: "to the backlog" }
 
 /** What the front page shows, from what the server already keeps. */
-export function controlView({ services, rules = [], settings, does = [], health = null, tests = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false, explorer = null, suggestions = null }) {
+export function controlView({ services, rules = [], settings, does = [], health = null, tests = null, requests = [], visitors = null, stop = { stopped: false, history: [] }, acts = [], copied = false, explorer = null, suggestions = null, genesis = null }) {
   return {
     desks: Object.entries(services).map(([id, label]) => ({ id, label, waiting: rules.filter((r) => r.service === id && r.state === "proposed").length, in_force: rules.filter((r) => r.service === id && r.state === "in force").length })),
     cockpit: { says: does[settings.does] ?? "", sure: settings.sure, doubt: settings.doubt },
@@ -21,6 +21,8 @@ export function controlView({ services, rules = [], settings, does = [], health 
     explorer: explorer && { runs: explorer.length, findings: explorer.reduce((n, r) => n + r.findings, 0), working: explorer.some((r) => r.state === "running") },
     // What the opportunity agent asks (suggestions.mjs). Numbers only.
     suggestions,
+    // The Genesis agents (genesis.mjs): how many jobs and agents wait for a person. Numbers only.
+    genesis,
     stop,
     acts,
     copied,
@@ -58,6 +60,7 @@ ${view.desks.map((d) => `<a class="card" href="/ati/desk${d.id === home ? "" : `
 <a class="card" href="/ati/cockpit"><p class="label">Cockpit</p><h2>How much the AI does by itself</h2><p class="sub">Goes ahead from ${view.cockpit.sure.toFixed(2)}, counts as no below ${view.cockpit.doubt.toFixed(2)}.</p></a>
 <a class="card" href="/ati/tests"><p class="label">QA agent</p><h2>${view.qa ? (asked ? `${count(asked, "test waits", "tests wait")} for an answer` : "No test waits for an answer") : "Tests"}</h2><p class="sub">${view.qa ? `${esc(view.qa.passed)} of ${esc(view.qa.checks)} checks hold${view.qa.run_at ? `, last run ${esc(String(view.qa.run_at).slice(0, 16).replace("T", " "))} UTC` : ""}.${view.tests ? ` Of the others: ${esc(view.tests.to_fix)} to fix, ${esc(view.tests.parked)} parked, ${esc(view.tests.set_aside)} set aside${view.tests.wavers ? `, ${esc(view.tests.wavers)} wavering` : ""}${view.tests.not_checked ? `, ${esc(view.tests.not_checked)} not checked` : ""}.` : ""}` : "Not run yet on this server."}</p></a>
 ${view.suggestions ? `<a class="card" href="/ati/suggestions"><p class="label">Opportunity agent</p><h2>${view.suggestions.waiting ? `${count(view.suggestions.waiting, "question waits", "questions wait")} for an answer` : "No question waits for an answer"}</h2><p class="sub">What the system already has, before anyone builds.${view.suggestions.in_turn ? ` ${esc(view.suggestions.in_turn)} more ${view.suggestions.in_turn === 1 ? "waits its" : "wait their"} turn.` : ""}</p></a>
+` : ""}${view.genesis ? `<a class="card" href="/ati/genesis"><p class="label">Genesis agents</p><h2>${view.genesis.make ? `${count(view.genesis.make, "job waits", "jobs wait")} for your yes` : view.genesis.look ? `${count(view.genesis.look, "agent needs", "agents need")} you` : view.genesis.works ? `${count(view.genesis.works, "agent works", "agents work")}` : "None works"}</h2><p class="sub">Small helpers for one job of customers, made by people and AI.${view.genesis.make && view.genesis.look ? ` ${count(view.genesis.look, "agent needs", "agents need")} you.` : ""}</p></a>
 ` : ""}${view.explorer ? `<a class="card" href="/ati/wholesaler"><p class="label">Another company</p><h2>Talk to Salesforce</h2><p class="sub">A salesperson of a made-up wholesaler tells an agent what happened. On a practice account, or in the real one for its owner.</p></a>` : ""}${view.explorer ? `<a class="card" href="/ati/explore"><p class="label">Explorer</p><h2>Two other systems</h2><p class="sub">${view.explorer.working ? "At work now." : view.explorer.runs ? `${view.explorer.findings} ${view.explorer.findings === 1 ? "finding" : "findings"} in ${view.explorer.runs} ${view.explorer.runs === 1 ? "run" : "runs"}.` : "A made-up lender and a made-up courier company. Not run yet."}</p></a>\n` : ""}</div>
 <section class="card" style="margin-top:14px"><h2>Latest requests</h2><p class="sub">What was asked in plain words and where it went. Each has its own trail.</p>
 ${view.requests.length ? `<ul class="notes">${view.requests.map((r) => `<li><a href="/ati/ref/${esc(r.ref)}">${esc(r.ref)}</a> · ${esc(String(r.at).slice(0, 16).replace("T", " "))} · ${esc(r.by)}: “${esc(r.text)}” — ${esc(r.went)}</li>`).join("")}</ul>` : '<p class="muted">No requests yet.</p>'}

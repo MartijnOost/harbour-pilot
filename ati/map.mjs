@@ -9,6 +9,8 @@
  * A part has two places since 31 December 2026: where the market is, and how you treat it (evolve.mjs). Where they differ the
  * map shows both, and "What would it take?" asks the opportunity agent for one step. Nobody drags a part.
  *
+ * The Genesis agents that work stand in the column Genesis (genesis.mjs); they are not in the file, because they come and go.
+ *
  * There is one set of each setting on the page. The map does not copy a card, it moves it: from the list under the map to
  * the place beside it, and back when something else is clicked. Without a script the list is all there is, and it works.
  */
@@ -52,12 +54,12 @@ export function cameSays(c) {
 }
 
 /** What the page draws: the file, with the state of each part. `facts`: per part what evolve.mjs says, and the market's place follows it. */
-export const mapView = ({ contract, rules = [], audit = [], now = new Date(), facts = {} }) => ({
-  parts: MAP.parts.map((p) => {
+export const mapView = ({ contract, rules = [], audit = [], now = new Date(), facts = {}, genesis = [] }) => ({
+  parts: [...MAP.parts.map((p) => {
     const f = Object.hasOwn(facts, p.id) ? facts[p.id] : null, moved = f && COLUMNS[f.market.column] !== columnOf(p)
     const q = moved ? { ...p, evolution: (f.market.column + 0.3) / 4 } : p
     return { ...q, state: stateOf(p, { contract, rules }), column: columnOf(q), ...(f ? { facts: f } : {}) }
-  }), links: MAP.links, asks: MAP.asks, came: cameAlong(audit, now),
+  }), ...genesis.map((g) => ({ ...g, state: "untouched", column: columnOf(g) }))], links: [...MAP.links, ...genesis.flatMap((g) => g.links.map((to) => [g.id, to]))], asks: MAP.asks, came: cameAlong(audit, now),
 })
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])

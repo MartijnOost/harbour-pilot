@@ -29,7 +29,9 @@ import { carryOut } from "./catalogue-change.mjs"
 import { look, picture, inLines } from "./system-picture.mjs"
 import { clients, AGENTS, shopFor } from "./clients.mjs"
 import { makeCustomers, WHO } from "./customers.mjs"
-import { makeJobs } from "./customer-jobs.mjs"
+import { makeJobs, visitLines } from "./customer-jobs.mjs"
+import { makeGenesis } from "./genesis.mjs"
+import { genesisPage, monitorPage } from "./genesis-page.mjs"
 import { customersPage, makeScore } from "./job-score.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
@@ -37,7 +39,7 @@ import { findContract } from "./spec-fetch.mjs"
 import { wordRuleChange, saveRuleProposal, openRuleProposals } from "./rule-change.mjs"
 import { makeAccess, makeDrafts } from "./visitor-access.mjs"
 import { recordUnplaced, unplacedAsked } from "./unplaced.mjs"
-import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, weigh, NONE } from "./opportunity.mjs"
+import { makeOpportunity, insideOf, firstQuestions, shopFacts, earlier, shown as shownSuggestion, weigh, NONE } from "./opportunity.mjs"
 import { makeOutside } from "./outside.mjs"
 import { makeSuggestions, suggestionsView, suggestionsPage } from "./suggestions.mjs"
 import { gate, stops } from "./gate.mjs"
@@ -1103,6 +1105,34 @@ const jobs = makeJobs({
   act: (v) => acts.add({ agent: "opportunity", did: `read a customer's visit for the job behind it · ${v.id}` }),
 })
 const score = makeScore({ file: process.env.JOB_SCORE_FILE || ownFile("job-score.json"), customers: customers.list, visits: customers.visits, of: jobs.of, check: (q) => opportunity.check(q), sure: () => cockpit.get().watch.sure, stopped: stop.on, log: say })
+/** What the opportunity agent found for a job that exists already (its suggestion carries the job's key). */
+const existsFor = (job) => { const id = `op-${createHash("sha256").update(`job:${job}`).digest("hex").slice(0, 10)}`, s = suggestions.find(id); return s ? [...shownSuggestion(s).exists, ...(s.outside?.found ?? []).map((f) => ({ label: f.site, how: f.says, url: f.url }))] : [] }
+/**
+ * Genesis agents: small helpers for one of those jobs, made by people and AI (genesis.mjs). They get what the shop shows
+ * and nothing else: no login, no key, no answer key of the made-up customers.
+ */
+const genesisShop = shopFor()
+const genesis = makeGenesis({
+  file: process.env.GENESIS_FILE || ownFile("genesis.json"), on: madeUp, stopped: stop.on, log: say, exists: existsFor, link: (id) => `${CONTROL_URL}/ati/genesis/${id}`,
+  jobs: () => { const sure = cockpit.get().watch.sure, visits = customers.visits(); return jobs.all().filter((j) => j.sure >= sure).map((j) => { const from = visits.filter((v) => jobs.of(v.id)?.job === j.id); return { ...j, words: [...new Set(from.flatMap((v) => jobs.of(v.id).words ?? []))].slice(0, 4), who: [...new Set(from.map((v) => v.customer))] } }).sort((a, b) => b.sure - a.sure) },
+  look: () => genesisShop.look(), customers: () => customers.list().map((c) => c.id),
+  visit: async (id, { hello, door, count }) => {
+    const v = await customers.tryOut(id, { hello, count, door: async ({ messages }) => ({ say: await door(messages.at(-1).text) }) })
+    return { did: `What the customer did then: ${visitLines({ ...v, did: v.did.filter((d) => !["ask", "pick"].includes(d.did)) }).join(" ")}` }
+  },
+  ask: async ({ agent, ...q }) => (agent === "genesis" ? await callModel({ agent: "genesis", ...q, max_tokens: 2500 }) : await callModel({ agent: "genesis-maker", ...q, max_tokens: 7000 })).text,
+  check: (q) => opportunity.check(q), tell: (m) => sendMail({ kind: "triage", ...m }),
+  act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
+})
+let genesisSaid = ""
+const genesisRound = async () => {
+  if (READING_OPEN) return
+  await genesis.round()
+  const line = genesis.line()
+  if (line !== genesisSaid) { genesisSaid = line; say(`Genesis agents: ${line}`) }
+}
+setTimeout(round(() => genesisRound()), Number(process.env.GENESIS_FIRST) || 2 * 60e3).unref()
+setInterval(round(() => genesisRound()), Number(process.env.GENESIS_EVERY) || 5 * 60e3).unref()
 const customersRound = async () => {
   if (READING_OPEN) return
   const before = score.line()
@@ -1434,7 +1464,7 @@ createServer(async (req, res) => {
       if (path === "/") { res.writeHead(302, { location: "/ati/control", "cache-control": "no-store" }); return res.end() }
       const tail = auditTail(200).filter((e) => !["tester", "sandbox"].includes(e.source))
       const tests = testsNow()
-      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: testsCount(tests), requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: earlier(ASSESSED_FILE).recommendations }, suggestions: READING_OPEN ? null : { waiting: suggestions.asked(), in_turn: suggestions.waiting(cockpit.get().watch.sure) } })
+      const view = controlView({ services: DESK_SERVICES, rules: rules.all(), settings: cockpit.get(), does: DOES, health: healthNow(), tests: testsCount(tests), requests: tail, explorer: outside?.runs.list() ?? null, stop: stop.view(), acts: acts.last(12).map((a) => shownAct(a, { names: !READING_OPEN })), copied: acts.copied(), visitors: { ...rolesAsked(ROLES_FILE), unplaced: unplacedAsked(UNPLACED_FILE), recommendations: earlier(ASSESSED_FILE).recommendations }, suggestions: READING_OPEN ? null : { waiting: suggestions.asked(), in_turn: suggestions.waiting(cockpit.get().watch.sure) }, genesis: READING_OPEN ? null : genesis.needs() })
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
@@ -1474,6 +1504,31 @@ createServer(async (req, res) => {
         "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
       })
       return res.end(customersPage(view, { style: DESK_STYLE }))
+    }
+    // The Genesis agents: the jobs that wait for a person, every agent, and the monitor of one (genesis-page.mjs).
+    if (req.method === "GET" && (path === "/ati/genesis" || path.startsWith("/ati/genesis/"))) {
+      const a = path === "/ati/genesis" ? null : genesis.find(path.slice("/ati/genesis/".length))
+      if (!a && path !== "/ati/genesis") return send(404, { error: "There is no such agent." })
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, a ?? { jobs: genesis.jobs(), agents: genesis.agents(), day: genesis.day() })
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
+    }
+    if (req.method === "POST" && ["/ati/genesis/make", "/ati/genesis/not", "/ati/genesis/again", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say"].includes(path)) {
+      if (limited(ip, "ge", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 4000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") ?? {} } catch { return send(400, { error: "Send it as JSON." }) }
+      const person = who(keyOf(req)), r = await genesis[path.slice("/ati/genesis/".length)](String(input.id ?? "").slice(0, 40), input, person)
+      if (r.did) byPerson(r.did, person)
+      return send(r.status, r.status === 200 ? { message: r.message, done: r.done ?? [], ...(r.say ? { say: r.say, held: r.held } : {}) } : { error: r.message })
     }
     if (req.method === "POST" && ["/ati/suggestions/answer", "/ati/suggestions/back"].includes(path)) {
       if (limited(ip, "ta", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
@@ -1619,7 +1674,7 @@ createServer(async (req, res) => {
     }
     // The cockpit. Whoever may read may look; only an expert (a named person of "cockpit") moves the sliders.
     if (req.method === "GET" && path === "/ati/cockpit") {
-      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT), facts: evolve.view() }), outside: !!outsideReader && !READING_OPEN }
+      const view = { settings: cockpit.get(), history: cockpit.history(), watchHistory: cockpit.watchHistory(), queues: teamQueues(), map: mapView({ contract, rules: confirmedRules(), audit: linesOf(AUDIT), facts: evolve.view(), genesis: genesis.onMap() }), outside: !!outsideReader && !READING_OPEN }
       if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, view)
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {

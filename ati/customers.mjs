@@ -72,7 +72,8 @@ export function makeCustomers({ file, list = loadCustomers(), shop, ask, door, o
     }).sort((a, b) => Date.parse(state.turns[a.id]?.at ?? 0) - Date.parse(state.turns[b.id]?.at ?? 0))
   }
 
-  async function visit(c) {
+  /** `over`: a try with a helper (genesis.mjs). It has its own door and its own count, and its order never reaches the shop. */
+  async function visit(c, over = null) {
     const at = now().toISOString(), id = `v-${hash(`${c.id}|${at}`).slice(0, 8)}`, most = c.spends ?? LIMITS.spends
     const { products, offers } = await shop.look()
     const did = [], talk = []
@@ -80,10 +81,11 @@ export function makeCustomers({ file, list = loadCustomers(), shop, ask, door, o
     const total = () => round(basket.reduce((n, i) => n + i.quantity * products.find((p) => p.title === i.title).price, 0))
     for (let step = 0; step < LIMITS.steps && !ended; step++) {
       const user = JSON.stringify({
-        situation: c.situation, the_shop_shows: products.map((p) => ({ title: p.title, kind: p.kind, price_in_euro: p.price })), offers_it_shows: offers,
+        situation: c.situation, the_shop_shows: products.map((p) => ({ title: p.title, kind: p.kind, price_in_euro: p.price })), offers_it_shows: offers, ...(over ? { a_helper_in_the_shop_says: over.hello } : {}),
         you_spend_at_most_in_euro: most, your_basket: basket, this_visit_so_far: did.map(lineOf),
         ...(asks >= LIMITS.asks ? { note: "You asked enough. Order or leave." } : step === LIMITS.steps - 1 ? { note: "Your time is up. Order or leave." } : {}),
       })
+      over?.count()
       const text = await ask(PLAY, user)
       let r = null
       try { r = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) } catch { /* said below */ }
@@ -100,16 +102,16 @@ export function makeCustomers({ file, list = loadCustomers(), shop, ask, door, o
         asks++
         const words = clip(plain(r.words), 400)
         talk.push({ who: "you", text: words })
-        const a = await door({ messages: [...talk], visit: id })
+        const a = await (over?.door ?? door)({ messages: [...talk], visit: id })
         talk.push({ who: "agent", text: a.say })
         did.push({ did: "ask", words, answer: clip(a.say, 500), ...(a.choices?.length ? { choices: a.choices.map((x) => x.label) } : {}), ids: a.choices })
       } else if (r?.do === "pick" && choices?.includes(r.choice)) {
-        const a = await door({ messages: talk.slice(0, -1), product: did.at(-1).ids.find((x) => x.label === r.choice).id, visit: id })
+        const a = await (over?.door ?? door)({ messages: talk.slice(0, -1), product: did.at(-1).ids.find((x) => x.label === r.choice).id, visit: id })
         talk.push({ who: "agent", text: a.say })
         did.push({ did: "pick", choice: r.choice, answer: clip(a.say, 500) })
       } else if (r?.do === "order" && basket.length) {
-        const o = await shop.order(basket, { id: c.id, name: c.name.split(",")[0] })
-        if (o.ok) { did.push({ did: "order", items: basket, total: total() }); act({ visit: id, lines: basket.length }); ended = "ordered" }
+        const o = over ? { ok: true } : await shop.order(basket, { id: c.id, name: c.name.split(",")[0] })
+        if (o.ok) { did.push({ did: "order", items: basket, total: total() }); if (!over) act({ visit: id, lines: basket.length }); ended = "ordered" }
         else did.push({ did: "note", note: `The order did not go through: ${clip(o.why, 120)}.` })
       } else if (r?.do === "leave") { thought = clip(r.thought, 240); ended = "left" }
       else did.push({ did: "note", note: "That was not possible. Choose one of the things you can do." })
@@ -126,6 +128,8 @@ export function makeCustomers({ file, list = loadCustomers(), shop, ask, door, o
     list: () => list,
     /** What the opportunity agent may see: what the shop could see. Not who it was, not the situation, not the thought on leaving. */
     traces: () => (on() ? state.visits : []).map(({ id, at, made_up, shelf, did, ended, basket }) => ({ id, at, made_up, shelf, did, ended, basket })),
+    /** A customer tries a helper. What they do there is not kept here: the opportunity agent reads no visit to a helper. */
+    tryOut: (id, over) => visit(list.find((c) => c.id === id), over),
     /** One customer comes, when one is due. Resolves to the visit, or null. */
     async round() {
       if (busy || unreadable || stopped() || !on()) return null
