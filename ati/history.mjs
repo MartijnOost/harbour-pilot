@@ -23,7 +23,7 @@ const count = (list, key) => list.reduce((all, x) => { const k = key(x); if (k) 
 export function systemHistory({ audit, health, questions = [], choices = {}, triage = [], now = new Date(), days = 30 } = {}) {
   const since = now - days * DAY
   const all = lines(audit).filter((r) => r.verdict && new Date(r.at) >= since)
-  const demand = all.filter((r) => !["tester", "sandbox"].includes(r.source))
+  const demand = all.filter((r) => !["tester", "sandbox"].includes(r.source) && !r.visit)
   const byAsk = new Map()
   for (const r of demand) {
     const a = asked(r).toLowerCase()

@@ -1,0 +1,57 @@
+{
+  "_about": "Harbour's made-up customers, each with a situation (ati/customers.mjs). Drafted by Claude and approved by Martijn on 1 January 2027; he may change or add. The one who plays a customer gets only `situation`; `spends` is the most this customer may spend in one visit, held by code (40 euro when it is not given). A change of a situation brings that customer back to the shop within the hour. The job behind a customer stands in customers-jobs.json and never here: a customer who is told the job says it out loud, and then finding it proves nothing.",
+  "customers": [
+    {
+      "id": "yasmine",
+      "name": "Yasmine",
+      "situation": "Friends come at seven, one can't eat gluten, and I work until six."
+    },
+    {
+      "id": "bart",
+      "name": "Bart",
+      "situation": "Two kids, €25 left, and I get paid on Friday. Three dinners to go.",
+      "spends": 25
+    },
+    {
+      "id": "greta",
+      "name": "Greta, 78",
+      "situation": "I broke my wrist and can't carry a bag. My daughter does my shopping, but she is away."
+    },
+    {
+      "id": "tom",
+      "name": "Tom",
+      "situation": "I live alone. Every week I throw out half a loaf and most of the yoghurt."
+    },
+    {
+      "id": "aisha",
+      "name": "Aisha",
+      "situation": "We want to eat less sugar at home, but I don't have time to read every label."
+    },
+    {
+      "id": "koen",
+      "name": "Koen",
+      "situation": "Every Monday I bring breakfast for twelve at work. I make the same list again each time.",
+      "spends": 80
+    },
+    {
+      "id": "lina",
+      "name": "Lina",
+      "situation": "My first place of my own. I can cook spaghetti, and that's it."
+    },
+    {
+      "id": "ruben",
+      "name": "Ruben",
+      "situation": "The coffee is finished. I want the same one again."
+    },
+    {
+      "id": "els",
+      "name": "Els",
+      "situation": "Pancakes on Sunday. I have flour, I need milk and eggs."
+    },
+    {
+      "id": "farid",
+      "name": "Farid",
+      "situation": "Spaghetti with tomatoes for two tonight. I know how to make it."
+    }
+  ]
+}

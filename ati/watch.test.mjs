@@ -88,7 +88,7 @@ test("the look back counts what happened here in the last 30 days, by what start
   const acts = [{ at: ago(2), agent: "asker", did: "wrote ticket PP-1", for: "Purchasing" }, { at: ago(2), agent: "code", did: "wrote ticket SHOP-25" }, { at: ago(2), agent: "code", did: "wrote ticket PP-2", ref: "H-AAAAAA" }, { at: ago(2), agent: "asker", did: "added to ticket PP-1" }, { at: ago(2), agent: "assessor", did: "wrote ticket PP-3" }]
   const given = { audit, unplaced, checks, answers: { ...said("old", "right"), ...said("new", "right"), ...said("aside", "wrong") }, acts }
   const r = lookBack(given, WATCH, NOW)
-  assert.deepEqual(r.lines.map((l) => [l.id, l.looks]), [["no_part", 2], ["rule", 1], ["again", 2], ["finding", 1], ["ticket", 2], ["outside", 0]])
+  assert.deepEqual(r.lines.map((l) => [l.id, l.looks]), [["no_part", 2], ["rule", 1], ["again", 2], ["finding", 1], ["ticket", 2], ["job", 0], ["outside", 0]])
   assert.equal(r.looks, 8)
   assert.deepEqual(line(r, "rule").examples, ["3 times: A promotion may give at most the maximum discount."])
   assert.deepEqual(line(r, "again").examples, ["4 times: “Which promotions run”", "3 times: “What is a campaign?”"])

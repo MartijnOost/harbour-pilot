@@ -33,6 +33,7 @@ export const STARTS = {
   again: "A question that keeps coming back",
   finding: "A finding that stays open for more than a week",
   ticket: "A new ticket, before anyone builds",
+  job: "A job customers try to get done, in what they asked and did",
   outside: "A new release or news from a source on the list, when it meets a fact inside",
 }
 export const SUBJECTS = { exists: "What already exists", laws: "New laws", offers: "Competitors' offers", prices: "Competitors' prices" }
@@ -170,14 +171,16 @@ const wordsOf = (text) => String(text).toLowerCase().replace(/[\s.!?]+/g, " ").t
  *   unplaced   the requests that found no service (unplaced.mjs)
  *   checks     the checks of the QA agent's last report, with the answers people gave
  *   acts       the log of acts, for the tickets
+ *   jobs       the jobs the agent found in customers' visits (customer-jobs.mjs, `events`)
+ * What was asked during such a visit is read there, as a whole, and starts no look of its own.
  * Returns for each kind a list of { key, short, says, times?, made_up?, quotes?, ref?, team?, ... }. The key stays the same for the
  * same thing, so the agent looks once.
  */
-export function eventsOf({ audit = [], unplaced = [], checks = [], answers = {}, acts = [] }, watch = WATCH, now = new Date()) {
+export function eventsOf({ audit = [], unplaced = [], checks = [], answers = {}, acts = [], jobs = [] }, watch = WATCH, now = new Date()) {
   const from = now.getTime() - DAYS * DAY
   const recent = (e) => Date.parse(e?.at) >= from && Date.parse(e.at) <= now.getTime()
   // The QA agent's own requests, try-outs, and what a person of the team sent on are no demand. Neither is what calls itself a test.
-  const asked = audit.filter((e) => recent(e) && e.verdict && typeof e.request?.text === "string" && !["tester", "sandbox", "team"].includes(e.source) && (watch.made_up || e.source !== "agent") && !TRIAL.test(e.request.text))
+  const asked = audit.filter((e) => recent(e) && !e.visit && e.verdict && typeof e.request?.text === "string" && !["tester", "sandbox", "team"].includes(e.source) && (watch.made_up || e.source !== "agent") && !TRIAL.test(e.request.text))
   const groups = (list, key) => { const m = new Map(); for (const e of list) { const k = key(e); if (k) m.set(k, [...(m.get(k) ?? []), e]) } return [...m.entries()].filter(([, l]) => l.length >= watch.times).sort((a, b) => b[1].length - a[1].length) }
   const words = (e) => wordsOf(e.request.text)
   const quotes = (list) => [...new Map(list.map((e) => [words(e), cut(e.request.text, 200)])).values()].slice(-4)
@@ -187,7 +190,7 @@ export function eventsOf({ audit = [], unplaced = [], checks = [], answers = {},
   const none = new Map()
   const miss = (text, more) => { const k = wordsOf(text); none.set(k, { key: `no_part:${hash(k)}`, short: `“${cut(text)}”`, says: "A request that no part of the system could take.", quotes: [cut(text, 200)], ...more }) }
   for (const e of asked.filter((e) => e.verdict === "escalate")) miss(e.request.text, { team: HOME, ref: e.ref ?? null, at: e.at, made_up: e.source === "agent" ? 1 : 0 })
-  for (const e of unplaced) if (recent(e) && e.request && KINDS[e.kind] && e.kind !== "unclear" && !TRIAL.test(e.request)) miss(String(e.request), { at: e.at, as: String(e.as ?? ""), request: String(e.request), ...(e.kind === "no-agent" && e.product ? { team: e.product } : {}) })
+  for (const e of unplaced) if (recent(e) && !e.visit && (watch.made_up || !e.made_up) && e.request && KINDS[e.kind] && e.kind !== "unclear" && !TRIAL.test(e.request)) miss(String(e.request), { at: e.at, as: String(e.as ?? ""), request: String(e.request), ...(e.made_up ? { made_up: 1 } : {}), ...(e.kind === "no-agent" && e.product ? { team: e.product } : {}) })
   return {
     no_part: [...none.values()],
     rule: groups(byRule, (e) => ruleIn(e.reason)).map(([rule, l]) => ({ key: `rule:${hash(rule)}`, short: `${l.length} times: ${cut(rule, 160)}`, says: `This rule sent requests back ${l.length} times in ${DAYS} days: ${cut(rule, 300)}`, team: HOME, ...about(l) })),
@@ -196,6 +199,7 @@ export function eventsOf({ audit = [], unplaced = [], checks = [], answers = {},
     finding: checks.filter((c) => stateOf(c, answers[c.id], now) === "to fix" && now - Date.parse(c.first_failed) > 7 * DAY).map((c) => ({ key: `finding:${hash(c.id)}`, short: cut(c.title), says: `A finding a person called right is open since ${String(c.first_failed).slice(0, 10)}.`, quotes: [cut(c.title, 200)], team: teamOf(c.owner), at: c.first_failed, ...(c.withheld ? { withheld: true } : {}) })),
     // A ticket for a rule or for a change that is made already starts nothing: nobody has to build it.
     ticket: acts.filter((a) => recent(a) && a.ok !== false && /^wrote ticket \S+/.test(a.did) && (["asker", "developer"].includes(a.agent) || (a.agent === "code" && a.ref))).map((a) => { const key = /^wrote ticket (\S+)/.exec(a.did)[1]; return { key: `ticket:${key}`, ticket: key, short: `${key}${a.for ? `, for ${cut(a.for, 60)}` : ""}`, says: `A new ticket, ${key}.`, at: a.at } }),
+    job: jobs.filter((e) => recent(e) && (watch.made_up || !e.made_up)),
     outside: [],
   }
 }

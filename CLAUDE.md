@@ -155,6 +155,15 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - Its address is set for the first Harbour only, in `ati/server.mjs`. The function knows that one server's key.
 - What it finds on law can be old: the date is the one the search gives, which can be the day a page changed.
 
+## Made-up customers and the jobs they try to get done (1 Jan 2027)
+- `ontology/customers.json` holds ten made-up customers with a situation, approved by Martijn. They can be swapped without code. `ontology/customers-jobs.json` is the answer key: the job behind each, or `null` for one who misses nothing. Only `ati/job-score.mjs` reads it. It never reaches the one who plays the customer, nor the opportunity agent, and neither does the outcome of a comparison (`ati/customers.test.mjs` holds this).
+- `ati/customers.mjs`: one visit each five minutes until all have come, then once a week, and at once when a situation changed. The model chooses, code carries out and holds the money, the steps and the questions. They ask through the door visitors use. They order as guests, so the shop has real orders of them, with `<id>.made-up@harbour.test`.
+- What they ask is marked (`visit`, `made_up`) in the log of requests and in `unplaced.jsonl`. It opens no ticket, mails nobody, is handed to no team, and counts nowhere as demand. A new reader of those logs leaves out lines with a `visit`.
+- `ati/customer-jobs.mjs`: the opportunity agent reads only what the shop could see (`traces`), and drafts the job. Code holds its quotes to the customer's words, letter for letter; the lowest of three answers of TypeSafe counts. A job above the bar on the card "What we watch" starts a look, as the start "A job customers try to get done".
+- `/ati/customers` (sign-in) lays draft and key next to each other. It shows that the agent works, never that real customers have this job; no text may say otherwise. The log of the relay gets one line with the outcome per customer.
+- Not on the guest copy. The switch for made-up customers on the card "What we watch" stops them.
+- `ati/jobs.test.mjs` is about the jobs on GitHub, not about these.
+
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.
 - While stopped, every address that takes something in is closed, except the list `PEOPLE` in `ati/stop.mjs`. A new address is closed by itself; opening it is a choice, and `ati/stop.test.mjs` names every one that is open.

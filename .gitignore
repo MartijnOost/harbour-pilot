@@ -26,6 +26,12 @@ ati/ontology-answers.json
 ati/code-findings.json
 ati/proposals.json
 ati/clients.json
+ati/customers.json
+ati/customers.json.new
+ati/customer-jobs.json
+ati/customer-jobs.json.new
+ati/job-score.json
+ati/job-score.json.new
 ati/dashboards.json
 ati/spec-checks.json
 ati/rule-proposals.json

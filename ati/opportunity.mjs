@@ -237,7 +237,7 @@ export function shopFacts(root = new URL("../backend/", import.meta.url)) {
 /** Whether every page a suggestion rests on was read again in the last day. One that rests on none always is. */
 export const fresh = (s, now) => !s.outside?.found?.length || now.getTime() - Date.parse(s.outside.again ?? 0) < DAY
 
-const FIRST = ["no_part", "ticket", "rule", "finding", "again"] // what nobody could take comes first
+const FIRST = ["job", "no_part", "ticket", "rule", "finding", "again"] // what customers try to get done comes first
 
 /**
  * The agent. `store` keeps what it asked and what was looked at (suggestions.mjs).
