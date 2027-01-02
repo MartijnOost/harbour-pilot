@@ -627,7 +627,7 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
         const a = {
           id: `g-${hash(`${id}|${at()}|${i.name}`)}`, job: id, reading: i.reading, job_says: storyOf(j.readings.find((r) => r.id === i.reading)), words: j.job.words, made_up: j.job.made_up, who: j.job.who, more_like: j.more_like, fewer_like: j.fewer_like,
           name: i.name, idea: i.idea, ...(i.against ? { against: i.against } : {}), state: "works", made: { at: at() }, since: at(), most: LIMITS.start, earned: 0, spent: { on: today(), today: 0, all: 0 },
-          versions: [{ n: 1, at: at(), hello: i.hello, way: i.way, thumbs: i.thumbs, last: 5 }], told: j.evidence.filter((e) => e.kind !== "web").slice(-5).map((e) => ({ at: e.at, by: e.by, text: e.says, read: true })), talks: [], refused: [],
+          versions: [{ n: 1, at: at(), hello: i.hello, way: i.way, thumbs: i.thumbs, last: 5 }], told: j.evidence.filter((e) => e.kind !== "web").slice(-5).map((e) => ({ at: e.at, by: e.by, text: e.says, evidence: e.id, read: true })), talks: [], refused: [],
         }
         place(a, `For one reading of a job: ${a.idea}`); act({ agent: a.id, did: "started by itself, for one reading of a job" }); return
       }
@@ -765,8 +765,17 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
     heard(id, { says, via }) {
       const j = openJobs()[id]
       if (!j) return wrong(409, "This job was closed in the meantime, so nothing was kept.")
-      j.evidence = [...j.evidence, { id: `e-${hash(`${id}|${at()}|${says}`)}`, at: at(), kind: "told", says: clip(says, 700), by: via === "alone" ? "an agent that asked" : "somebody who asked, with an agent beside them", readings: null }].slice(-READ.evidence); touch(j)
-      return kept({ status: 200, message: "It is kept with the job, without a name. The conversation itself is gone." })
+      const e = `e-${hash(`${id}|${at()}|${says}`)}`
+      j.evidence = [...j.evidence, { id: e, at: at(), kind: "told", says: clip(says, 700), by: via === "alone" ? "an agent that asked" : "somebody who asked, with an agent beside them", readings: null }].slice(-READ.evidence); touch(j)
+      return kept({ status: 200, message: "It is kept with the job, without a name. The conversation itself is gone.", evidence: e })
+    },
+    /** Somebody took back what they told, or its time is over: gone from the job, also a closed one, and from every agent that got it. */
+    forget(id, evidence) {
+      const j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null, e = j?.evidence.find((x) => x.id === evidence && x.kind === "told")
+      if (unreadable) return false
+      if (e) { j.evidence = j.evidence.filter((x) => x !== e); touch(j) }
+      for (const a of state.agents) a.told = a.told.filter((t) => t.evidence !== evidence)
+      return save()
     },
     /** A reading of a person's own. */
     reading(id, story = {}, person) {

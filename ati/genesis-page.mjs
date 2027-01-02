@@ -31,18 +31,19 @@ const CSS = `
 
 export const head = (title, sub, links) => `<header class="top"><div><span class="brand">${esc(title)}</span><span class="muted">${esc(sub)}</span></div>
 <div class="me"><span id="who" class="small soft">Not signed in.</span> ${links.map(([to, w]) => `<a class="small" href="${to}">${w}</a>`).join(" ")}</div></header>`
-export const page = (title, style, body, nonce, script) => `<!doctype html>
+/** `guest`: a page for somebody without a sign-in, so nobody is asked who they are. */
+export const page = (title, style, body, nonce, script, { guest = false } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} · Harbour</title><style>${style}${CSS}</style></head>
 <body><div class="page">${body}</div>
 <script nonce="${esc(nonce)}">
 (() => {
   const $ = (id) => document.getElementById(id);
-  const post = async (path, body) => { const r = await fetch("/ati/genesis/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null); return { ok: !!r && r.ok, j: r ? await r.json().catch(() => ({})) : { error: "The server did not answer. Look at the page again to see whether it was recorded." } }; };
+  const post = async (path, body) => { const r = await fetch("${guest ? "/ati/" : "/ati/genesis/"}" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null); return { ok: !!r && r.ok, j: r ? await r.json().catch(() => ({})) : { error: "The server did not answer. Look at the page again to see whether it was recorded." } }; };
   const tell = (said, kind, text) => { said.hidden = false; said.className = "said " + kind; said.textContent = text; };
-  // Who is here comes from the sign-in cookie, which only the server reads.
+${guest ? "" : `  // Who is here comes from the sign-in cookie, which only the server reads.
   fetch("/ati/desk/me", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).then((r) => r.ok ? r.json() : null).then((j) => { $("who").textContent = j && j.person ? "You are here as " + j.person.name + "." : "Not signed in."; }).catch(() => {});
-  // A button that changes something: it says what happens, and then what came of it.
+`}  // A button that changes something: it says what happens, and then what came of it.
   const press = async (b, said, doing, path, body) => {
     const was = b.textContent; b.disabled = true; b.textContent = doing; tell(said, "busy", "Asking the server…");
     const { ok, j } = await post(path, body);

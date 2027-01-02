@@ -47,6 +47,7 @@ const PEOPLE = [
   /^\/ati\/tests\//, // a person's answer on a failing test: no agent does anything for it
   /^\/ati\/suggestions\//, // the same: a ticket that follows from it waits until the agents start
   /^\/ati\/genesis\/(tell|reading|drop|plan|close|open|told|back|stop|start)$/, // what people say about the Genesis agents; talking with one (say) is closed
+  /^\/ati\/talk\/take-back$/, // somebody removes what they told; the conversation itself (talk) is closed
   /^\/ati\/triage\//, /^\/ati\/teams\/messages$/, // both end in triage.choose, which says itself that nothing is done
   /^\/ati\/mcp$/, // answers in its own form
   /^\/ati\/agent\/(access|draft|inbox)$/, /^\/ati\/dashboard$/, /^\/ati\/spec-fetch$/,
