@@ -1120,6 +1120,7 @@ const genesis = makeGenesis({
     const v = await customers.tryOut(id, { hello, count, door: async ({ messages }) => ({ say: await door(messages.at(-1).text) }) })
     return { did: `What the customer did then: ${visitLines({ ...v, did: v.did.filter((d) => !["ask", "pick"].includes(d.did)) }).join(" ")}` }
   },
+  outside: outsideReader && !READING_OPEN ? (words) => outsideReader.look({ words, far: 2, about: "people" }) : null,
   ask: async ({ agent, ...q }) => (agent === "genesis" ? await callModel({ agent: "genesis", ...q, max_tokens: 2500 }) : await callModel({ agent: "genesis-maker", ...q, max_tokens: 7000 })).text,
   check: (q) => opportunity.check(q), tell: (m) => sendMail({ kind: "triage", ...m }),
   act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
@@ -1517,7 +1518,7 @@ createServer(async (req, res) => {
       })
       return res.end(a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
     }
-    if (req.method === "POST" && ["/ati/genesis/make", "/ati/genesis/not", "/ati/genesis/again", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say"].includes(path)) {
+    if (req.method === "POST" && ["/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/close", "/ati/genesis/open", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say"].includes(path)) {
       if (limited(ip, "ge", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
       for await (const chunk of req) {

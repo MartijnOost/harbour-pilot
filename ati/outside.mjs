@@ -34,7 +34,8 @@ export function checkedFinding(f) {
 
 /**
  * @returns null when it is not connected, or
- *   look({ words, far, sources })   the findings of one matter, at most four
+ *   look({ words, far, sources })   the findings of one matter, at most four. With `about: "people"`: what people write
+ *                                   about a situation they are in, in place of what exists for it
  *   again({ url, sentence })        whether that sentence still stands on that page
  * Both throw: with `.stopped` while a person has stopped all agents, with `.limit` when today's searches are used up.
  */
@@ -49,10 +50,10 @@ export function makeOutside({ url, key, goOn = () => {}, fetchFn = fetch } = {})
     return json
   }
   return {
-    async look({ words, far, sources = [] }) {
+    async look({ words, far, sources = [], about }) {
       const wanted = generalWords(words)
       if (!wanted) throw new Error("the words are not general enough to go outside")
-      const j = await call({ action: "look", wanted, far, sources: sources.map(({ name, url, about }) => ({ name, url, about })) })
+      const j = await call({ action: "look", wanted, far, sources: sources.map(({ name, url, about }) => ({ name, url, about })), ...(about === "people" ? { about } : {}) })
       return (Array.isArray(j.findings) ? j.findings : []).slice(0, 4).map(checkedFinding).filter(Boolean)
     },
     again: async ({ url, sentence }) => (await call({ action: "again", url, quote: sentence })).holds === true,

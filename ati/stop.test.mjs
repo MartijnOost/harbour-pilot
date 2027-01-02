@@ -139,7 +139,7 @@ test("every address of the server that takes something in is closed, except the 
   // The addresses that only take a GET stand here too when their pattern lets them through; they change nothing.
   assert.deepEqual(open, [
     "/ati/agent/access", "/ati/agent/draft", "/ati/agent/inbox", "/ati/cockpit/replay", "/ati/cockpit/set", "/ati/cockpit/undo", "/ati/dashboard", "/ati/desk/choose", "/ati/desk/me",
-    "/ati/desk/rules/confirm", "/ati/desk/rules/propose", "/ati/desk/rules/withdraw", "/ati/genesis/again", "/ati/genesis/back", "/ati/genesis/make", "/ati/genesis/not", "/ati/genesis/start", "/ati/genesis/stop", "/ati/genesis/told", "/ati/mcp", "/ati/people/mail", "/ati/people/name", "/ati/people/role", "/ati/people/unname",
+    "/ati/desk/rules/confirm", "/ati/desk/rules/propose", "/ati/desk/rules/withdraw", "/ati/genesis/back", "/ati/genesis/close", "/ati/genesis/drop", "/ati/genesis/open", "/ati/genesis/plan", "/ati/genesis/reading", "/ati/genesis/start", "/ati/genesis/stop", "/ati/genesis/tell", "/ati/genesis/told", "/ati/mcp", "/ati/people/mail", "/ati/people/name", "/ati/people/role", "/ati/people/unname",
     "/ati/signin", "/ati/signin/as", "/ati/signin/ask", "/ati/signin/microsoft", "/ati/signin/microsoft/start", "/ati/signin/out", "/ati/signin/use", "/ati/spec-fetch", "/ati/stop", "/ati/suggestions/answer", "/ati/suggestions/back", "/ati/teams/messages",
     "/ati/tests/answer", "/ati/tests/back",
   ])

@@ -1,12 +1,14 @@
 /**
  * The pages of the Genesis agents (genesis.mjs; Martijn, 1 Jan 2027):
- *   /ati/genesis        the jobs that wait for a person, with three ideas to tick, and every agent that was made
+ *   /ati/genesis        each job with its two sides: how it can be read, with evidence, value and an interview plan, next to
+ *                       the agents that try something for it now (problem.mjs)
  *   /ati/genesis/<id>   the monitor of one agent: its job, its conversations, what it changed, its borders, a step back and a
  *                       stop. It follows what happens by itself, and people can talk with the agent there
  *
- * Everybody signed in with a role may look and talk. The team that owns the pages customers see makes, steps back and stops.
+ * Everybody signed in with a role may look and talk. The team that owns the pages customers see steers, steps back and stops.
  */
 import { BORDERS, LIMITS } from "./genesis.mjs"
+import { KNOWN, READ, VALUE } from "./problem.mjs"
 import { KINDS, NO, YES, outcome, steps } from "./trajectory.mjs"
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
@@ -18,7 +20,7 @@ const MADE_UP = "Found in what made-up customers said and did. It does not show 
 
 const CSS = `
 .item{display:block}.item h3{margin-bottom:8px}.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:6px 14px}.parts dt{color:#a3b0aa}.parts dd{margin:0;min-width:0;overflow-wrap:anywhere}.parts ul{margin:0}@media(max-width:640px){.parts{grid-template-columns:1fr}}
-.tick{display:flex;gap:10px;align-items:flex-start;min-height:32px;padding:4px 0}.tick input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:#4fd1a1}.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:12px;margin:12px 0}.idea{border:1px solid #26302c;border-radius:10px;padding:12px 14px;background:#171c1a}.idea .tick strong{font-size:15px}
+.sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr));gap:18px;margin:14px 0}.box{border:1px solid #26302c;border-radius:10px;padding:12px 14px;background:#171c1a;margin:0 0 10px}.box p{margin:6px 0}.sides h4,.box h4{margin:0 0 8px}.item details{margin:10px 0}.item summary{min-height:32px;cursor:pointer}select{display:block;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb}
 #live{margin-bottom:14px}input[type=text]{display:block;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb}.field{display:block;margin:12px 0 4px}.card+.card{margin-top:14px}
 .say{margin:0 0 8px;padding:8px 12px;border-radius:10px;max-width:46rem;border:1px solid #26302c;white-space:pre-wrap;overflow-wrap:anywhere}.say.it{background:#18241f;border-color:#2f5e49}.steps{list-style:none;margin:8px 0;padding:0}.step{margin:0 0 6px 12px;padding:2px 0 2px 12px;border-left:2px solid #2f5e49;font-size:14px;color:#a3b0aa;overflow-wrap:anywhere}.step.bad{border-color:#c98a2b}.k{color:#a3b0aa;font-size:13px}.talk{border-top:1px solid #26302c;padding:14px 0}.talk:first-child{border:0;padding-top:0}.marks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar{height:8px;border-radius:4px;background:#222a27;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:#4fd1a1}.needs{border-color:#8a6d2b}`
 
@@ -49,62 +51,83 @@ ${script}
 
 // ---- The jobs and the agents -----------------------------------------------------------------------
 
-function jobHtml(id, j, exists) {
-  const k = esc(id)
-  return `<article class="item" id="j-${k}"><div class="meta">${pill("amber", "Waits for you")}<span class="muted">TypeSafe is ${Math.round(j.job.sure * 100)}% sure that the visit shows this job</span></div>
-<h3>${esc(j.job.says)}</h3>
+const held = (p) => (p >= YES ? ["green", "yes"] : p <= NO ? ["amber", "no"] : ["grey", "not clear"])
+const field = (id, label, value = "", most = 300) => `<label class="field small" for="${id}">${label}</label><input type="text" id="${id}" maxlength="${most}" value="${esc(value)}">`
+const button = (what, id, words, plain = true) => `<button class="btn${plain ? " plain" : ""}" type="button" data-do="${what}" data-id="${id}">${words}</button>`
+
+function readingHtml(j, r, n) {
+  const mine = (s) => j.evidence.filter((e) => e.readings?.[r.id] === s), item = (e) => `<li>${e.kind === "web" ? `${esc(e.says)} <a href="${esc(e.url)}" rel="noopener noreferrer">${esc(e.site)}</a>` : `“${esc(e.says)}” <span class="muted">A real person, told by ${esc(e.by)}</span>`}</li>`
+  const t = r.trials, list = (title, l) => (l.length ? `<p class="small"><strong>${title}</strong></p><ul class="notes small">${l.map(item).join("")}</ul>` : "")
+  return `<div class="box"><p><span class="muted small">Reading ${n}</span> ${pill(r.known > 1 ? "green" : "grey", KNOWN[r.known])}${j.turn.includes(r.id) ? ` ${pill("green", "Being tried")}` : ""}</p>
+<p><strong>${esc(r.says)}</strong></p>${r.by || r.why ? `<p class="small muted">${r.by ? `Added by ${esc(r.by)}.` : esc(r.why)}</p>` : ""}
+${r.value ? `<p class="marks">${Object.entries(VALUE).map(([k, w]) => pill(held(r.value.marks[k])[0], `${w}: ${held(r.value.marks[k])[1]}`)).join(" ")}</p>` : ""}
+${list("For", mine(1))}${list("Against", mine(-1))}
+<p class="small muted">${t.agents ? `${count(t.agents, "agent", "agents")} tried it: ${t.helped} of ${t.talks} ${t.talks === 1 ? "conversation" : "conversations"} helped. These are mostly made-up customers, so they prove nothing about the job.` : "No agent tried it yet."}</p></div>`
+}
+function planHtml(k, p) {
+  if (!p) return "<p class=\"small muted\">The interview plan is being drafted.</p>"
+  return `<details><summary><strong>Interview plan</strong> <span class="muted small">${p.by ? `as ${esc(p.by)} set it` : "drafted by AI, yours to change"}</span></summary>
+<p class="small">“${esc(p.opening)}”</p><p class="small muted">Begin with ${count(p.number, "interview", "interviews")}. Ask about one time that really happened, step by step back to the first thought. Do not show a solution.</p>
+${field(`p-topic-${k}`, "Topic", p.topic)}${field(`p-opening-${k}`, "Opening question", p.opening)}${field(`p-people-${k}`, "Who to talk to", p.people)}${field(`p-others-${k}`, "And who may show that it is no job", p.others)}${field(`p-number-${k}`, "How many interviews to begin with", p.number, 2)}
+<label class="field small" for="p-listen-${k}">What to listen for: what pushed them, what attracted them, what worried them, which habit held them back</label><textarea id="p-listen-${k}" rows="4" maxlength="900">${esc(p.listen_for.join("\n"))}</textarea>
+${field(`p-wrong-${k}`, "What would prove us wrong", p.wrong_if)}<div class="acts">${button("plan", k, "Keep my changes")}</div></details>`
+}
+function jobHtml(j, exists, g) {
+  const k = esc(j.id), open = j.readings.filter((r) => r.open), gone = j.readings.filter((r) => !r.open), works = j.agents.filter((a) => a.state === "works"), stopped = j.agents.filter((a) => a.state !== "works").reverse()
+  const loose = j.evidence.filter((e) => e.kind === "web" && e.readings && !Object.keys(e.readings).length)
+  return `<article class="item" id="j-${k}"><div class="meta">${pill(j.known > 1 ? "green" : "amber", KNOWN[j.known])}<span class="muted">Today: ${j.used} calls, its share is ${j.share}</span></div>
+<h3>${esc(j.readings[0].says)}</h3>
 <dl class="parts"><dt>In the way</dt><dd>${esc(j.job.in_the_way)}</dd><dt>The customer's words</dt><dd>${j.job.words.length ? j.job.words.map((w) => `“${esc(w)}”`).join("<br>") : "None: it rests on what the customer did."}${j.job.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>
-<dt>What exists already</dt><dd>${exists.length ? `<ul class="notes">${exists.map((x) => `<li>${esc(x.how)} <a href="${esc(x.url)}" rel="noopener noreferrer">${esc(x.label)}</a></li>`).join("")}</ul>` : "The opportunity agent found nothing that does this."}</dd>
-<dt>More visits like</dt><dd>${esc(j.more_like)}</dd><dt>Fewer visits like</dt><dd>${esc(j.fewer_like)}</dd>${j.told.length ? `<dt>What people told</dt><dd>${j.told.map((t) => `“${esc(t.text)}” <span class="muted">${esc(t.by)}</span>`).join("<br>")}</dd>` : ""}</dl>
-${j.job.story ? `<label class="field" for="o-${k}"><strong>So I can …</strong> This is what the customer is really after. AI reads it from the visit, so put it in better words if you know better.</label><input type="text" id="o-${k}" maxlength="180" value="${esc(j.job.story.so.replace(/^I can /, ""))}">` : ""}
-<p><strong>Is this a real job? Then tick the ideas to try, and the rules of thumb they start with.</strong></p>
-<div class="ideas">${j.ideas.map((i, n) => `<div class="idea"><label class="tick"><input type="checkbox" id="i-${k}-${n}" data-job="${k}" data-idea="${n}" checked><strong>${esc(i.name)}</strong></label>
-<p>${esc(i.idea)}</p>${i.against ? `<p class="small"><span class="muted">Against the others: </span>${esc(i.against)}</p>` : ""}<p class="small"><span class="muted">It says first: </span>“${esc(i.hello)}”</p>
-${i.thumbs.map((t) => `<label class="tick small"><input type="checkbox" id="t-${k}-${n}-${esc(t.id)}" data-job="${k}" data-of="${n}" data-thumb="${esc(t.id)}" checked><span>${esc(t.rule)}</span></label>`).join("\n")}</div>`).join("\n")}</div>
-<label class="field" for="s-${k}">A real case: what did a customer try, and how did it go? (may stay empty)</label><textarea id="s-${k}" rows="2" maxlength="500"></textarea>
-<label class="field" for="r-${k}">A rule of thumb of your own, for all of them (may stay empty)</label><input type="text" id="r-${k}" maxlength="140">
-<div class="acts"><button class="btn" type="button" data-do="make" data-id="${k}" data-seen="${esc(j.at)}">Real job: make these</button> <button class="btn plain" type="button" data-do="again" data-id="${k}">Draft three other ideas</button> <button class="btn plain" type="button" data-do="not" data-id="${k}">No real job</button></div>
+<dt>What exists already</dt><dd>${exists.length ? `<ul class="notes">${exists.map((x) => `<li>${esc(x.how)} <a href="${esc(x.url)}" rel="noopener noreferrer">${esc(x.label)}</a></li>`).join("")}</ul>` : "The opportunity agent found nothing that does this."}</dd></dl>
+<div class="sides"><section><h4>The problem: what are customers really after?</h4>
+${open.map((r, i) => readingHtml(j, r, i + 1)).join("\n")}
+<div class="box"><p><strong>There is no job here.</strong></p><p class="small muted">This one always stays on the list. ${j.known > 1 ? "Real people told about the problem, which speaks against it." : "No real person has told about the problem yet, so it may still be true."}</p></div>
+${loose.length ? `<details><summary class="small">Found on the web, fits none of these: ${loose.length}</summary><p class="small muted">It may point to another job.</p><ul class="notes small">${loose.map((e) => `<li>${esc(e.says)} <a href="${esc(e.url)}" rel="noopener noreferrer">${esc(e.site)}</a></li>`).join("")}</ul></details>` : ""}
+${gone.length ? `<details><summary class="small">Dropped readings: ${gone.length}</summary><ul class="notes small">${gone.map((r) => `<li>${esc(r.says)} <span class="muted">${esc(r.closed)}</span></li>`).join("")}</ul></details>` : ""}
+${planHtml(k, j.plan)}</section>
+<section><h4>The solutions: what is being tried now?</h4>
+${works.length ? works.map((a) => agentHtml(a, g, open.findIndex((r) => r.id === a.reading) + 1)).join("\n") : '<p class="small muted">None yet. Ideas start by themselves, within minutes after there is a second reading.</p>'}
+${stopped.length ? `<details><summary class="small">Tried and stopped: ${stopped.length}</summary>${stopped.slice(0, 12).map((a) => agentHtml(a, g)).join("\n")}</details>` : ""}
+<p class="small muted">Before an idea may meet real customers, real people have to tell about the problem, and you have to say yes.</p></section></div>
+<details><summary><strong>Tell what a real person said</strong></summary>
+<label class="field small" for="e-of-${k}">About which reading</label><select id="e-of-${k}">${open.map((r) => `<option value="${esc(r.id)}">${esc(r.says)}</option>`).join("")}</select>
+<label class="field small" for="e-side-${k}">It speaks</label><select id="e-side-${k}"><option value="for">for this reading</option><option value="against">against this reading</option></select>
+<label class="field small" for="e-says-${k}">What did they do or say, the last time it happened? Your own experience counts too. Leave out names.</label><textarea id="e-says-${k}" rows="3" maxlength="500"></textarea>
+<div class="acts">${button("tell", k, "Tell it", false)}</div></details>
+<details><summary><strong>Add or drop a reading</strong></summary>${field(`n-when-${k}`, "When …", "", 200)}${field(`n-want-${k}`, "I want to …", "", 200)}${field(`n-so-${k}`, "So I can …", "", 200)}<div class="acts">${button("reading", k, "Add this reading")}</div>
+${open.length > READ.least ? `<label class="field small" for="d-of-${k}">Drop</label><select id="d-of-${k}">${open.map((r) => `<option value="${esc(r.id)}">${esc(r.says)}</option>`).join("")}</select>${field(`d-why-${k}`, "Why", "", 300)}<div class="acts">${button("drop", k, "Drop this reading")}</div>` : `<p class="small muted">At least ${READ.least} readings stay open, so none can be dropped now.</p>`}</details>
+<details><summary><strong>Close this job</strong></summary>${field(`c-why-${k}`, "Why", "", 300)}<div class="acts">${button("close", k, "Close this job")}</div></details>
 <p id="said-${k}" class="said" role="status" hidden></p></article>`
 }
-function agentHtml(a, g) {
+function agentHtml(a, g, bets = 0) {
   const v = g.version(a), talked = a.talks.filter((t) => t.lines.length)
-  return `<article class="item" id="a-${esc(a.id)}"><div class="meta">${pill(...STATE[a.state])}<span class="muted">Version ${v.n}</span></div>
-<h3><a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a></h3><p>${esc(a.idea)}</p><p class="small"><span class="muted">The job: </span>${esc(a.job_says)}</p>
-<p class="small muted">${count(talked.length, "conversation", "conversations")} · version ${v.n}: ${esc(g.went(a, v.n))} · ${a.spent.all} of ${a.most} calls used</p>${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p class="small">${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}.` : "It stopped by itself."} ${esc(a.stopped.why)}</p>` : ""}</article>`
+  return `<div class="box" id="a-${esc(a.id)}"><p>${pill(...STATE[a.state])} <span class="muted small">Version ${v.n}</span></p>
+<p><strong><a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a></strong></p><p>${esc(a.idea)}</p>${a.against ? `<p class="small"><span class="muted">Against the others: </span>${esc(a.against)}</p>` : ""}<p class="small"><span class="muted">It bets on${bets ? ` reading ${bets}` : ""}: </span>${esc(a.job_says)}</p>
+<p class="small muted">${count(talked.length, "conversation", "conversations")} · version ${v.n}: ${esc(g.went(a, v.n))} · ${a.spent.all} of ${a.most} calls used</p>${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p class="small">${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}.` : "It stopped by itself."} ${esc(a.stopped.why)}</p>` : ""}</div>`
 }
 
 export function genesisPage(g, { style = "", nonce = "", works = true, on = true, exists = () => [] } = {}) {
-  const jobs = Object.entries(g.jobs()), open = jobs.filter(([, j]) => j.state === "ready"), busy = jobs.filter(([, j]) => j.state === "again").length, no = jobs.filter(([, j]) => j.state === "no")
-  const agents = [...g.agents()].sort((a, b) => (a.state === b.state ? 0 : a.state === "works" ? -1 : 1)), working = agents.filter((a) => a.state === "works").length, day = g.day()
-  const title = open.length ? `${count(open.length, "job waits", "jobs wait")} for you` : working ? `${count(working, "Genesis agent works", "Genesis agents work")}` : "No Genesis agent works"
-  return page("Genesis agents", style, `${head("Genesis agents", "Harbour · small helpers for one job, made by people and AI", [["/ati/control", "Control room"], ["/ati/customers", "Made-up customers"], ["/ati/cockpit", "The map"], ["/ati/signin?to=/ati/genesis", "Sign in or out"]])}
-<section class="card agent"><p class="label">Try small, learn all the time</p><h1>${title}</h1>
-<p class="soft">The opportunity agent finds a job that customers try to get done. AI drafts three ideas for it, and the third goes against the other two. You say whether the job is real and which ideas are tried. Each becomes a small agent that learns from every conversation. It changes itself, never its borders.</p>
+  const jobs = Object.keys(g.jobs()).map(g.view), open = jobs.filter((j) => j.state === "open"), closed = jobs.filter((j) => j.state === "closed"), day = g.day(), working = g.needs().works
+  const title = open.length ? `${count(open.length, "job is", "jobs are")} open, ${count(working, "agent works", "agents work")}` : "No job is open"
+  return page("Genesis agents", style, `${head("Genesis agents", "Harbour · small helpers for one job of customers", [["/ati/control", "Control room"], ["/ati/customers", "Made-up customers"], ["/ati/cockpit", "The map"], ["/ati/signin?to=/ati/genesis", "Sign in or out"]])}
+<section class="card agent"><p class="label">Problem and solution, side by side</p><h1>${title}</h1>
+<p class="soft">Agents work on both sides of a job at the same time. On one side they keep asking what customers are really after. On the other, small agents try something and learn from every conversation. Each side changes the other, and you steer at any moment.</p>
 ${works ? on ? "" : "<p><strong>They do not work at the moment:</strong> the card “What we watch” does not count the made-up customers.</p>" : "<p>On this copy the Genesis agents do not work.</p>"}${g.broken() ? "<p><strong>The file with the Genesis agents cannot be read, so none of them works.</strong></p>" : ""}
-<p class="small muted">Today: ${day.calls} of at most ${day.most} calls to the model for all of them together.${busy ? " Other ideas for a job are being drafted." : ""}</p></section>
-<section class="card"><h2>Make them together</h2><p class="sub">Best done by somebody who knows the customer and somebody who owns this part of the shop. Nothing starts before your yes.</p>
-${open.length ? `<div class="items">\n${open.map(([id, j]) => jobHtml(id, j, exists(id))).join("\n")}\n</div>` : '<p class="muted">No job waits at the moment.</p>'}</section>
-<section class="card"><h2>The agents</h2><p class="sub">Open one to see its conversations and what it changed, to talk with it, to step back or to stop it.</p>
-${agents.length ? `<div class="items">\n${agents.map((a) => agentHtml(a, g)).join("\n")}\n</div>` : '<p class="muted">None was made yet.</p>'}</section>
-${no.length ? `<section class="card"><h2>No real job</h2><ul class="notes">${no.map(([, j]) => `<li>${esc(j.job.says)} <span class="muted">${esc(j.by)}${j.reason ? `: ${esc(j.reason)}` : ""}</span></li>`).join("")}</ul></section>` : ""}`, nonce, `
-  const DOING = { make: "Making them…", again: "Asking…", not: "Recording…" };
+<p class="small muted">Today: ${day.calls} of at most ${day.most} calls to the model for all of them together. Every open job gets the same share. TypeSafe answers four questions on what a job is worth to people; the answers are there to read, and steer nothing.</p></section>
+${open.length ? open.map((j) => `<section class="card">${jobHtml(j, exists(j.id), g)}</section>`).join("\n") : '<section class="card"><p class="muted">The opportunity agent opens a job when it is sure enough that customers try to get it done.</p></section>'}
+${closed.length ? `<section class="card"><h2>Closed jobs</h2>${closed.map((j) => { const k = esc(j.id); return `<div class="box"><p>${esc(j.readings[0].says)} <span class="muted">${esc(j.closed.by)}${j.closed.why ? `: ${esc(j.closed.why)}` : ""}</span></p>${j.agents.length ? `<p class="small muted">${count(j.agents.length, "agent was", "agents were")} tried: ${j.agents.map((a) => `<a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a>`).join(", ")}</p>` : ""}<div class="acts">${button("open", k, "Open it again")}</div><p id="said-${k}" class="said" role="status" hidden></p></div>` }).join("\n")}</section>` : ""}`, nonce, `
+  const DOING = { tell: "Telling…", reading: "Adding…", drop: "Dropping…", plan: "Keeping…", close: "Closing…", open: "Opening…" };
+  const FIELDS = { tell: { reading: "e-of-", side: "e-side-", story: "e-says-" }, reading: { when: "n-when-", want: "n-want-", so: "n-so-" }, drop: { reading: "d-of-", reason: "d-why-" }, plan: { topic: "p-topic-", opening: "p-opening-", people: "p-people-", others: "p-others-", number: "p-number-", listen_for: "p-listen-", wrong_if: "p-wrong-" }, close: { reason: "c-why-" }, open: {} };
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-do]"); if (!b) return;
-    const id = b.dataset.id, what = b.dataset.do, said = $("said-" + id), body = { id };
-    if (what === "make") {
-      body.seen = b.dataset.seen; body.so = $("o-" + id) ? $("o-" + id).value : ""; body.ideas = {}; body.rule = $("r-" + id).value;
-      document.querySelectorAll('input[data-job="' + id + '"][data-idea]').forEach((x) => { if (x.checked) body.ideas[x.dataset.idea] = []; });
-      document.querySelectorAll('input[data-job="' + id + '"][data-thumb]').forEach((x) => { if (x.checked && body.ideas[x.dataset.of]) body.ideas[x.dataset.of].push(x.dataset.thumb); });
-      if (!Object.keys(body.ideas).length) { tell(said, "no", "Tick at least one idea, or say that this is no real job."); return; }
-    }
-    body[what === "not" ? "reason" : "story"] = $("s-" + id).value;
-    if (await press(b, said, DOING[what], what, body)) setTimeout(() => location.reload(), 2500);
+    const id = b.dataset.id, what = b.dataset.do, body = { id };
+    for (const [k, at] of Object.entries(FIELDS[what])) body[k] = $(at + id).value;
+    if (await press(b, $("said-" + id), DOING[what], what, body)) setTimeout(() => location.reload(), 2500);
   });`)
 }
 
 // ---- The monitor -----------------------------------------------------------------------------------
 
-const held = (p) => (p >= YES ? ["green", "yes"] : p <= NO ? ["amber", "no"] : ["grey", "not clear"])
 const SAID = ["shown", "message", "answer", "recovery", "fallback"]
 function talkHtml(t, a) {
   const rule = (k) => a.versions.flatMap((v) => v.thumbs).findLast((x) => x.id === k)?.rule ?? k
@@ -117,7 +140,7 @@ function changeHtml(a, v, i, g) {
   const was = a.versions[i - 1]
   const before = !was ? "" : was.hello !== v.hello ? was.hello : was.way !== v.way ? was.way : was.thumbs.filter((t) => !v.thumbs.some((x) => x.id === t.id)).map((t) => t.rule).join(" ")
   const after = !was ? "" : was.hello !== v.hello ? v.hello : was.way !== v.way ? v.way : v.thumbs.filter((t) => !was.thumbs.some((x) => x.id === t.id)).map((t) => t.rule).join(" ")
-  return `<li><strong>Version ${v.n}</strong> <span class="muted">${when(v.at)} · ${v.by ? esc(v.by) : "by itself, after its tests passed"} · ${esc(g.went(a, v.n))}</span><br>${v.what ? `Changed ${esc(v.what)}. ${esc(v.why)}${v.from ? ` <span class="muted">It comes from ${v.from.step ? `step ${v.from.step} of a conversation: “${esc(v.from.text)}”` : "what people told it."}</span>` : ""}` : "As it was made."}${before || after ? `<br><span class="muted">Before: </span>${esc(before || "nothing")}<br><span class="muted">After: </span>${esc(after || "nothing")}` : ""}</li>`
+  return `<li><strong>Version ${v.n}</strong> <span class="muted">${when(v.at)} · ${v.by ? esc(v.by) : i ? "by itself, after its tests passed" : "drafted by AI"} · ${esc(g.went(a, v.n))}</span><br>${v.what ? `Changed ${esc(v.what)}. ${esc(v.why)}${v.from ? ` <span class="muted">It comes from ${v.from.step ? `step ${v.from.step} of a conversation: “${esc(v.from.text)}”` : "what people told it."}</span>` : ""}` : "As it was made."}${before || after ? `<br><span class="muted">Before: </span>${esc(before || "nothing")}<br><span class="muted">After: </span>${esc(after || "nothing")}` : ""}</li>`
 }
 
 /** What changes while you look: the page asks for it again and puts it in place. */
@@ -127,8 +150,8 @@ function liveHtml(a, g) {
   const today = a.spent.on === new Date().toISOString().slice(0, 10) ? a.spent.today : 0
   return `<section class="card agent${a.needs ? " needs" : ""}"><p class="label">${esc(STATE[a.state][1])} · version ${v.n}</p><h1>${esc(a.name)}</h1><p class="soft">${esc(a.idea)}</p>
 ${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p><strong>${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}` : "It stopped by itself"}</strong>, ${when(a.stopped.at)}. ${esc(a.stopped.why)}</p>` : ""}</section>
-<section class="card"><h2>The job</h2><p class="rule">${esc(a.job_says)}</p>
-<dl class="parts"><dt>It rests on</dt><dd>${a.words.length ? a.words.map((w) => `“${esc(w)}”`).join("<br>") : "What a customer did."}${a.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>${a.against ? `<dt>Against the others</dt><dd>${esc(a.against)}</dd>` : ""}<dt>More visits like</dt><dd>${esc(a.more_like)}</dd><dt>Fewer visits like</dt><dd>${esc(a.fewer_like)}</dd><dt>Made by</dt><dd>${esc(a.made.by)}, with AI, ${when(a.made.at)}</dd>${a.told.length ? `<dt>What people told it</dt><dd>${a.told.map((t) => `“${esc(t.text)}” <span class="muted">${esc(t.by)}</span>`).join("<br>")}</dd>` : ""}</dl></section>
+<section class="card"><h2>The reading it bets on</h2><p class="rule">${esc(a.job_says)}</p>
+<dl class="parts"><dt>It rests on</dt><dd>${a.words.length ? a.words.map((w) => `“${esc(w)}”`).join("<br>") : "What a customer did."}${a.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>${a.against ? `<dt>Against the others</dt><dd>${esc(a.against)}</dd>` : ""}<dt>More visits like</dt><dd>${esc(a.more_like)}</dd><dt>Fewer visits like</dt><dd>${esc(a.fewer_like)}</dd><dt>Started</dt><dd>By itself, ${when(a.made.at)}</dd>${a.told.length ? `<dt>What people told it</dt><dd>${a.told.map((t) => `“${esc(t.text)}” <span class="muted">${esc(t.by)}</span>`).join("<br>")}</dd>` : ""}</dl></section>
 <section class="card"><h2>How it works now</h2><dl class="parts"><dt>It says first</dt><dd>“${esc(v.hello)}”</dd><dt>Its way of working</dt><dd>${esc(v.way)}</dd><dt>Rules of thumb</dt><dd><ul class="notes">${v.thumbs.map((t) => `<li>${esc(t.rule)} <span class="muted">· ${kept(t.id)}</span><br><span class="muted small">The check: ${esc(t.check)}</span></li>`).join("")}</ul></dd></dl></section>
 <section class="card"><h2>Its borders</h2><p class="sub">It cannot change these.</p><ul class="notes">${BORDERS.map((b) => `<li>${esc(b)}</li>`).join("")}<li>At most ${LIMITS.day} calls to the model a day, and ${a.most} in all.</li></ul>
 <p class="small">Used: ${a.spent.all} of ${a.most} in all, ${today} of ${LIMITS.day} today. What its made-up customers cost is in it.</p><div class="bar"><i style="width:${Math.min(100, Math.round(100 * a.spent.all / a.most))}%"></i></div></section>
