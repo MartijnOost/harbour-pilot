@@ -16,7 +16,7 @@ import { runPage } from "./page-harness.mjs"
 const NOW = new Date("2027-01-02T10:00:00Z"), DAY = 864e5
 const says = (o) => JSON.stringify(o)
 const SHELF = { products: [{ title: "Pasta", kind: "500 g", price: 1.1 }, { title: "Dark chocolate 72% 100g", kind: "Pantry", price: 2.2 }], offers: [] }
-const JOB = { id: "job-1", when: "my son eats no gluten", want: "to cook one meal for all", so: "nobody feels left out", in_the_way: "No help came.", sure: 0.9, words: ["What can my son eat?"], made_up: true, who: ["ann"] }
+const JOB = { id: "job-1", when: "my son eats no gluten", want: "to cook one meal for all", so: "I can sit down with everybody", in_the_way: "No help came.", sure: 0.9, words: ["What can my son eat?"], made_up: true, who: ["ann"] }
 const thumb = (n) => ({ rule: `Start from the guests ${n}`, check: `Did the helper ask who eats along ${n}?` })
 const idea = (n, over = {}) => ({ name: `Idea ${n}`, idea: `It helps in another way, ${n}.`, against: n === 3 ? "It cooks nothing at all." : "", hello: "Tell me who eats along.", way: "Ask who eats along, then suggest one dish.", thumbs: [thumb(1), thumb(2)], ...over })
 const DRAFT = { more_like: "One meal for all.", fewer_like: "Two dishes.", ideas: [idea(1), idea(2), idea(3)] }
@@ -288,7 +288,7 @@ test("the pages show words as text, and every click shows", async () => {
     const b = page.el("", { props: { textContent: "Go", dataset: { do: what, id: "job-1" } }, closest: { "button[data-do]": "self" } }), said = page.$("said-job-1")
     if (what === "make") { boxes[0].checked = false; await page.clickOn(b); assert.match(said.textContent, /Tick at least one/); boxes[0].checked = true }
     assert.equal(await press(page, () => page.clickOn(b), said, how, `${what} ${how}`), how === "ok" ? "said ok" : "said no")
-    assert.deepEqual(page.calls.at(-1), [`/ati/genesis/${what}`, what === "make" ? { id: "job-1", ideas: { 0: ["t1"] }, rule: "", story: "A case." } : what === "not" ? { id: "job-1", reason: "A case." } : { id: "job-1", story: "A case." }])
+    assert.deepEqual(page.calls.at(-1), [`/ati/genesis/${what}`, what === "make" ? { id: "job-1", ideas: { 0: ["t1"] }, rule: "", so: "", story: "A case." } : what === "not" ? { id: "job-1", reason: "A case." } : { id: "job-1", story: "A case." }])
   }
   w.g.make("job-1", { ideas: ALL }, anna); await w.g.round(); await w.g.round()
   const a = w.g.agents()[0]
@@ -309,4 +309,25 @@ test("the pages show words as text, and every click shows", async () => {
     if (how !== "ok") assert.equal(cls, "said no", id)
     if (id === "send" && how === "ok") assert.deepEqual(page.$("talk").children.map((x) => x.textContent), ["Hello", "Hello you."])
   }
+})
+
+test("the end of the story is what counts: a person puts it in better words, and the agents work for that", async () => {
+  const w = world(); await w.g.round()
+  const at = w.g.jobs()["job-1"].at, html = genesisPage(w.g)
+  assert.match(html, /id="o-job-1" maxlength="180" value="sit down with everybody"/); assert.match(html, /AI reads it from the visit/); assert.match(html, new RegExp(`data-seen="${at}"`))
+  assert.equal(w.g.make("job-1", { ideas: ALL, so: "rest" }, anna).status, 400)
+  assert.equal(w.g.make("job-1", { ideas: ALL, seen: at, so: "so I can enjoy my own party." }, anna).status, 200)
+  assert.equal(w.g.agents()[0].job_says, "When my son eats no gluten, I want to cook one meal for all, so I can enjoy my own party.")
+})
+
+test("a story that changed gets new ideas, and an old page cannot tick them", async () => {
+  const w = world(); await w.g.round()
+  const old = w.g.jobs()["job-1"].at
+  w.jobs = [{ ...JOB, so: "I can talk with my friends" }]; w.later(6e4); await w.g.round(); await w.g.round()
+  assert.equal(w.asked.length, 2); assert.doesNotMatch(w.asked[1].user, /not_again/)
+  assert.match(w.g.jobs()["job-1"].job.says, /so I can talk with my friends\./)
+  assert.equal(w.g.make("job-1", { ideas: ALL, seen: old }, anna).status, 409)
+  // A draft that fails leaves the old ideas, and is not made again at every look.
+  w.jobs = [{ ...JOB, so: "I can sleep well" }]; w.draft = "no"; w.later(6e4); await w.g.round(); w.later(6e4); await w.g.round()
+  assert.equal(w.asked.length, 3); assert.equal(w.g.jobs()["job-1"].state, "ready")
 })

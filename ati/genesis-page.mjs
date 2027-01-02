@@ -56,13 +56,14 @@ function jobHtml(id, j, exists) {
 <dl class="parts"><dt>In the way</dt><dd>${esc(j.job.in_the_way)}</dd><dt>The customer's words</dt><dd>${j.job.words.length ? j.job.words.map((w) => `“${esc(w)}”`).join("<br>") : "None: it rests on what the customer did."}${j.job.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>
 <dt>What exists already</dt><dd>${exists.length ? `<ul class="notes">${exists.map((x) => `<li>${esc(x.how)} <a href="${esc(x.url)}" rel="noopener noreferrer">${esc(x.label)}</a></li>`).join("")}</ul>` : "The opportunity agent found nothing that does this."}</dd>
 <dt>More visits like</dt><dd>${esc(j.more_like)}</dd><dt>Fewer visits like</dt><dd>${esc(j.fewer_like)}</dd>${j.told.length ? `<dt>What people told</dt><dd>${j.told.map((t) => `“${esc(t.text)}” <span class="muted">${esc(t.by)}</span>`).join("<br>")}</dd>` : ""}</dl>
+${j.job.story ? `<label class="field" for="o-${k}"><strong>So I can …</strong> This is what the customer is really after. AI reads it from the visit, so put it in better words if you know better.</label><input type="text" id="o-${k}" maxlength="180" value="${esc(j.job.story.so.replace(/^I can /, ""))}">` : ""}
 <p><strong>Is this a real job? Then tick the ideas to try, and the rules of thumb they start with.</strong></p>
 <div class="ideas">${j.ideas.map((i, n) => `<div class="idea"><label class="tick"><input type="checkbox" id="i-${k}-${n}" data-job="${k}" data-idea="${n}" checked><strong>${esc(i.name)}</strong></label>
 <p>${esc(i.idea)}</p>${i.against ? `<p class="small"><span class="muted">Against the others: </span>${esc(i.against)}</p>` : ""}<p class="small"><span class="muted">It says first: </span>“${esc(i.hello)}”</p>
 ${i.thumbs.map((t) => `<label class="tick small"><input type="checkbox" id="t-${k}-${n}-${esc(t.id)}" data-job="${k}" data-of="${n}" data-thumb="${esc(t.id)}" checked><span>${esc(t.rule)}</span></label>`).join("\n")}</div>`).join("\n")}</div>
 <label class="field" for="s-${k}">A real case: what did a customer try, and how did it go? (may stay empty)</label><textarea id="s-${k}" rows="2" maxlength="500"></textarea>
 <label class="field" for="r-${k}">A rule of thumb of your own, for all of them (may stay empty)</label><input type="text" id="r-${k}" maxlength="140">
-<div class="acts"><button class="btn" type="button" data-do="make" data-id="${k}">Real job: make these</button> <button class="btn plain" type="button" data-do="again" data-id="${k}">Draft three other ideas</button> <button class="btn plain" type="button" data-do="not" data-id="${k}">No real job</button></div>
+<div class="acts"><button class="btn" type="button" data-do="make" data-id="${k}" data-seen="${esc(j.at)}">Real job: make these</button> <button class="btn plain" type="button" data-do="again" data-id="${k}">Draft three other ideas</button> <button class="btn plain" type="button" data-do="not" data-id="${k}">No real job</button></div>
 <p id="said-${k}" class="said" role="status" hidden></p></article>`
 }
 function agentHtml(a, g) {
@@ -91,7 +92,7 @@ ${no.length ? `<section class="card"><h2>No real job</h2><ul class="notes">${no.
     const b = e.target.closest("button[data-do]"); if (!b) return;
     const id = b.dataset.id, what = b.dataset.do, said = $("said-" + id), body = { id };
     if (what === "make") {
-      body.ideas = {}; body.rule = $("r-" + id).value;
+      body.seen = b.dataset.seen; body.so = $("o-" + id) ? $("o-" + id).value : ""; body.ideas = {}; body.rule = $("r-" + id).value;
       document.querySelectorAll('input[data-job="' + id + '"][data-idea]').forEach((x) => { if (x.checked) body.ideas[x.dataset.idea] = []; });
       document.querySelectorAll('input[data-job="' + id + '"][data-thumb]').forEach((x) => { if (x.checked && body.ideas[x.dataset.of]) body.ideas[x.dataset.of].push(x.dataset.thumb); });
       if (!Object.keys(body.ideas).length) { tell(said, "no", "Tick at least one idea, or say that this is no real job."); return; }

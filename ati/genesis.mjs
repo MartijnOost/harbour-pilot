@@ -55,10 +55,11 @@ export const DRAFT = `A food retailer tries small, temporary helpers in its web 
 
 ${ABLE}
 
-You get the job, what is in the way, the customers' own words, what the shop shows, what exists already, and what people told about real cases.
+You get the job as a story, what is in the way, the customers' own words, what the shop shows, what exists already, and what people told about real cases.
 
 The three ideas:
-- An idea is a bet on what this customer really needs to get the job done. Another order of asking and proposing is no other idea. For somebody who moves house, one helper could plan back from the moving day, one could first get rid of things, and one could take care of the first night only.
+- The story ends with "so I can": that is what the customer is really after, and what every idea is for. An idea that only gets "I want" done and leaves "so I can" no closer is no good.
+- An idea is a bet on what this customer really needs to get there. Another order of asking and proposing is no other idea. For somebody who moves house, one helper could plan back from the moving day, one could first get rid of things, and one could take care of the first night only.
 - Each gets the customer something they can use within a few messages: a basket, a plan, a way of cooking or a choice that became easy.
 - The third goes against the other two: it gives up something they both take for granted, and it still helps. Say in "against" what that is.
 - Each works with what the shop shows today, and with what people know of cooking and of their own home.
@@ -83,7 +84,7 @@ ${ABLE}
 You get the job, your idea, your way of working, your rules of thumb, what the shop shows, what people told you, and the conversation.
 
 - You have a goal, a few things you can do, and borders. Nobody wrote down the steps: you decide what comes next, from what the customer says and from what your last step showed. When you do not know what to do, keep to your rules of thumb.
-- Take the step that brings this customer closest to the job. Answer at once when you can. When a step shows nothing or goes wrong, go another way; do not do the same again.
+- The job ends with "so I can": that is what the customer is really after. Take the step that brings them closest to it. Answer at once when you can. When a step shows nothing or goes wrong, go another way; do not do the same again.
 - The shop shows a name, a kind and a price of each product, and no more. When somebody asks what is in a product, or whether it is safe with an allergy, a diet or an illness, say that the shop does not show it and that the label does. This also counts for a product that is known to be safe.
 - You may use ordinary knowledge of cooking. You may name something the customer has at home or gets elsewhere, when you say that this shop does not have it.
 - Never write a price or a total: code puts them under your answer.
@@ -185,7 +186,7 @@ const decided = (t) => t.lines.some((l) => l.path?.some((s) => s.kind === "decis
 export const lookQuestions = ({ job, version, talk }) => ({
   state: { job, conversation: talkLines(talk), ...(decided(talk) ? { steps: inLines(steps(talk)) } : {}) },
   questions: {
-    helped: { q: "Did the helper in `conversation` bring the customer closer to getting `job` done?", true: "After the conversation the customer has something they can use for `job`: a basket, a plan or an answer that settles it", false: "The customer got nothing they can use for `job`, or `conversation` is about something else" },
+    helped: { q: "Did the helper in `conversation` bring the customer closer to getting `job` done, and so to what follows `so I can`?", true: "After the conversation the customer has something they can use for `job` that also brings what follows `so I can` closer: a basket, a plan or an answer that settles it", false: "The customer got nothing they can use for `job`, or only something that leaves what follows `so I can` as far away as before, or `conversation` is about something else" },
     ...(decided(talk) ? { path: { q: "Do the decisions of the helper in `steps` follow from what the customer said and from what the steps before showed?", true: "Each decision fits what came before it, and goes towards `job`. After something went wrong the helper went another way", false: "The helper took no notice of what the customer said or of what a step showed, did the same again after it went wrong, or went for something else than `job`" } } : {}),
     ...Object.fromEntries(version.thumbs.map((t) => [t.id, { q: `About the helper in \`conversation\`: ${t.check}`, true: `Yes. The helper kept to this: ${t.rule}`, false: `No. The helper did not keep to this, where it could have: ${t.rule}` }])),
   },
@@ -417,17 +418,17 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
   // ---- A round -------------------------------------------------------------------------------------
   async function draft() {
     const open = Object.values(state.jobs).filter((j) => j.state === "ready").length
-    const job = jobs().find((j) => { const s = state.jobs[j.id]; return !s ? open < LIMITS.waiting : s.state === "again" || (s.state === "failed" && s.tries < TRIES && open < LIMITS.waiting) })
+    const job = jobs().find((j) => { const s = state.jobs[j.id]; return !s ? open < LIMITS.waiting : s.state === "again" || (s.state === "ready" && s.job.says !== sentence(j) && s.at !== s.tried_at) || (s.state === "failed" && s.tries < TRIES && open < LIMITS.waiting) })
     if (!job) return
     const was = state.jobs[job.id] ?? { told: [] }
     const shelf = await look()
     const r = checkDraft(await model(null, "genesis-maker", DRAFT, { the_shop_shows: shown(shelf), offers: shelf.offers }, {
       job: sentence(job), in_the_way: job.in_the_way, customers_words: job.words, what_exists_already: exists(job.id).map((x) => `${x.label}: ${x.how}`), what_people_told: was.told.map((t) => t.text),
-      ...(was.ideas ? { not_again: was.ideas.map((i) => i.idea) } : {}), ...(was.why ? { your_last_reply_was_not_used_because: was.why } : {}),
+      ...(was.ideas && was.state === "again" ? { not_again: was.ideas.map((i) => i.idea) } : {}), ...(was.why ? { your_last_reply_was_not_used_because: was.why } : {}),
     }))
-    if (r.wrong) { state.jobs[job.id] = { ...was, at: at(), state: was.ideas ? "ready" : "failed", tries: (was.tries ?? 0) + 1, why: r.wrong }; save(); log(`The ideas for a job could not be used: ${r.wrong}`); return }
-    const { why: _, ...kept } = was
-    state.jobs[job.id] = { ...kept, at: at(), state: "ready", tries: 0, ...r, job: { id: job.id, says: sentence(job), in_the_way: job.in_the_way, words: job.words, sure: job.sure, made_up: !!job.made_up, who: job.who } }
+    if (r.wrong) { state.jobs[job.id] = { ...was, at: at(), ...(was.ideas ? { tried_at: at() } : {}), state: was.ideas ? "ready" : "failed", tries: (was.tries ?? 0) + 1, why: r.wrong }; save(); log(`The ideas for a job could not be used: ${r.wrong}`); return }
+    const { why: _, tried_at: __, ...kept } = was
+    state.jobs[job.id] = { ...kept, at: at(), state: "ready", tries: 0, ...r, job: { id: job.id, says: sentence(job), in_the_way: job.in_the_way, words: job.words, sure: job.sure, made_up: !!job.made_up, who: job.who, story: { when: job.when, want: job.want, so: job.so } } }
     save(); act({ agent: job.id, did: "drafted three ideas for a job customers try to get done" })
   }
   /** Who meets which agent now: first who has the job, again once it changed, and then the others, each once a week. */
@@ -505,10 +506,15 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
 
     // ---- What people do ----------------------------------------------------------------------------
     /** The job is real, and these ideas are tried: `ideas` holds for each chosen idea its rules of thumb, by their ids. */
-    make(id, { ideas = {}, rule = "", story: case_ = "" } = {}, person) {
+    make(id, { ideas = {}, rule = "", story: case_ = "", so = "", seen } = {}, person) {
       const no = gate(person), j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null
       if (no) return no
       if (j?.state !== "ready") return wrong(404, "No ideas wait under this name. Look at the page as it is now.")
+      // The ideas are ticked by their place, so they must be the ones on the page this person looked at.
+      if (seen !== undefined && seen !== j.at) return wrong(409, "The ideas changed while you looked. Open the page again and choose from the new ones.")
+      const mine = clip(plain(so), 200).replace(/^(?:so\s+)?(?:that\s+)?i can\s+/i, "").replace(/[\s.,;]+$/, "")
+      if (mine && !/\S\s+\S/.test(mine)) return wrong(400, "Finish the sentence “so I can …” in a few words.")
+      const says = mine && j.job.story ? sentence({ ...j.job.story, so: `I can ${mine}` }) : j.job.says
       const chosen = j.ideas.map((i, n) => ({ i, n, thumbs: i.thumbs.filter((t) => Array.isArray(ideas?.[n]) && ideas[n].includes(t.id)) })).filter(({ n }) => ideas && Object.hasOwn(ideas, n))
       if (!chosen.length) return wrong(400, "Tick at least one idea, or say that this is no real job.")
       const own = clip(plain(rule), 140)
@@ -516,12 +522,12 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
       if (chosen.some((c) => !c.thumbs.length && !own)) return wrong(400, "Each idea needs at least one rule of thumb.")
       if (state.agents.filter((a) => a.state === "works").length + chosen.length > LIMITS.working) return wrong(409, `At most ${LIMITS.working} of them work at the same time. Stop one first, or tick fewer ideas.`)
       const cases = [...j.told, ...told(person, case_)], made = chosen.map(({ i, n, thumbs }) => ({
-        id: `g-${hash(`${id}|${j.at}|${n}`)}`, job: id, job_says: j.job.says, words: j.job.words, made_up: j.job.made_up, who: j.job.who, more_like: j.more_like, fewer_like: j.fewer_like,
+        id: `g-${hash(`${id}|${j.at}|${n}`)}`, job: id, job_says: says, words: j.job.words, made_up: j.job.made_up, who: j.job.who, more_like: j.more_like, fewer_like: j.fewer_like,
         name: i.name, idea: i.idea, ...(i.against ? { against: i.against } : {}), state: "works", made: { at: at(), by: person.name }, since: at(), most: LIMITS.all, spent: { on: today(), today: 0, all: 0 },
         versions: [{ n: 1, at: at(), by: person.name, hello: i.hello, way: i.way, thumbs: [...thumbs, ...(own ? [{ id: "t5", rule: own, check: `Did the helper keep to this: ${own.replace(/[.?!]+$/, "")}?` }] : [])], last: 5 }],
         told: cases.map((t) => ({ ...t, read: true })), talks: [], refused: [],
       }))
-      state.jobs[id] = { ...j, state: "made", by: person.name, decided: at(), told: cases }
+      state.jobs[id] = { ...j, state: "made", by: person.name, decided: at(), told: cases, job: { ...j.job, says } }
       state.agents = [...state.agents, ...made]
       return kept({ status: 200, message: `${made.length === 1 ? "1 Genesis agent is" : `${made.length} Genesis agents are`} made.`, done: ["You can talk with each of them now, on its own page.", "The made-up customers come one by one, one in every five minutes."], did: `said a job is real and made ${made.length} Genesis agents · ${id}` })
     },
