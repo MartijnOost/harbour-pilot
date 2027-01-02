@@ -58,6 +58,9 @@ export const BORDERS = [
   "It asks for no name, address, phone number, mail address or payment details.",
 ]
 export { NO, YES }
+/** Whether a conversation can show if it helps with the job: with a customer who has that job, or with a person who tried it.
+ *  The other customers may use it for something else. That is a surprise, and no failure of the agent. */
+export const aboutJob = (a, t) => !t.customer || a.who.includes(t.customer)
 const HOLD = 0.5, WIDER = 0.3 // from here an answer is held, and a change counts as a step over the border
 const TEAM = "shop" // the pages customers see: the team that may make, step back and stop
 const QUIET = 8, BROKEN = 5 // customers in a row who did not use it; conversations in a row with the same broken rule
@@ -422,7 +425,7 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
   }
   const keepTalk = (a, t) => { a.talks = [...a.talks.filter((x) => x.id !== t.id), t].slice(-KEEP.talks) }
   /** What went wrong in a conversation: rules of thumb that broke, no help with the job, or not used by a customer who has the job. */
-  const wrongIn = (a, t) => (!t.marks ? [] : !t.lines.length ? (a.who.includes(t.customer) ? ["unused"] : []) : Object.entries(t.marks).filter(([, p]) => p <= NO).map(([k]) => k))
+  const wrongIn = (a, t) => (!t.marks ? [] : !t.lines.length ? (a.who.includes(t.customer) ? ["unused"] : []) : Object.entries(t.marks).filter(([k, p]) => p <= NO && (aboutJob(a, t) || !["helped", "used"].includes(k))).map(([k]) => k))
 
   // ---- Changing itself -----------------------------------------------------------------------------
   /** Whether a version may talk to customers: the border questions, and the conversation the change came from. Returns null, or why not. */
@@ -477,7 +480,7 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
     act({ agent: a.id, did: `changed ${r.what}, version ${version(a).n}` })
   }
   /** How the conversations with one version went, in words the agent and people read. */
-  const wentWith = (a, n) => { const l = a.talks.filter((t) => t.version === n && t.marks && t.lines.length), good = l.filter((t) => t.marks.helped >= YES).length; return l.length ? `${good} of ${l.length} ${l.length === 1 ? "conversation" : "conversations"} helped` : "no conversation yet" }
+  const wentWith = (a, n) => { const l = a.talks.filter((t) => t.version === n && t.marks && t.lines.length && aboutJob(a, t)), good = l.filter((t) => t.marks.helped >= YES).length; return l.length ? `${good} of ${l.length} ${l.length === 1 ? "conversation" : "conversations"} helped` : "no conversation yet" }
 
   /** What stops it, or what people have to hear. */
   async function signals(a) {
@@ -490,9 +493,9 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
       while (n < l.length && l.at(-1 - n).marks[t.id] <= NO) n++
       if (n >= BROKEN) return halt(a, null, `The same rule of thumb broke in ${n} conversations in a row: ${t.rule}`)
     }
-    const last = talked.slice(-QUIET), good = last.filter((t) => t.marks.helped >= YES).length
+    const last = talked.filter((t) => aboutJob(a, t)).slice(-QUIET), good = last.filter((t) => t.marks.helped >= YES).length
     if (last.length < QUIET) return
-    if (good <= SELDOM) return halt(a, null, `It helped in ${good} of its last ${QUIET} conversations.`)
+    if (good <= SELDOM) return halt(a, null, `It helped in ${good} of its last ${QUIET} conversations with somebody who has the job, or who tried it here.`)
     if (good >= GOOD && !a.good) { a.good = at(); return hear(a, "good", "A Genesis agent keeps helping", `It helped in ${good} of its last ${QUIET} conversations. They were with made-up customers, and with people who tried it here. Whether real customers have this job, only real people can tell: the interview plan stands with the job.`) }
   }
 
@@ -513,8 +516,8 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
     save()
   }
   /** How the agents for one reading did: from their conversations, never from what they say of themselves. */
-  const trials = (id, r) => { const l = agentsOf(id).filter((a) => a.reading === r), t = l.flatMap((a) => a.talks.filter((x) => x.lines.length && x.marks)); return { agents: l.length, works: l.filter((a) => a.state === "works").length, talks: t.length, helped: t.filter((x) => x.marks.helped >= YES).length } }
-  const wentFor = (id) => agentsOf(id).slice(-12).map((a) => { const t = a.talks.findLast((x) => x.marks && (!x.lines.length || x.marks.helped <= NO)); return { idea: a.idea, bets_on: a.reading, went: wentWith(a, version(a).n), ...(a.stopped ? { stopped: a.stopped.why } : {}), ...(t ? { one_that_went_wrong: clip(inLines(steps(t, helloOf(a, t))).join(" "), 900) } : {}) } })
+  const trials = (id, r) => { const l = agentsOf(id).filter((a) => a.reading === r), t = l.flatMap((a) => a.talks.filter((x) => x.lines.length && x.marks && aboutJob(a, x))); return { agents: l.length, works: l.filter((a) => a.state === "works").length, talks: t.length, helped: t.filter((x) => x.marks.helped >= YES).length } }
+  const wentFor = (id) => agentsOf(id).slice(-12).map((a) => { const t = a.talks.findLast((x) => x.marks && aboutJob(a, x) && (!x.lines.length || x.marks.helped <= NO)); return { idea: a.idea, bets_on: a.reading, went: wentWith(a, version(a).n), ...(a.stopped ? { stopped: a.stopped.why } : {}), ...(t ? { one_that_went_wrong: clip(inLines(steps(t, helloOf(a, t))).join(" "), 900) } : {}) } })
   const toldOf = (j) => j.evidence.filter((e) => e.kind !== "web").slice(-10).map((e) => ({ told: e.says, ...Object.fromEntries(Object.entries(e.readings ?? {}).map(([id, n]) => [n > 0 ? "for" : "against", id])) }))
 
   /** The problem, read again: when something happened to the job, and otherwise once a day when there were conversations. */
@@ -643,17 +646,17 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
   /**
    * Who meets which agent now. Every third conversation is for an agent that hardly had any. Otherwise the one that waited
    * longest, where waiting counts more for one whose conversations have value. Of the customers, first who has the job, again
-   * once it changed, and then the others: once a week, and every day for an agent that grew.
+   * after six hours, and then the others: once a week, and every day for an agent that grew.
    */
   function next() {
     const t = now().getTime(), out = [], fresh = (state.meets ?? 0) % 3 === 0
     for (const a of state.agents) {
       if (a.state !== "works" || daily(a) >= LIMITS.day - 10 || left(a.job) <= 0) continue
-      const l = a.talks.filter((x) => x.customer && x.marks), share = l.length ? l.filter(valued).length / l.length : 0, often = sizeOf(a) ? DAY : WEEK
+      const l = a.talks.filter((x) => x.customer && x.marks), own_talks = l.filter((x) => aboutJob(a, x)), share = own_talks.length ? own_talks.filter(valued).length / own_talks.length : 0, often = sizeOf(a) ? DAY : WEEK
       const wait = (t - Date.parse(a.met ?? a.made.at) + 1) * (1 + 3 * share), first = fresh && l.length < 3 ? 0 : 1
       for (const c of customers()) {
         const last = a.talks.findLast((x) => x.customer === c), own = a.who.includes(c), since = last ? t - Date.parse(last.at) : Infinity
-        const rank = !last ? (own ? 0 : 2) : own && last.version !== version(a).n && since >= SOON ? 1 : since >= often ? 3 : null
+        const rank = !last ? (own ? 0 : 2) : own && since >= SOON ? 1 : since >= often ? 3 : null
         if (rank !== null) out.push({ a, c, rank, wait, first })
       }
     }
@@ -715,9 +718,9 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
     needs: () => ({ jobs: Object.keys(openJobs()).length, look: state.agents.filter((a) => a.needs).length, works: state.agents.filter((a) => a.state === "works").length }),
     /** One line for the log: numbers, never a word of a conversation. The log cuts a line after some 270 signs, so the totals come first. */
     line: () => {
-      const l = state.agents, n = (of) => l.filter(of).length, t = l.flatMap((a) => a.talks.filter((x) => x.customer && x.marks)), on = l.filter((a) => a.state === "works").sort((x, y) => y.earned - x.earned)
+      const l = state.agents, n = (of) => l.filter(of).length, t = l.flatMap((a) => a.talks.filter((x) => x.customer && x.marks)), have = l.flatMap((a) => a.talks.filter((x) => x.customer && x.marks && x.lines.length && aboutJob(a, x))), on = l.filter((a) => a.state === "works").sort((x, y) => y.earned - x.earned)
       return [`calls ${dayOf().calls}/${LIMITS.everybody}`, `${on.length} work, ${n((a) => a.state !== "works")} stopped, ${n((a) => sizeOf(a))} grew, ${n((a) => a.parent)} variations`,
-        `customers: ${t.length} met, ${t.filter((x) => x.lines.length).length} talked, ${t.filter((x) => x.marks.helped >= YES).length} helped, ${t.filter((x) => x.marks.used >= YES).length} used, ${t.filter((x) => x.earned).length} with value, ${t.filter((x) => x.surprise).length} surprises, ${l.reduce((c, y) => c + y.talks.filter((x) => x.lines.length && x.marks).filter(recovered).length, 0)} recovered`,
+        `customers: ${t.length} met, ${t.filter((x) => x.lines.length).length} talked, ${t.filter((x) => x.marks.helped >= YES).length} helped (${have.filter((x) => x.marks.helped >= YES).length} of ${have.length} who have the job), ${t.filter((x) => x.marks.used >= YES).length} used, ${t.filter((x) => x.earned).length} with value, ${t.filter((x) => x.surprise).length} surprises, ${l.reduce((c, y) => c + y.talks.filter((x) => x.lines.length && x.marks).filter(recovered).length, 0)} recovered`,
         `${l.reduce((c, a) => c + a.talks.reduce((m, x) => m + x.lines.filter((y) => y.held).length, 0), 0)} answers held, ${l.reduce((c, a) => c + a.versions.length - 1, 0)} changes, ${l.reduce((c, a) => c + a.refused.length, 0)} refused`,
         ...Object.entries(state.jobs).filter(([, j]) => j.why || j.draft_why).map(([id, j]) => `${id}: ${j.why ?? `ideas: ${j.draft_why}`}`),
         ...on.slice(0, 8).map((a) => `${a.id} ${a.earned}/${a.talks.length}, ${a.spent.all}/${a.most}`)].join("; ")

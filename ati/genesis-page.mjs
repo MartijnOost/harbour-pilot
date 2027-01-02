@@ -7,7 +7,7 @@
  *
  * Everybody signed in with a role may look and talk. The team that owns the pages customers see steers, steps back and stops.
  */
-import { BORDERS, LIMITS, SIZES, sizeOf, valued } from "./genesis.mjs"
+import { aboutJob, BORDERS, LIMITS, SIZES, sizeOf, valued } from "./genesis.mjs"
 import { KNOWN, READ, VALUE } from "./problem.mjs"
 import { KINDS, NO, YES, outcome, steps } from "./trajectory.mjs"
 
@@ -139,7 +139,7 @@ ${closed.length ? `<section class="card"><h2>Closed jobs</h2>${closed.map((j) =>
 const SAID = ["shown", "message", "answer", "recovery", "fallback"]
 function talkHtml(t, a) {
   const rule = (k) => a.versions.flatMap((v) => v.thumbs).findLast((x) => x.id === k)?.rule ?? k
-  return `<div class="talk"><p class="small muted">${when(t.at)} · ${t.customer ? "a made-up customer" : esc(t.person)} · version ${t.version}${t.earned ? ` · earned ${LIMITS.earn} calls` : ""}</p>
+  return `<div class="talk"><p class="small muted">${when(t.at)} · ${t.customer ? `a made-up customer${aboutJob(a, t) ? "" : " who does not have this job"}` : esc(t.person)} · version ${t.version}${t.earned ? ` · earned ${LIMITS.earn} calls` : ""}</p>
 <ol class="steps">${steps(t, a.versions.find((v) => v.n === t.version)?.hello).map((x) => `<li class="${SAID.includes(x.kind) ? `say${x.kind === "message" ? "" : " it"}` : x.kind === "failure" ? "step bad" : "step"}"><span class="k">${x.n}. ${esc(KINDS[x.kind])}</span> ${esc(x.text)}${x.kind === "fallback" ? `\n<span class="small muted">Its own answer was held: ${esc(t.lines.find((l) => l.held && l.text === x.text)?.held)}.</span>` : ""}</li>`).join("\n")}</ol>
 <p class="small"><strong>How it ended:</strong> ${esc(outcome(t))}.</p>
 ${t.marks && t.lines.length ? `<p class="marks">${Object.entries(t.marks).map(([k, p]) => pill(held(p)[0], `${k === "helped" ? "Closer to the job" : k === "used" ? "The customer did something with it" : k === "path" ? "Each step followed" : rule(k)}: ${held(p)[1]}`)).join(" ")}</p>` : t.lines.length ? '<p class="small muted">Not looked at yet.</p>' : ""}</div>`
