@@ -33,7 +33,8 @@ import { makeJobs, visitLines } from "./customer-jobs.mjs"
 import { makeGenesis } from "./genesis.mjs"
 import { genesisPage, monitorPage } from "./genesis-page.mjs"
 import { makeInterviews } from "./interviews.mjs"
-import { interviewPage } from "./interview-page.mjs"
+import { guestPage, interviewPage } from "./interview-page.mjs"
+import { makeTalkLinks } from "./talk-links.mjs"
 import { customersPage, makeScore } from "./job-score.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
@@ -1128,11 +1129,21 @@ const genesis = makeGenesis({
   act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
 })
 /** Talks with real people about such a job (interviews.mjs): behind the sign-in, and only the summary they agreed to is kept. */
+const PRIVACY_LINE = JSON.parse(readFileSync(new URL("../ontology/talk-links.json", import.meta.url), "utf8")).privacy_line
+const talkLinks = makeTalkLinks({
+  file: process.env.TALK_LINKS_FILE || ownFile("talk-links.json"), live: () => PRIVACY_LINE, jobs: () => genesis.openJobs(), forget: (job, id) => genesis.forget(job, id),
+  base: (process.env.ATI_PUBLIC_URL ?? "").replace(/\/+$/, ""), log: say,
+})
 const interviews = makeInterviews({
-  jobs: () => genesis.openJobs(), may: (person) => genesis.mayTell(person), heard: (id, r) => genesis.heard(id, r), log: say,
+  // Somebody with a link is made by talkLinks.guest, from the link, at every step.
+  jobs: () => genesis.openJobs(), may: (person) => (person?.guest ? null : genesis.mayTell(person)), tried: (person) => talkLinks.tried(person), guestKeeps: (link, evidence) => talkLinks.keeps(link, evidence), heard: (id, r) => genesis.heard(id, r), log: say,
   ask: async (q) => (await callModel({ agent: "genesis", ...q, max_tokens: 2500 })).text, check: (q) => opportunity.check(q),
   act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
 })
+// What somebody told is removed after 360 days, also while the agents are stopped.
+setInterval(() => {
+  talkLinks.tidy()
+}, 36e5).unref()
 let genesisSaid = ""
 const genesisRound = async () => {
   if (READING_OPEN) return
@@ -1525,9 +1536,9 @@ createServer(async (req, res) => {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(job ? interviewPage(job, { style: DESK_STYLE, nonce }) : a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
+      return res.end(job ? interviewPage(job, { style: DESK_STYLE, nonce, links: talkLinks.view(job.id) }) : a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
     }
-    if (req.method === "POST" && ["/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/close", "/ati/genesis/open", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say", "/ati/genesis/interview"].includes(path)) {
+    if (req.method === "POST" && ["/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/close", "/ati/genesis/open", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say", "/ati/genesis/interview", "/ati/genesis/link"].includes(path)) {
       if (limited(ip, "ge", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
       for await (const chunk of req) {
@@ -1540,9 +1551,42 @@ createServer(async (req, res) => {
         const { did: _, status, message, ...more } = await interviews[input.what === "start" ? "start" : "step"](input, who(keyOf(req)))
         return send(status, status === 200 ? { message, ...more } : { error: message })
       }
+      // A link for somebody outside (talk-links.mjs). The server sends it to nobody.
+      if (path === "/ati/genesis/link") {
+        const person = who(keyOf(req)), make = input.what === "make"
+        const { status, message, url } = make ? talkLinks.make(String(input.id ?? ""), person) : talkLinks.withdraw(String(input.link ?? ""), person)
+        if (status === 200) byPerson(make ? `made a link for a conversation · ${String(input.id).slice(0, 40)}` : "took back a link for a conversation", person)
+        return send(status, status === 200 ? { message, ...(url ? { url } : {}) } : { error: message })
+      }
       const person = who(keyOf(req)), r = await genesis[path.slice("/ati/genesis/".length)](String(input.id ?? "").slice(0, 40), input, person)
       if (r.did) byPerson(r.did, person)
       return send(r.status, r.status === 200 ? { message: r.message, done: r.done ?? [], ...(r.say ? { say: r.say, held: r.held } : {}) } : { error: r.message })
+    }
+    // Somebody outside, with a link of their own. The link travels after the # and in the body, never in an address.
+    if (req.method === "GET" && path === "/ati/talk") {
+      const nonce = randomBytes(16).toString("base64")
+      res.writeHead(200, {
+        "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff", "x-robots-tag": "noindex",
+        "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      })
+      return res.end(guestPage({ style: DESK_STYLE, nonce, privacy: PRIVACY_LINE }))
+    }
+    if (req.method === "POST" && ["/ati/talk", "/ati/talk/take-back"].includes(path)) {
+      if (limited(ip, "gt", 60, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
+      let raw = ""
+      for await (const chunk of req) {
+        raw += chunk
+        if (raw.length > 8000) return send(413, { error: "Request too large" })
+      }
+      let input
+      try { input = JSON.parse(raw || "{}") ?? {} } catch { return send(400, { error: "Send it as JSON." }) }
+      const answer = ({ status, message, ...more }) => send(status, status === 200 ? { message, ...more } : { error: message })
+      if (path === "/ati/talk/take-back") return answer(talkLinks.takeBack(input.key))
+      const guest = talkLinks.guest(input.key)
+      if (input.what === "look" || !guest) { const r = talkLinks.look(input.key); return answer(input.what === "look" || r.status !== 200 ? r : { status: 409, message: "This conversation is finished." }) }
+      if (input.what !== "start") return answer(await interviews.step({ talk: input.talk, what: input.what, words: input.words, agreed: input.what === "keep" }, guest))
+      const agreed = input.agreed === true, not = agreed ? talkLinks.begins(guest.guest) : null
+      return answer(not ?? await interviews.start({ id: guest.job, mode: "alone", agreed }, guest))
     }
     if (req.method === "POST" && ["/ati/suggestions/answer", "/ati/suggestions/back"].includes(path)) {
       if (limited(ip, "ta", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })

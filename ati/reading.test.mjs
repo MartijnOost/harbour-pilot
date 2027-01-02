@@ -143,7 +143,11 @@ test("the server itself: closed without a sign-in, open for anyone where it shou
     }
     const own = new URL(makeTrailKeys({ secret: "a-test-secret" }).link("H-ABCDEF"), "http://x")
     assert.equal((await get(own.pathname + own.search)).status, 404, "the asker's link gets past the gate; this reference does not exist")
-    for (const path of ["/ati/public", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/log", "/ati/roles", "/ati/signin"]) assert.equal((await get(path)).status, 200, path)
+    for (const path of ["/ati/public", "/ati/rules", "/ati/ontology", "/ati/proposals", "/ati/log", "/ati/roles", "/ati/signin", "/ati/talk"]) assert.equal((await get(path)).status, 200, path)
+    // A link for somebody outside (talk-links.mjs): without one that exists nothing starts, and making one takes an admin.
+    for (const what of ["look", "start", "say", "end", "keep"]) assert.equal((await post("/ati/talk", { key: "x".repeat(32), what, agreed: true, words: "Hi there" })).status, 404, what)
+    assert.equal((await post("/ati/talk/take-back", { key: "x".repeat(32) })).status, 404)
+    for (const what of ["make", "withdraw"]) assert.equal((await post("/ati/genesis/link", { what, id: "job-1" })).status, 403, what)
     assert.match(await (await get("/ati/public", { accept: "text/html" })).text(), /Rules and recent requests/)
   } finally { server.kill() }
 })

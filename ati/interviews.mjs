@@ -12,13 +12,14 @@
  * What is kept is the summary the person agreed to, without a name (168 a). The conversation itself is never written to a
  * file or a log: it is in memory, and gone when it is kept, thrown away, left for an hour or when the server restarts.
  *
- * For now only behind the sign-in: nobody else gets a link before Martijn tried it and said yes (167 a, 169).
+ * Behind the sign-in, or with one of ten links an admin sends on (talk-links.mjs, 171 y). Somebody with a link has
+ * `guest` on them: the agent asks them alone, and only about the job of their link.
  */
 import { randomBytes } from "node:crypto"
 import { plain } from "./reading.mjs"
 import { ASKS_WISH } from "./problem.mjs"
 
-export const TALK = { questions: 10, words: 1200, open: 5, day: 120, idle: 60 * 60e3, kept: 700 }
+export const TALK = { questions: 10, words: 1200, open: 12, day: 120, idle: 60 * 60e3, kept: 700 }
 const HOLD = 0.5
 const clip = (v, n) => { const t = String(v ?? "").replace(/\s+/g, " ").trim(); return t.length > n ? `${t.slice(0, n - 1).replace(/\s+\S*$/, "")}…` : t }
 const count = (t) => String(t).split(/\s+/).filter(Boolean).length
@@ -95,12 +96,15 @@ export const sumQuestions = (told, lines) => ({
 
 /**
  * `jobs()` gives the open jobs by id, `may(person)` a refusal or null, `heard(id, {...})` keeps what was agreed to with the job.
+ * `tried(person)` hears of a summary the agent made for somebody signed in; `guestKeeps(link, evidence)` of one a guest keeps.
  */
-export function makeInterviews({ jobs, may, heard, ask, check, act = () => {}, log = () => {}, now = () => new Date() }) {
+export function makeInterviews({ jobs, may, heard, ask, check, tried = () => {}, guestKeeps = () => true, act = () => {}, log = () => {}, now = () => new Date() }) {
   const talks = new Map(), day = { on: "", calls: 0 }
   const no = (status, message) => ({ status, message })
   const t = () => now().getTime()
   const sweep = () => { for (const [id, x] of talks) if (!x.busy && t() - x.last > TALK.idle) talks.delete(id) }
+  // Gone after an hour also when nobody comes by, and while the agents are stopped.
+  setInterval(sweep, 60e3).unref()
   const model = async (system, input) => {
     const on = now().toISOString().slice(0, 10)
     if (day.on !== on) Object.assign(day, { on, calls: 0 })
@@ -145,11 +149,15 @@ export function makeInterviews({ jobs, may, heard, ask, check, act = () => {}, l
 
   return {
     day: () => day.calls,
-    async start({ id, mode } = {}, person) {
+    /** How many conversations are in memory now. */
+    going: () => (sweep(), talks.size),
+    async start({ id, mode, agreed } = {}, person) {
       const refused = may(person), all = jobs(), j = Object.hasOwn(all, String(id)) ? all[id] : null
       if (refused) return refused
       if (!j) return no(404, "This job is not open.")
       if (!j.plan) return no(409, "The interview plan is still being drafted. Try again in a few minutes.")
+      if (person.guest && (mode !== "alone" || id !== person.job)) return no(403, "This link is for something else.")
+      if (person.guest && agreed !== true) return no(400, "Tick first that you agree. Without that nothing starts.")
       if (!["alone", "beside"].includes(mode)) return no(400, "Choose who asks: the agent, or you.")
       sweep()
       for (const [k, x] of talks) if (x.by === person.name && !x.busy) talks.delete(k) // one at a time for one person
@@ -180,8 +188,9 @@ export function makeInterviews({ jobs, may, heard, ask, check, act = () => {}, l
             if (p && Math.max(p.known, p.named) >= HOLD) { x.warned = told; return no(409, `${p.named >= HOLD ? "TypeSafe thinks there is a name in it." : "TypeSafe thinks somebody could work out from this who it is about."} Change it, or press again to keep it as it is.`) }
           }
           const r = heard(x.job, { says: told, via: x.mode })
+          if (r.status === 200 && person.guest && !guestKeeps(person.guest, r.evidence)) return no(500, "It could not be kept just now, so nothing was. Try again in a moment.")
           if (r.status === 200) { talks.delete(talk); act({ agent: x.job, did: "kept what a real person told and agreed to" }) }
-          return r
+          return { status: r.status, message: r.message }
         } finally { x.busy = false }
       }
       if (!["say", "end"].includes(what)) return no(400, "That is not something you can do here.")
@@ -197,6 +206,7 @@ export function makeInterviews({ jobs, may, heard, ask, check, act = () => {}, l
           return { status: 200, say: r.say, ask: r.ask, enough: r.enough, left: TALK.questions - x.lines.filter((l) => l.who === "agent").length, message: r.enough ? "It has heard enough. You can add something, or end here." : "" }
         }
         const s = await sum(x); x.summed = true
+        if (x.mode === "alone" && !person.guest && s.told) tried(person)
         return { status: 200, told: s.told, sure: s.sure, message: !s.told ? "The summary did not work out. Write in a few sentences what happened." : s.sure ? "TypeSafe sees nothing in it that was not said. Change what is not right." : "TypeSafe is not sure about this one: something in it may not have been said, or there is a name in it. Read it well, and change what is not right." }
       } finally { x.busy = false; x.last = t() }
     },

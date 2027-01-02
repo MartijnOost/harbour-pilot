@@ -1,0 +1,4 @@
+{
+  "note": "A link for somebody outside to talk with an agent about a job (ati/talk-links.mjs). Closed while privacy_line is empty. Put in the address of the line on the privacy page once it is live, and once TypeSafe keeps nothing of what it checks for us or Martijn decided otherwise. The second condition, that Martijn tried a conversation himself, is kept by the server.",
+  "privacy_line": ""
+}

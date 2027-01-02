@@ -195,7 +195,10 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 
 ## Agents that talk with real people (2 Jan 2027)
 - `ati/interviews.mjs`, page `/ati/genesis/talk/<job>` (`ati/interview-page.mjs`). Two ways on one engine (Martijn, 166 a): the agent asks alone, or it sits next to somebody who asks and suggests the next question from their notes.
-- Only behind the sign-in, for who may steer the Genesis agents. Nobody else gets a link before Martijn tried it and said yes (167 a, 169). Before that, the privacy page needs its line: that is the site's stream.
+- Behind the sign-in, for who may steer the Genesis agents. Or with a link (`ati/talk-links.mjs`, page `/ati/talk`, Martijn, 167 a and 171 y): ten links in all, one for each person, made by an admin who sends it on himself.
+- Links stay closed until two things are true: `privacy_line` in `ontology/talk-links.json` holds the address of the line on the privacy page (the site's stream; fill it in only once it is live), and the super admin had a conversation up to its summary (the server notes that by itself, and says it once in the log).
+- Somebody with a link agrees before the first word leaves the page, and again to the summary. The same link takes the summary back: from the job and from every agent that got it (`forget`, by the number of the evidence). A new place that copies what was told takes that number along. After 360 days it removes itself. The privacy page says all this, so a change here is a change there.
+- The server keeps no name and no address with a link, and never the link itself. It stands after the # and in the body of a request, never in an address.
 - It says first that it is AI, in code's own words (`HELLO`): EU law asks for it since 2 August 2026.
 - Kept is only the summary the person agreed to, without a name (168 a). The conversation is never written to a file or a log, and is gone after a yes, a no, an hour or a restart. Do not add a place where it stays.
 - The agent that asks gets the topic and what to listen for, never our readings of the job: it would lead people to them.
