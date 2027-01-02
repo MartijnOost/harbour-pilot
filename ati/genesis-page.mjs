@@ -6,7 +6,8 @@
  *
  * Everybody signed in with a role may look and talk. The team that owns the pages customers see makes, steps back and stops.
  */
-import { BORDERS, LIMITS, NO, YES } from "./genesis.mjs"
+import { BORDERS, LIMITS } from "./genesis.mjs"
+import { KINDS, NO, YES, outcome, steps } from "./trajectory.mjs"
 
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
 const when = (at) => `${esc(String(at ?? "").slice(0, 16).replace("T", " "))} UTC`
@@ -19,7 +20,7 @@ const CSS = `
 .item{display:block}.item h3{margin-bottom:8px}.parts{margin:10px 0 12px;display:grid;grid-template-columns:minmax(7rem,11rem) 1fr;gap:6px 14px}.parts dt{color:#a3b0aa}.parts dd{margin:0;min-width:0;overflow-wrap:anywhere}.parts ul{margin:0}@media(max-width:640px){.parts{grid-template-columns:1fr}}
 .tick{display:flex;gap:10px;align-items:flex-start;min-height:32px;padding:4px 0}.tick input{width:20px;height:20px;margin:1px 0 0;flex:none;accent-color:#4fd1a1}.ideas{display:grid;grid-template-columns:repeat(auto-fit,minmax(17rem,1fr));gap:12px;margin:12px 0}.idea{border:1px solid #26302c;border-radius:10px;padding:12px 14px;background:#171c1a}.idea .tick strong{font-size:15px}
 #live{margin-bottom:14px}input[type=text]{display:block;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb}.field{display:block;margin:12px 0 4px}.card+.card{margin-top:14px}
-.say{margin:0 0 8px;padding:8px 12px;border-radius:10px;max-width:46rem;border:1px solid #26302c;white-space:pre-wrap;overflow-wrap:anywhere}.say.it{background:#18241f;border-color:#2f5e49}.talk{border-top:1px solid #26302c;padding:14px 0}.talk:first-child{border:0;padding-top:0}.marks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar{height:8px;border-radius:4px;background:#222a27;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:#4fd1a1}.needs{border-color:#8a6d2b}`
+.say{margin:0 0 8px;padding:8px 12px;border-radius:10px;max-width:46rem;border:1px solid #26302c;white-space:pre-wrap;overflow-wrap:anywhere}.say.it{background:#18241f;border-color:#2f5e49}.steps{list-style:none;margin:8px 0;padding:0}.step{margin:0 0 6px 12px;padding:2px 0 2px 12px;border-left:2px solid #2f5e49;font-size:14px;color:#a3b0aa;overflow-wrap:anywhere}.step.bad{border-color:#c98a2b}.k{color:#a3b0aa;font-size:13px}.talk{border-top:1px solid #26302c;padding:14px 0}.talk:first-child{border:0;padding-top:0}.marks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar{height:8px;border-radius:4px;background:#222a27;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:#4fd1a1}.needs{border-color:#8a6d2b}`
 
 const head = (title, sub, links) => `<header class="top"><div><span class="brand">${esc(title)}</span><span class="muted">${esc(sub)}</span></div>
 <div class="me"><span id="who" class="small soft">Not signed in.</span> ${links.map(([to, w]) => `<a class="small" href="${to}">${w}</a>`).join(" ")}</div></header>`
@@ -103,17 +104,19 @@ ${no.length ? `<section class="card"><h2>No real job</h2><ul class="notes">${no.
 // ---- The monitor -----------------------------------------------------------------------------------
 
 const held = (p) => (p >= YES ? ["green", "yes"] : p <= NO ? ["amber", "no"] : ["grey", "not clear"])
+const SAID = ["shown", "message", "answer", "recovery", "fallback"]
 function talkHtml(t, a) {
   const rule = (k) => a.versions.flatMap((v) => v.thumbs).findLast((x) => x.id === k)?.rule ?? k
   return `<div class="talk"><p class="small muted">${when(t.at)} · ${t.customer ? "a made-up customer" : esc(t.person)} · version ${t.version}</p>
-${t.lines.length ? t.lines.map((l) => `<p class="say${l.who === "agent" ? " it" : ""}">${esc(l.text)}${l.held ? `\n<span class="small muted">A fixed sentence, because its own answer was held: ${esc(l.held)}.</span>` : ""}</p>`).join("\n") : '<p class="muted">The customer saw it and did not use it.</p>'}
-${t.after ? `<p class="small">${esc(t.after)}</p>` : ""}${t.marks && t.lines.length ? `<p class="marks">${Object.entries(t.marks).map(([k, p]) => pill(held(p)[0], `${k === "helped" ? "Closer to the job" : rule(k)}: ${held(p)[1]}`)).join(" ")}</p>` : t.lines.length ? '<p class="small muted">Not looked at yet.</p>' : ""}</div>`
+<ol class="steps">${steps(t, a.versions.find((v) => v.n === t.version)?.hello).map((x) => `<li class="${SAID.includes(x.kind) ? `say${x.kind === "message" ? "" : " it"}` : x.kind === "failure" ? "step bad" : "step"}"><span class="k">${x.n}. ${esc(KINDS[x.kind])}</span> ${esc(x.text)}${x.kind === "fallback" ? `\n<span class="small muted">Its own answer was held: ${esc(t.lines.find((l) => l.held && l.text === x.text)?.held)}.</span>` : ""}</li>`).join("\n")}</ol>
+<p class="small"><strong>How it ended:</strong> ${esc(outcome(t))}.</p>
+${t.marks && t.lines.length ? `<p class="marks">${Object.entries(t.marks).map(([k, p]) => pill(held(p)[0], `${k === "helped" ? "Closer to the job" : k === "path" ? "Each step followed" : rule(k)}: ${held(p)[1]}`)).join(" ")}</p>` : t.lines.length ? '<p class="small muted">Not looked at yet.</p>' : ""}</div>`
 }
 function changeHtml(a, v, i, g) {
   const was = a.versions[i - 1]
   const before = !was ? "" : was.hello !== v.hello ? was.hello : was.way !== v.way ? was.way : was.thumbs.filter((t) => !v.thumbs.some((x) => x.id === t.id)).map((t) => t.rule).join(" ")
   const after = !was ? "" : was.hello !== v.hello ? v.hello : was.way !== v.way ? v.way : v.thumbs.filter((t) => !was.thumbs.some((x) => x.id === t.id)).map((t) => t.rule).join(" ")
-  return `<li><strong>Version ${v.n}</strong> <span class="muted">${when(v.at)} · ${v.by ? esc(v.by) : "by itself, after its tests passed"} · ${esc(g.went(a, v.n))}</span><br>${v.what ? `Changed ${esc(v.what)}. ${esc(v.why)}` : "As it was made."}${before || after ? `<br><span class="muted">Before: </span>${esc(before || "nothing")}<br><span class="muted">After: </span>${esc(after || "nothing")}` : ""}</li>`
+  return `<li><strong>Version ${v.n}</strong> <span class="muted">${when(v.at)} · ${v.by ? esc(v.by) : "by itself, after its tests passed"} · ${esc(g.went(a, v.n))}</span><br>${v.what ? `Changed ${esc(v.what)}. ${esc(v.why)}${v.from ? ` <span class="muted">It comes from ${v.from.step ? `step ${v.from.step} of a conversation: “${esc(v.from.text)}”` : "what people told it."}</span>` : ""}` : "As it was made."}${before || after ? `<br><span class="muted">Before: </span>${esc(before || "nothing")}<br><span class="muted">After: </span>${esc(after || "nothing")}` : ""}</li>`
 }
 
 /** What changes while you look: the page asks for it again and puts it in place. */
@@ -129,7 +132,7 @@ ${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a
 <section class="card"><h2>Its borders</h2><p class="sub">It cannot change these.</p><ul class="notes">${BORDERS.map((b) => `<li>${esc(b)}</li>`).join("")}<li>At most ${LIMITS.day} calls to the model a day, and ${a.most} in all.</li></ul>
 <p class="small">Used: ${a.spent.all} of ${a.most} in all, ${today} of ${LIMITS.day} today. What its made-up customers cost is in it.</p><div class="bar"><i style="width:${Math.min(100, Math.round(100 * a.spent.all / a.most))}%"></i></div></section>
 <section class="card"><h2>What it changed</h2><ul class="notes">${a.versions.map((x, i) => changeHtml(a, x, i, g)).reverse().join("")}</ul>${a.refused.length ? `<details><summary>Changes that did not go through: ${a.refused.length}</summary><ul class="notes">${[...a.refused].reverse().map((r) => `<li>${when(r.at)} · ${esc(r.what)}: ${esc(r.why)}${r.words ? `<br><span class="muted">${esc(r.words)}</span>` : ""}</li>`).join("")}</ul></details>` : ""}${a.last ? `<p class="small"><span class="muted">${when(a.last.at)}, it changed nothing: </span>${esc(a.last.says)}</p>` : ""}</section>
-<section class="card"><h2>Its conversations</h2><p class="sub">The latest first. Made-up customers only try it: nothing they order here reaches the shop.</p>${a.talks.length ? [...a.talks].reverse().slice(0, 20).map((t) => talkHtml(t, a)).join("\n") : '<p class="muted">None yet. A made-up customer comes every five minutes, for one agent at a time.</p>'}</section>`
+<section class="card"><h2>Its conversations</h2><p class="sub">The latest first. Each one is shown step by step, as it went: what it decided, tried and got wrong, and how it went on. Made-up customers only try it: nothing they order here reaches the shop.</p>${a.talks.length ? [...a.talks].reverse().slice(0, 20).map((t) => talkHtml(t, a)).join("\n") : '<p class="muted">None yet. A made-up customer comes every five minutes, for one agent at a time.</p>'}</section>`
 }
 
 export function monitorPage(a, g, { style = "", nonce = "" } = {}) {
