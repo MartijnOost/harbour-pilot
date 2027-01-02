@@ -9,7 +9,7 @@ import { inLines, outcome, steps } from "./trajectory.mjs"
 
 const NOW = new Date("2027-01-03T10:00:00Z"), say = JSON.stringify
 const SHELF = { products: [{ title: "Pasta", kind: "500 g", price: 1.1 }, { title: "Tomatoes", kind: "1 kg", price: 2.5 }], offers: [] }
-const JOB = { id: "job-1", when: "friends come", want: "to cook without thinking", so: "I enjoy the evening", in_the_way: "No help came.", sure: 0.9, words: ["What do I cook?"], made_up: true, who: ["ann"] }
+const JOB = { id: "job-1", when: "friends come", want: "to cook without thinking", so: "I can enjoy the evening", in_the_way: "No help came.", sure: 0.9, words: ["What do I cook?"], made_up: true, who: ["ann"] }
 const thumb = (n) => ({ rule: `Name one dish ${n}`, check: `Did it name one dish ${n}?` }), idea = (n) => ({ name: `Idea ${n}`, idea: "It names one dish for tonight.", against: "It asks nothing at all.", hello: "Who eats along?", way: "Name one dish, then count the basket.", thumbs: [thumb(1), thumb(2)] })
 const anna = { name: "Anna", role: "member", services: ["shop"] }
 

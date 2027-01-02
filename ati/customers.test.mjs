@@ -109,7 +109,7 @@ test("the key never reaches the one who plays the customer, nor the opportunity 
   const w = world([], { list }), sent = []
   w.steps = list.flatMap(() => [{ do: "ask", words: "Can you help me?" }, { do: "leave", thought: "My own thought." }])
   for (const _ of list) assert.ok(await w.c.round())
-  const j = makeJobs({ file: file("customer-jobs.json"), traces: w.c.traces, now: () => NOW, ask: async (q) => { sent.push(q); return says({ when: "I shop", want: "to eat well", so: "I feel fine", in_the_way: "No help came.", words: ["Can you help me?"] }) }, check: async (q) => { sent.push(q); return { shown: 1, undone: 1, progress: 1 } } })
+  const j = makeJobs({ file: file("customer-jobs.json"), traces: w.c.traces, now: () => NOW, ask: async (q) => { sent.push(q); return says({ when: "I shop", want: "to eat well", so: "I can feel fine all day", in_the_way: "No help came.", words: ["Can you help me?"] }) }, check: async (q) => { sent.push(q); return { shown: 1, undone: 1, progress: 1 } } })
   for (let i = 0; i < 3; i++) await j.run()
   assert.equal(sent.length, 2 * list.length)
   const all = says(w.asks) + says(w.doors) + says(sent) + says(j.events())
