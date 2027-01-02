@@ -3,7 +3,7 @@ import assert from "node:assert/strict"
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { LIMITS, SIZES, checkVariation, makeGenesis, sizeOf, valued } from "./genesis.mjs"
+import { LIMITS, SIZES, aboutJob, checkVariation, makeGenesis, sizeOf, valued } from "./genesis.mjs"
 import { READ } from "./problem.mjs"
 import { genesisPage, monitorPage } from "./genesis-page.mjs"
 
@@ -119,4 +119,31 @@ test("the calls are spread over the day, and agents from before this change star
   assert.deepEqual([w.g.agents()[0].most, w.g.agents()[0].earned], [LIMITS.start, 0])
   w.later(3e5); await w.g.round(); assert.equal(w.g.agents()[0].talks.length, met)
   w.later(8 * 36e5); await w.g.round(); assert.equal(w.g.agents()[0].talks.length, met + 1)
+})
+
+test("only who has the job shows whether it helps: the others can surprise, and neither stop it nor teach it", async () => {
+  const w = await one({ variation: () => "no" }), met = []
+  // c1 has the job and is helped. All the others use it for something else.
+  for (let i = 0; i < 24; i++) {
+    const was = w.a.talks.length; w.marks = {}
+    const own = !w.a.talks.length || w.at - Date.parse(w.a.talks.findLast((t) => t.customer === "c1").at) >= 6 * 36e5
+    w.marks = own ? {} : { helped: 0.1 }
+    await w.rounds(1, 2 * 36e5)
+    if (w.a.talks.length > was) { const t = w.a.talks.at(-1); met.push(t.customer); assert.equal(t.customer === "c1", own) }
+  }
+  assert.ok(met.filter((c) => c === "c1").length >= 4, "who has the job comes again after six hours")
+  assert.ok(met.filter((c) => c !== "c1").length >= 7); assert.ok(w.a.talks.some((t) => t.surprise))
+  assert.equal(w.a.state, "works"); assert.ok(sizeOf(w.a) >= 1, "it grows on the customer who has the job")
+  assert.ok(!aboutJob(w.a, { customer: "c2" })); assert.ok(aboutJob(w.a, { customer: "c1" })); assert.ok(aboutJob(w.a, {}), "a person who tries it")
+  assert.equal(w.a.versions.length, 1, "nothing to learn from a customer without the job")
+  const own = w.a.talks.filter((t) => t.customer === "c1" && t.marks).length
+  assert.match(w.g.line(), new RegExp(`\\(${own} of ${own} who have the job\\)`))
+  assert.equal(w.g.went(w.a, 1), `${own} of ${own} conversations helped`)
+})
+
+test("one that does not help who has the job still stops", async () => {
+  const w = await one({ marks: { helped: 0.1, used: 0.9 } })
+  w.a.most = LIMITS.all
+  await w.rounds(30)
+  assert.equal(w.a.state, "stopped"); assert.match(w.a.stopped.why, /helped in 0 of its last 8 conversations with somebody who has the job/)
 })

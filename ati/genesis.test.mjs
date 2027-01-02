@@ -274,7 +274,7 @@ test("it stops on what happens: nobody uses it, or the same rule of thumb keeps 
   assert.equal(broken.g.start(broken.a().id, {}, admin).status, 200)
   broken.people = []; await broken.g.round()
   assert.equal(broken.a().state, "works", "a fresh start counts from there")
-  const eight = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `c${n}`)
+  const eight = ["ann", ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `c${n}`)]
   const seldom = await working({ people: eight, marks: { helped: 0.1 } }); for (let i = 0; i < 12; i++) { seldom.later(DAY); await seldom.g.round() }
   assert.match(seldom.a().stopped.why, /helped in 0 of its last 8/)
   const good = await working({ people: eight }); for (let i = 0; i < 12; i++) { good.later(DAY); await good.g.round() }
