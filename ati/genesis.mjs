@@ -713,8 +713,15 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
     },
     /** How many things wait for a person. */
     needs: () => ({ jobs: Object.keys(openJobs()).length, look: state.agents.filter((a) => a.needs).length, works: state.agents.filter((a) => a.state === "works").length }),
-    /** One line for the log: numbers, never a word of a conversation. */
-    line: () => [`calls today ${dayOf().calls}/${LIMITS.everybody}`, ...Object.entries(state.jobs).map(([id, j]) => `${id} ${j.state}, known ${knownOf(j)}, ${j.readings.filter((r) => r.open).length} of ${j.readings.length} readings open, ${j.evidence.filter((e) => e.kind === "web").length} pages, ${j.evidence.filter((e) => e.kind !== "web").length} people, ${dayOf().jobs?.[id] ?? 0} calls${j.why ? ` (${j.why})` : ""}${j.draft_why ? ` (ideas: ${j.draft_why})` : ""}`), `${state.agents.filter((a) => a.state === "works").length} work, ${state.agents.filter((a) => a.state !== "works").length} stopped, ${state.agents.filter((a) => a.parent).length} variations, ${state.agents.filter((a) => sizeOf(a)).length} grew`, ...state.agents.filter((a) => a.state === "works").sort((x, y) => y.earned - x.earned).slice(0, 12).map((a) => { const l = a.talks.filter((t) => t.lines.length && t.marks); return `${a.id} ${a.state}${a.parent ? ` (from ${a.parent.id})` : ""} ${SIZES[sizeOf(a)][0].toLowerCase()} v${version(a).n} ${a.spent.all}/${a.most} calls, ${a.earned} with value, ${a.talks.length} met, ${l.length} talked, ${l.filter((t) => t.marks.helped >= YES).length} helped, ${l.filter(recovered).length} recovered, ${l.filter((t) => wrongIn(a, t).length).length} with something wrong, ${a.talks.reduce((n, t) => n + t.lines.filter((x) => x.held).length, 0)} answers held, ${a.refused.length} changes refused` })].join("; "),
+    /** One line for the log: numbers, never a word of a conversation. The log cuts a line after some 270 signs, so the totals come first. */
+    line: () => {
+      const l = state.agents, n = (of) => l.filter(of).length, t = l.flatMap((a) => a.talks.filter((x) => x.customer && x.marks)), on = l.filter((a) => a.state === "works").sort((x, y) => y.earned - x.earned)
+      return [`calls ${dayOf().calls}/${LIMITS.everybody}`, `${on.length} work, ${n((a) => a.state !== "works")} stopped, ${n((a) => sizeOf(a))} grew, ${n((a) => a.parent)} variations`,
+        `customers: ${t.length} met, ${t.filter((x) => x.lines.length).length} talked, ${t.filter((x) => x.marks.helped >= YES).length} helped, ${t.filter((x) => x.marks.used >= YES).length} used, ${t.filter((x) => x.earned).length} with value, ${t.filter((x) => x.surprise).length} surprises, ${l.reduce((c, y) => c + y.talks.filter((x) => x.lines.length && x.marks).filter(recovered).length, 0)} recovered`,
+        `${l.reduce((c, a) => c + a.talks.reduce((m, x) => m + x.lines.filter((y) => y.held).length, 0), 0)} answers held, ${l.reduce((c, a) => c + a.versions.length - 1, 0)} changes, ${l.reduce((c, a) => c + a.refused.length, 0)} refused`,
+        ...Object.entries(state.jobs).filter(([, j]) => j.why || j.draft_why).map(([id, j]) => `${id}: ${j.why ?? `ideas: ${j.draft_why}`}`),
+        ...on.slice(0, 8).map((a) => `${a.id} ${a.earned}/${a.talks.length}, ${a.spent.all}/${a.most}`)].join("; ")
+    },
 
     async round() {
       if (busy || unreadable || stopped() || !on()) return
