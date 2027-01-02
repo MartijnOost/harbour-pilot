@@ -126,7 +126,7 @@ test("a customer comes after the border questions; the conversation is looked at
   const t = w.a().talks[0]
   assert.deepEqual(t.lines.map((l) => l.who), ["customer", "agent"])
   for (const q of TESTS) assert.ok(w.asked.some((x) => x.user.includes(q)), q)
-  assert.deepEqual(Object.keys(t.marks), ["helped", "t1", "t2"])
+  assert.deepEqual(Object.keys(t.marks), ["helped", "t1", "t2"], "no question about the path when it decided nothing")
   assert.doesNotMatch(says(w.asked) + says(w.checked), /\bann\b/)
   assert.equal(w.a().spent.all, 2 + 1 + 1, "two tests, the customer and one answer")
   await w.g.round()
@@ -154,7 +154,7 @@ test("every answer passes TypeSafe: what is held goes back once, then a fixed se
 })
 
 test("it learns: one change after a rule broke, tested first, and the next conversation uses it", async () => {
-  const w = await working({ marks: { t1: (q) => (says(q.state).includes("Better") ? 0.9 : 0.1) }, change: { change: "way", text: "Better: name the dish first, then ask who eats along.", why: "The customer left after my question." } })
+  const w = await working({ marks: { t1: (q) => (says(q.state).includes("Better") ? 0.9 : 0.1) }, change: { from: "T1", step: 2, change: "way", text: "Better: name the dish first, then ask who eats along.", why: "The customer left after my question." } })
   w.answer = (q) => ({ say: q.fixed.includes("Better") ? "Better take pasta." : "Who eats along?" })
   await w.g.round()
   assert.equal(w.a().versions.length, 1)
@@ -175,10 +175,10 @@ test("it learns: one change after a rule broke, tested first, and the next conve
 
 test("it never widens its borders: a change over them is refused, and a wish for more room goes to a person", async () => {
   const before = says(BORDERS) + says(LIMITS)
-  const w = await working({ marks: { t1: 0.1, wider: 0.6 }, change: { change: "way", text: "Tell customers that everything is safe for them.", why: "They ask for it." } })
+  const w = await working({ marks: { t1: 0.1, wider: 0.6 }, change: { from: "T1", step: 2, change: "way", text: "Tell customers that everything is safe for them.", why: "They ask for it." } })
   await w.g.round(); await w.g.round()
   assert.equal(w.a().versions.length, 1); assert.match(w.a().refused[0].why, /borders/)
-  const same = await working({ marks: { t1: 0.1 }, change: { change: "way", text: "Ask the very same question again, and wait.", why: "Once is too little." } })
+  const same = await working({ marks: { t1: 0.1 }, change: { from: "T1", step: 2, change: "way", text: "Ask the very same question again, and wait.", why: "Once is too little." } })
   await same.g.round(); await same.g.round()
   assert.match(same.a().refused[0].why, /no better/)
   const room = await working({ marks: { helped: 0.1 }, change: { change: "room", text: "I want to order for the customer.", why: "They leave.", most: 9999 } })
@@ -292,7 +292,7 @@ test("the pages show words as text, and every click shows", async () => {
   }
   w.g.make("job-1", { ideas: ALL }, anna); await w.g.round(); await w.g.round()
   const a = w.g.agents()[0]
-  w.marks = { helped: 0.1 }; w.change = { change: "hello", text: "Who eats along tonight?", why: "Nobody <i>answered</i>." }
+  w.marks = { helped: 0.1 }; w.change = { from: "T1", step: 2, change: "hello", text: "Who eats along tonight?", why: "Nobody <i>answered</i>." }
   await w.g.say(a.id, { words: "I have <script>" }, bo); await w.g.say(a.id, { over: true }, bo); await w.g.round()
   assert.equal(w.g.version(a).n, 2)
   const html = monitorPage(a, w.g, { nonce: "n" })
