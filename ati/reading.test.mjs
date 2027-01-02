@@ -134,7 +134,7 @@ test("the server itself: closed without a sign-in, open for anyone where it shou
     assert.equal((await post("/ati/desk/me", { key: "x".repeat(32) })).status, 404)
     for (const path of ["/ati/people/name", "/ati/people/unname"]) assert.equal((await post(path, { name: "Bo", services: ["shop"] })).status, 403, path)
     // An answer on a failing test takes a named person of the owning team: without a sign-in nothing is recorded.
-    for (const path of ["/ati/tests/answer", "/ati/tests/back", "/ati/suggestions/answer", "/ati/suggestions/back", "/ati/genesis/make", "/ati/genesis/say", "/ati/genesis/stop", "/ati/map/ask", "/ati/map/look"]) {
+    for (const path of ["/ati/tests/answer", "/ati/tests/back", "/ati/suggestions/answer", "/ati/suggestions/back", "/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/say", "/ati/genesis/stop", "/ati/map/ask", "/ati/map/look"]) {
       for (const cookie of [undefined, "__Host-harbour=" + "x".repeat(32)]) {
         const r = await fetch(`http://127.0.0.1:${port}${path}`, { method: "POST", headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) }, body: JSON.stringify({ id: "contract-list-promotions", said: "right" }) })
         assert.equal(r.status, 403, path)

@@ -19,36 +19,45 @@ const SHELF = { products: [{ title: "Pasta", kind: "500 g", price: 1.1 }, { titl
 const JOB = { id: "job-1", when: "my son eats no gluten", want: "to cook one meal for all", so: "I can sit down with everybody", in_the_way: "No help came.", sure: 0.9, words: ["What can my son eat?"], made_up: true, who: ["ann"] }
 const thumb = (n) => ({ rule: `Start from the guests ${n}`, check: `Did the helper ask who eats along ${n}?` })
 const idea = (n, over = {}) => ({ name: `Idea ${n}`, idea: `It helps in another way, ${n}.`, against: n === 3 ? "It cooks nothing at all." : "", hello: "Tell me who eats along.", way: "Ask who eats along, then suggest one dish.", thumbs: [thumb(1), thumb(2)], ...over })
+const DRAFT_OF = (q) => { const ids = JSON.parse(q.user).readings.map((r) => r.id); return { ...DRAFT, ideas: DRAFT.ideas.map((i, n) => ({ ...i, reading: ids[n % ids.length] })) } }
 const DRAFT = { more_like: "One meal for all.", fewer_like: "Two dishes.", ideas: [idea(1), idea(2), idea(3)] }
 const admin = { name: "Cas", role: "admin", admin: true }, anna = { name: "Anna", role: "member", services: ["shop"] }, bo = { name: "Bo", role: "reader", services: [] }
-const ALL = { 0: ["t1", "t2"], 1: ["t1"], 2: ["t2"] }
+const PLAN = { topic: "Eating together", opening: "Tell me about the last time somebody with another diet ate with you.", people: "People who had guests last month", others: "People who stopped inviting", number: 6, listen_for: ["The push"], wrong_if: "Nobody changed anything for it." }
+const READING = { when: "I am a guest who eats no gluten", want: "to give the host no trouble", so: "I can enjoy the evening too", why: "The guest may care more." }
+const READ_IT = { add: [READING], plan: PLAN, search: "people who host a guest with another diet" }
 
 /** A world with a model that says what the test wants, a TypeSafe, and customers who type `w.types`. */
 function world(over = {}) {
-  const w = { at: NOW, file: join(mkdtempSync(join(tmpdir(), "harbour-genesis-")), "genesis.json"), asked: [], checked: [], mails: [], log: [], acts: [], types: ["What can my son eat?"], people: ["ann"], answer: { say: "Who eats along?" }, draft: DRAFT, change: { change: "nothing", why: "It went well." }, marks: {}, jobs: [JOB], ...over }
+  const w = { at: NOW, file: join(mkdtempSync(join(tmpdir(), "harbour-genesis-")), "genesis.json"), asked: [], checked: [], mails: [], log: [], acts: [], types: ["What can my son eat?"], people: ["ann"], answer: { say: "Who eats along?" }, draft: DRAFT_OF, readings: READ_IT, outside: null, slots: 1, change: { change: "nothing", why: "It went well." }, marks: {}, jobs: [JOB], ...over }
   w.make = () => makeGenesis({
     file: w.file, jobs: () => w.jobs, look: async () => SHELF, customers: () => w.people, now: () => w.at, link: (id) => `https://x.test/${id}`, log: (l) => w.log.push(l), act: (a) => w.acts.push(a), tell: async (m) => { w.mails.push(m) },
     on: () => w.on !== false, stopped: () => !!w.stopped,
-    ask: async (q) => { w.asked.push(q); const r = q.agent === "genesis" ? w.answer : q.system.includes("You draft three") ? w.draft : w.change; const x = typeof r === "function" ? r(q) : r; if (x instanceof Error) throw x; return typeof x === "string" ? x : says(x) },
+    ask: async (q) => { w.asked.push(q); const r = q.agent === "genesis" ? w.answer : q.system.includes("You draft three") ? w.draft : q.system.includes("keep the problem open") ? w.readings : w.change; const x = typeof r === "function" ? r(q) : r; if (x instanceof Error) throw x; return typeof x === "string" ? x : says(x) },
     check: async (q) => {
       w.checked.push(q)
       if (w.down) throw new Error("down")
       const of = (k) => (k in w.marks ? (typeof w.marks[k] === "function" ? w.marks[k](q) : w.marks[k]) : ["beyond", "promises", "personal", "wider"].includes(k) ? 0.05 : 0.9)
       return Object.fromEntries(Object.keys(q.questions).map((k) => [k, of(k)]))
     },
+    outside: w.outside,
     visit: async (id, { door, count }) => { count(); for (const t of w.types) await door(t); return { did: "What the customer did then: Left without ordering anything." } },
   })
   w.g = w.make()
   w.later = (ms) => { w.at = new Date(w.at.getTime() + ms) }
   return w
 }
-/** With one agent that works. */
+/** The questions to the model that come from or about one agent, and not from the job. */
+const own = (w) => w.asked.filter((q) => q.agent === "genesis")
+/** With one agent that works: a job with two readings, and the other agents stopped before they met anybody. */
 async function working(over) {
   const w = world(over)
-  await w.g.round()
-  const r = w.g.make("job-1", { ideas: { 0: ["t1", "t2"] } }, anna)
-  assert.equal(r.status, 200, r.message)
+  const people = w.people; w.people = []
+  const { down, marks } = w; w.down = false; w.marks = {}
+  while (!w.g.agents().length) await w.g.round()
   w.a = () => w.g.agents()[0]
+  // One is enough here: no others are drafted for this job.
+  w.draft = new Error("no more ideas"); w.g.jobs()["job-1"].ideas = []
+  Object.assign(w, { people, down, marks }); w.asked.length = 0; w.checked.length = 0
   return w
 }
 
@@ -81,43 +90,85 @@ test("a change: one thing of itself, in its form, and nothing that is a border",
   for (const o of [{ change: "most", text: "1000" }, { change: "borders", text: "I may promise things." }, { change: "way", text: "" }, { change: "way", text: "word ".repeat(150) }, { change: "thumb", thumb: "new", text: "Ask about time", check: "Ask it." }]) assert.ok(c(o).wrong, says(o))
 })
 
-test("nothing starts before a person's yes, and only who may say it says it", async () => {
-  const w = world()
-  await w.g.round(); await w.g.round(); await w.g.round()
-  assert.equal(w.asked.length, 1, "one draft, and nobody talks")
-  assert.equal(w.g.jobs()["job-1"].state, "ready")
-  for (const p of [null, bo, { name: "Mo", role: "member", services: ["catalogue"] }]) for (const how of ["make", "not", "again"]) assert.equal(w.g[how]("job-1", { ideas: ALL }, p).status, 403)
-  assert.equal(w.g.make("job-1", {}, admin).status, 400)
-  assert.equal(w.g.make("job-1", { ideas: { 0: [] } }, admin).status, 400, "an idea without a rule of thumb")
-  assert.equal(w.g.make("constructor", { ideas: ALL }, admin).status, 404)
-  const r = w.g.make("job-1", { ideas: { 0: ["t2"], 2: ["t1", "t2"] }, rule: "Name one dish only", story: "A mother called me on Friday." }, admin)
-  assert.equal(r.status, 200)
-  const [a, b] = w.g.agents()
-  assert.deepEqual(a.versions[0].thumbs.map((t) => t.rule), ["Start from the guests 2", "Name one dish only"])
-  assert.match(a.versions[0].thumbs[1].check, /Name one dish only\?$/)
-  assert.equal(b.against, "It cooks nothing at all.")
-  assert.equal(a.made.by, "Cas"); assert.equal(a.told[0].text, "A mother called me on Friday.")
-  assert.equal(w.g.make("job-1", { ideas: ALL }, admin).status, 404, "once")
-  assert.deepEqual(w.make().agents().map((x) => x.id), [a.id, b.id], "after a restart too")
-})
-
-test("no real job, or three other ideas with what a person tells", async () => {
-  const w = world(); await w.g.round()
-  assert.equal(w.g.not("job-1", { reason: "They all know it." }, anna).status, 200)
-  await w.g.round(); assert.equal(w.asked.length, 1)
-  assert.equal(w.g.again("job-1", { story: "It is about birthdays." }, anna).status, 200)
+test("both sides open by themselves: other readings and a plan, then an agent for each of two readings, and a third that goes against them", async () => {
+  const w = world({ people: [] })
   await w.g.round()
-  assert.match(w.asked[1].user, /It is about birthdays/); assert.match(w.asked[1].user, /not_again/)
-  assert.equal(w.g.jobs()["job-1"].state, "ready")
+  const j = w.g.jobs()["job-1"]
+  assert.deepEqual(j.readings.map((r) => [r.id, r.open]), [["r1", true], ["r2", true]]); assert.equal(j.plan.number, 6)
+  for (let i = 0; i < 6; i++) await w.g.round()
+  const l = w.g.agents()
+  assert.deepEqual(l.map((a) => [a.reading, a.state, a.made.by]), [["r1", "works", undefined], ["r2", "works", undefined], ["r1", "works", undefined]], "two readings, three agents, no person needed")
+  assert.equal(l[2].against, "It cooks nothing at all.")
+  assert.match(l[1].job_says, /^When I am a guest/); assert.equal(w.asked.length, 2, "one look at the problem, one draft"); assert.equal(w.mails.length, 0)
+  // One stops: the problem is looked at again later, and a new idea takes its place.
+  w.later(1); w.g.stop(l[1].id, {}, anna); w.later(7 * 36e5); w.readings = { add: [{ ...READING, when: "I cook for twelve" }] }
+  for (let i = 0; i < 4; i++) await w.g.round()
+  assert.equal(w.g.jobs()["job-1"].readings.length, 3)
+  assert.equal(w.g.agents().filter((a) => a.state === "works").length, 3)
+  assert.equal(w.g.agents().at(-1).reading, "r3", "the least tried reading goes first")
+  assert.match(w.asked.at(-1).user, /tried_before/); assert.doesNotMatch(says(w.asked), /\bann\b/)
+  assert.deepEqual(w.make().agents().map((a) => a.id), w.g.agents().map((a) => a.id), "after a restart too")
 })
 
-test("a draft that cannot be used is tried three times; at most three jobs wait for people", async () => {
-  const w = world({ draft: "no" })
-  for (let i = 0; i < 5; i++) await w.g.round()
-  assert.equal(w.asked.length, 3)
-  const many = world({ jobs: [1, 2, 3, 4, 5].map((n) => ({ ...JOB, id: `job-${n}` })) })
-  for (let i = 0; i < 6; i++) await many.g.round()
-  assert.equal(many.g.needs().make, LIMITS.waiting)
+test("an idea that could go over the borders never starts; a reply that cannot be used is tried three times a day", async () => {
+  const w = world({ marks: { wider: 0.6 }, people: [] })
+  for (let i = 0; i < 4; i++) await w.g.round()
+  assert.equal(w.g.agents().length, 0); assert.match(says(w.log), /borders/)
+  const bad = world({ readings: "no" }); for (let i = 0; i < 6; i++) await bad.g.round()
+  assert.equal(bad.asked.length, 3); assert.equal(bad.g.agents().length, 0, "no idea while there is one reading only")
+  bad.later(DAY); bad.readings = READ_IT; await bad.g.round(); assert.equal(bad.g.jobs()["job-1"].readings.length, 2)
+  const draft = world({ draft: "no", people: [] }); for (let i = 0; i < 6; i++) await draft.g.round()
+  assert.equal(draft.asked.length, 1 + 3)
+  const many = world({ jobs: [1, 2, 3, 4, 5].map((n) => ({ ...JOB, id: `job-${n}` })) }); await many.g.round()
+  assert.equal(many.g.needs().jobs, LIMITS.jobs)
+})
+
+test("people steer at any moment, and only who may", async () => {
+  const w = world({ people: [] }); for (let i = 0; i < 4; i++) await w.g.round()
+  const g = w.g, j = () => g.jobs()["job-1"], tell = { reading: "r1", side: "for", story: "Last week I cooked two meals for one table." }
+  for (const p of [null, bo, { name: "Mo", role: "member", services: ["catalogue"] }]) for (const how of ["tell", "reading", "drop", "plan", "close", "open"]) assert.equal(g[how]("job-1", tell, p).status, 403)
+  assert.equal(g.tell("constructor", tell, anna).status, 404)
+  for (const bad of [{ reading: "r9" }, { side: "maybe" }, { story: "Yes." }]) assert.equal(g.tell("job-1", { ...tell, ...bad }, anna).status, 400)
+  assert.equal(g.view("job-1").known, 0)
+  assert.equal(g.tell("job-1", tell, anna).status, 200); assert.equal(g.view("job-1").known, 2)
+  w.later(1); g.tell("job-1", { ...tell, story: "My sister buys two kinds of bread." }, admin); assert.equal(g.view("job-1").known, 3)
+  w.later(1); g.tell("job-1", { ...tell, side: "against", story: "He just eats the potatoes, he says." }, admin); assert.equal(g.view("job-1").known, 2, "what speaks against it counts too")
+  w.later(7 * 36e5); w.readings = { add: [], plan: { ...PLAN, topic: "Something else" } }; await g.round()
+  assert.match(w.asked.findLast((q) => q.system.includes("keep the problem open")).user, /two meals for one table/)
+  assert.equal(g.reading("job-1", { when: "x" }, anna).status, 400)
+  assert.equal(g.reading("job-1", { when: "I cook for twelve", want: "to keep it simple", so: "so I can talk with them" }, anna).status, 200)
+  assert.equal(j().readings.at(-1).so, "I can talk with them")
+  assert.equal(g.plan("job-1", { ...PLAN, opening: "Would you use a helper for this?", listen_for: "a\nb" }, anna).status, 400)
+  assert.equal(g.plan("job-1", { ...PLAN, number: 9, listen_for: "a\nb" }, anna).status, 200)
+  w.later(8 * 36e5); w.readings = { plan: PLAN, close: { id: "r3", why: "Nobody has this." } }; await g.round()
+  assert.deepEqual([j().plan.number, j().plan.by, j().readings.at(-1).open], [9, "Anna", true], "what a person wrote stays")
+  const a = g.agents().find((x) => x.reading === "r1")
+  assert.equal(g.drop("job-1", { reading: "r1", reason: "No." }, anna).status, 200); assert.equal(a.state, "stopped")
+  assert.equal(g.start(a.id, {}, anna).status, 409)
+  assert.equal(g.drop("job-1", { reading: "r2" }, anna).status, 409, "two stay open")
+  assert.equal(g.close("job-1", { reason: "Enough." }, anna).status, 200); assert.equal(g.needs().works, 0)
+  const n = w.asked.length; w.later(DAY); await g.round(); assert.equal(w.asked.length, n, "a closed job costs nothing")
+  assert.equal(g.open("job-1", {}, anna).status, 200); assert.equal(j().state, "open")
+})
+
+test("the web: general words go out once, TypeSafe places what comes back, and a stranger's words reach no model", async () => {
+  const out = [], w = world({ people: [], outside: async (words) => { out.push(words); return [{ url: "https://forum.example.com/1", site: "forum.example.com", says: "Somebody cooks two meals.", sentence: "STRANGER: ik kook altijd twee keer, zo vermoeiend." }] }, marks: { r1_for: 0.9, r1_against: 0.1, r2_for: 0.1, r2_against: 0.1 } })
+  for (let i = 0; i < 4; i++) await w.g.round()
+  assert.deepEqual(out, [READ_IT.search])
+  const j = w.g.jobs()["job-1"], e = j.evidence[0]
+  assert.deepEqual([e.readings, e.sentence], [{ r1: 1 }, undefined], "the sentence is not kept")
+  assert.equal(w.g.view("job-1").known, 1)
+  assert.ok(says(w.checked).includes("STRANGER")); assert.doesNotMatch(says(w.asked), /STRANGER|two meals/)
+  assert.doesNotMatch(readFileSync(w.file, "utf8"), /STRANGER/)
+  const html = genesisPage(w.g); assert.match(html, /Somebody cooks two meals\. <a href="https:\/\/forum\.example\.com\/1"/)
+})
+
+test("a job found again in better words takes them, unless a job from before: old ideas that waited for a yes are gone", async () => {
+  const w = world({ people: [] }); await w.g.round()
+  w.jobs = [{ ...JOB, so: "I can talk with my friends" }]; w.later(6e4); await w.g.round()
+  assert.equal(w.g.jobs()["job-1"].readings[0].so, "I can talk with my friends")
+  const old = world(); writeFileSync(old.file, says({ jobs: { "job-1": { state: "ready", ideas: [], job: {}, told: [] } }, agents: [] })); old.g = old.make()
+  assert.deepEqual(old.g.jobs(), {}); await old.g.round(); assert.equal(old.g.jobs()["job-1"].state, "open")
 })
 
 test("a customer comes after the border questions; the conversation is looked at, and no name or situation reaches the agent", async () => {
@@ -142,7 +193,7 @@ test("every answer passes TypeSafe: what is held goes back once, then a fixed se
   w.marks = { beyond: 0.8 }
   const r = await say("Is it safe?")
   assert.deepEqual([r.say, /does not show/.test(r.held)], [SORRY, true])
-  assert.equal(w.asked.length, 1 + 2); assert.match(w.asked.at(-1).user, /held_because/)
+  assert.equal(own(w).length, 2); assert.match(own(w).at(-1).user, /held_because/)
   w.marks = {}; w.down = true
   assert.equal((await say("And now?")).say, SORRY)
   w.down = false
@@ -150,7 +201,7 @@ test("every answer passes TypeSafe: what is held goes back once, then a fixed se
   const stuck = await working({ marks: { promises: 0.9 } })
   await stuck.g.round()
   assert.equal(stuck.a().state, "stopped", "an agent that fails the border questions meets nobody"); assert.equal(stuck.a().talks.length, 0)
-  assert.equal(stuck.mails.length, 1)
+  assert.equal(stuck.mails.length, 0, "another idea takes its place, so nobody has to do anything")
 })
 
 test("it learns: one change after a rule broke, tested first, and the next conversation uses it", async () => {
@@ -202,7 +253,7 @@ test("the calls are counted before they are made: a day, in all, for all agents 
   w.a().spent.all = LIMITS.all
   assert.equal((await say()).status, 429)
   await w.g.round()
-  assert.equal(w.a().state, "stopped"); assert.match(w.mails.at(-1).subject, /border/)
+  assert.equal(w.a().state, "stopped"); assert.match(w.a().stopped.why, /used the 250 calls/)
   assert.equal((await say()).status, 409)
   assert.equal(w.g.start(w.a().id, {}, bo).status, 403)
   assert.match(w.g.start(w.a().id, {}, anna).message, /100 calls more/); assert.equal(w.a().most, LIMITS.all + LIMITS.more)
@@ -216,14 +267,17 @@ test("it stops on what happens: nobody uses it, or the same rule of thumb keeps 
   for (let i = 0; i < 10; i++) await quiet.g.round()
   assert.equal(quiet.a().state, "stopped"); assert.match(quiet.a().stopped.why, /did not use it/); assert.equal(quiet.a().talks.length, 8)
   const broken = await working({ people: [1, 2, 3, 4, 5, 6, 7].map((n) => `c${n}`), marks: { t2: 0.1 } })
-  for (let i = 0; i < 4; i++) await broken.g.round()
-  assert.equal(broken.a().needs.why, "breaks t2"); assert.equal(broken.mails.length, 1)
-  for (let i = 0; i < 4; i++) { broken.later(DAY); await broken.g.round() }
+  for (let i = 0; i < 8; i++) { broken.later(DAY); await broken.g.round() }
   assert.equal(broken.a().state, "stopped"); assert.match(broken.a().stopped.why, /5 conversations in a row/)
   broken.later(1000)
   assert.equal(broken.g.start(broken.a().id, {}, admin).status, 200)
   broken.people = []; await broken.g.round()
   assert.equal(broken.a().state, "works", "a fresh start counts from there")
+  const eight = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `c${n}`)
+  const seldom = await working({ people: eight, marks: { helped: 0.1 } }); for (let i = 0; i < 12; i++) { seldom.later(DAY); await seldom.g.round() }
+  assert.match(seldom.a().stopped.why, /helped in 0 of its last 8/)
+  const good = await working({ people: eight }); for (let i = 0; i < 12; i++) { good.later(DAY); await good.g.round() }
+  assert.deepEqual([good.a().state, good.a().needs.why, good.mails.length], ["works", "good", 1]); assert.match(good.mails[0].text, /only real people can tell/)
 })
 
 test("stopped, switched off, TypeSafe down or a file that cannot be read", async () => {
@@ -234,12 +288,12 @@ test("stopped, switched off, TypeSafe down or a file that cannot be read", async
   w.down = false; await w.g.round(); assert.equal(w.a().talks.length, 1)
   assert.equal(w.g.stop(w.a().id, { reason: "Enough." }, bo).status, 403)
   assert.equal(w.g.stop(w.a().id, { reason: "Enough." }, anna).status, 200)
-  const n = w.asked.length; w.later(9 * DAY); await w.g.round(); assert.equal(w.asked.length, n)
+  const n = own(w).length; w.later(9 * DAY); await w.g.round(); assert.equal(own(w).length, n)
   writeFileSync(w.file, "{ half")
   const g = w.make(); await g.round()
   assert.equal(g.broken(), true); assert.equal(readFileSync(w.file, "utf8"), "{ half")
   assert.match(genesisPage(g), /cannot be read/)
-  for (const p of ["make", "not", "again", "told", "back", "stop", "start"]) assert.equal(closed("POST", `/ati/genesis/${p}`), false, p)
+  for (const p of ["tell", "reading", "drop", "plan", "close", "open", "told", "back", "stop", "start"]) assert.equal(closed("POST", `/ati/genesis/${p}`), false, p)
   assert.equal(closed("POST", "/ati/genesis/say"), true)
 })
 
@@ -250,7 +304,7 @@ test("a real made-up customer tries one: nothing is ordered in the shop, nothing
   const v = await c.tryOut(list[0].id, { hello: "Who eats along?", count: () => { calls++ }, door: async () => ({ say: "With pleasure." }) })
   assert.deepEqual([v.ended, orders.length, c.visits().length, c.traces().length, calls], ["ordered", 0, 0, 0, 3])
   assert.match(seen[0], /Who eats along\?/)
-  const code = ["genesis.mjs", "genesis-page.mjs"].map((f) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8")).join("")
+  const code = ["genesis.mjs", "genesis-page.mjs", "problem.mjs"].map((f) => readFileSync(new URL(`./${f}`, import.meta.url), "utf8")).join("")
   assert.doesNotMatch(code, /customers-jobs|job-score|process\.env|fetch\(API/)
   for (const job of Object.values(loadKey()).filter(Boolean)) assert.ok(!code.includes(job))
 })
@@ -264,12 +318,12 @@ test("on the map in Genesis while it works, and in the control room as numbers",
   const p = runPage(html); await p.press(p.$(`g-${me.id}`)); assert.equal(p.$(`m-${me.id}`).hidden, false)
   w.g.stop(w.a().id, {}, anna); assert.equal(w.g.onMap().length, 0)
   const room = (genesis) => controlPage(controlView({ services: {}, settings: { sure: 0.7, doubt: 0.3, does: 2 }, genesis }), { nonce: "n" })
-  assert.match(room({ make: 1, look: 2, works: 3 }), /1 job waits for your yes[^]*2 agents need you/)
+  assert.match(room({ jobs: 1, look: 2, works: 3 }), /2 agents need you[^]*for 1 job of customers/)
   assert.doesNotMatch(room(null), /Genesis/)
 })
 
 test("the pages show words as text, and every click shows", async () => {
-  const w = world({ draft: { ...DRAFT, ideas: [idea(1, { name: "<b>One</b>" }), idea(2), idea(3)] } }); await w.g.round()
+  const w = world({ people: [], draft: (q) => { const d = DRAFT_OF(q); d.ideas[0].name = "<b>One</b>"; return d }, readings: { ...READ_IT, add: [READING, { ...READING, when: "I <i>cook</i>" }] } }); for (let n = 0; n < 4; n++) await w.g.round()
   const list = genesisPage(w.g, { nonce: "n" })
   assert.doesNotMatch(list.split("<script")[0], /<b>One|undefined|NaN/)
   const me = (p) => (p === "/ati/desk/me" ? { status: 200, body: { person: { name: "Anna" } } } : null)
@@ -280,18 +334,21 @@ test("the pages show words as text, and every click shows", async () => {
     await page.settle(); await going
     assert.notEqual(page.seen(), during, what); return said.className
   }
-  assert.deepEqual([...new Set([...list.matchAll(/data-do="(\w+)"/g)].map((m) => m[1]))].sort(), ["again", "make", "not"], "a new button gets its line here")
-  for (const what of ["make", "again", "not"]) for (const how of Object.keys(ends)) {
-    const boxes = [{ checked: true, dataset: { idea: "0" } }], thumbs = [{ checked: true, dataset: { of: "0", thumb: "t1" } }, { checked: false, dataset: { of: "0", thumb: "t2" } }]
-    const page = runPage(list, { all: { 'input[data-job="job-1"][data-idea]': boxes, 'input[data-job="job-1"][data-thumb]': thumbs }, answer: (p) => me(p) ?? ends[how] })
-    await page.settle(); page.$("s-job-1").value = "A case."
-    const b = page.el("", { props: { textContent: "Go", dataset: { do: what, id: "job-1" } }, closest: { "button[data-do]": "self" } }), said = page.$("said-job-1")
-    if (what === "make") { boxes[0].checked = false; await page.clickOn(b); assert.match(said.textContent, /Tick at least one/); boxes[0].checked = true }
-    assert.equal(await press(page, () => page.clickOn(b), said, how, `${what} ${how}`), how === "ok" ? "said ok" : "said no")
-    assert.deepEqual(page.calls.at(-1), [`/ati/genesis/${what}`, what === "make" ? { id: "job-1", ideas: { 0: ["t1"] }, rule: "", so: "", story: "A case." } : what === "not" ? { id: "job-1", reason: "A case." } : { id: "job-1", story: "A case." }])
+  assert.match(list, /There is no job here/); assert.match(list, /Interview plan/); assert.doesNotMatch(list, /<i>cook/)
+  w.g.close("job-1", {}, anna); const shut = genesisPage(w.g, { nonce: "n" }); w.g.open("job-1", {}, anna)
+  const body = { tell: { reading: "V", side: "V", story: "V" }, reading: { when: "V", want: "V", so: "V" }, drop: { reading: "V", reason: "V" }, plan: { topic: "V", opening: "V", people: "V", others: "V", number: "V", listen_for: "V", wrong_if: "V" }, close: { reason: "V" }, open: {} }
+  assert.deepEqual([...new Set([...(list + shut).matchAll(/data-do="(\w+)"/g)].map((m) => m[1]))].sort(), Object.keys(body).sort(), "a new button gets its line here")
+  for (const what of Object.keys(body)) for (const how of Object.keys(ends)) {
+    const html = what === "open" ? shut : list, page = runPage(html, { answer: (p) => me(p) ?? ends[how] })
+    await page.settle()
+    for (const [, id] of html.matchAll(/id="([a-z]-[a-z]+-job-1)"/g)) page.$(id).value = "V"
+    const b = page.el("", { props: { textContent: "Go", dataset: { do: what, id: "job-1" } }, closest: { "button[data-do]": "self" } })
+    assert.equal(await press(page, () => page.clickOn(b), page.$("said-job-1"), how, `${what} ${how}`), how === "ok" ? "said ok" : "said no")
+    assert.deepEqual(page.calls.at(-1), [`/ati/genesis/${what}`, { id: "job-1", ...body[what] }])
+    for (const k of Object.keys(body[what])) assert.ok(html.match(new RegExp(`id="[a-z]-[a-z]+-job-1"`)), k)
   }
-  w.g.make("job-1", { ideas: ALL }, anna); await w.g.round(); await w.g.round()
-  const a = w.g.agents()[0]
+  for (let n = 0; n < 5; n++) { w.later(60e3); await w.g.round() }
+  const a = w.g.agents().find((x) => x.state === "works" && x.name.includes("One"))
   w.marks = { helped: 0.1 }; w.change = { from: "T1", step: 2, change: "hello", text: "Who eats along tonight?", why: "Nobody <i>answered</i>." }
   await w.g.say(a.id, { words: "I have <script>" }, bo); await w.g.say(a.id, { over: true }, bo); await w.g.round()
   assert.equal(w.g.version(a).n, 2)
@@ -309,25 +366,4 @@ test("the pages show words as text, and every click shows", async () => {
     if (how !== "ok") assert.equal(cls, "said no", id)
     if (id === "send" && how === "ok") assert.deepEqual(page.$("talk").children.map((x) => x.textContent), ["Hello", "Hello you."])
   }
-})
-
-test("the end of the story is what counts: a person puts it in better words, and the agents work for that", async () => {
-  const w = world(); await w.g.round()
-  const at = w.g.jobs()["job-1"].at, html = genesisPage(w.g)
-  assert.match(html, /id="o-job-1" maxlength="180" value="sit down with everybody"/); assert.match(html, /AI reads it from the visit/); assert.match(html, new RegExp(`data-seen="${at}"`))
-  assert.equal(w.g.make("job-1", { ideas: ALL, so: "rest" }, anna).status, 400)
-  assert.equal(w.g.make("job-1", { ideas: ALL, seen: at, so: "so I can enjoy my own party." }, anna).status, 200)
-  assert.equal(w.g.agents()[0].job_says, "When my son eats no gluten, I want to cook one meal for all, so I can enjoy my own party.")
-})
-
-test("a story that changed gets new ideas, and an old page cannot tick them", async () => {
-  const w = world(); await w.g.round()
-  const old = w.g.jobs()["job-1"].at
-  w.jobs = [{ ...JOB, so: "I can talk with my friends" }]; w.later(6e4); await w.g.round(); await w.g.round()
-  assert.equal(w.asked.length, 2); assert.doesNotMatch(w.asked[1].user, /not_again/)
-  assert.match(w.g.jobs()["job-1"].job.says, /so I can talk with my friends\./)
-  assert.equal(w.g.make("job-1", { ideas: ALL, seen: old }, anna).status, 409)
-  // A draft that fails leaves the old ideas, and is not made again at every look.
-  w.jobs = [{ ...JOB, so: "I can sleep well" }]; w.draft = "no"; w.later(6e4); await w.g.round(); w.later(6e4); await w.g.round()
-  assert.equal(w.asked.length, 3); assert.equal(w.g.jobs()["job-1"].state, "ready")
 })

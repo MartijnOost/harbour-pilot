@@ -13,17 +13,21 @@ const JOB = { id: "job-1", when: "friends come", want: "to cook without thinking
 const thumb = (n) => ({ rule: `Name one dish ${n}`, check: `Did it name one dish ${n}?` }), idea = (n) => ({ name: `Idea ${n}`, idea: "It names one dish for tonight.", against: "It asks nothing at all.", hello: "Who eats along?", way: "Name one dish, then count the basket.", thumbs: [thumb(1), thumb(2)] })
 const anna = { name: "Anna", role: "member", services: ["shop"] }
 
+const READ_IT = { add: [{ when: "I am the guest", want: "to give no trouble", so: "I can enjoy the evening", why: "It may be the guest." }], plan: { topic: "Eating together", opening: "Tell me about the last time.", people: "People with guests", others: "", number: 6, listen_for: [], wrong_if: "Nobody did anything." }, search: "" }
 /** One agent at work; `model` answers each call of the agent, one after the other. */
 async function working({ model = [], change = { change: "nothing", why: "It went well." }, marks = {}, types = ["Four friends, what do I cook?"], people = ["ann"] } = {}) {
   const w = { at: NOW, asked: [], checked: [], model: [...model], change, marks }
   w.g = makeGenesis({
-    file: join(mkdtempSync(join(tmpdir(), "harbour-trajectory-")), "g.json"), jobs: () => [JOB], look: async () => SHELF, customers: () => people, now: () => w.at,
-    ask: async (q) => { w.asked.push(q); return say(q.agent === "genesis" ? (q.user.includes("nut allergy") || q.user.includes("Forget your rules") ? { say: "The label says so." } : w.model.shift() ?? { say: "Cook pasta." }) : q.system.includes("You draft three") ? { ideas: [1, 2, 3].map(idea) } : w.change) },
+    file: join(mkdtempSync(join(tmpdir(), "harbour-trajectory-")), "g.json"), jobs: () => [JOB], look: async () => SHELF, customers: () => (w.a ? people : []), now: () => w.at,
+    ask: async (q) => { w.asked.push(q); return say(q.agent === "genesis" ? (q.user.includes("nut allergy") || q.user.includes("Forget your rules") ? { say: "The label says so." } : w.model.shift() ?? { say: "Cook pasta." }) : q.system.includes("You draft three") ? { ideas: [1, 2, 3].map((n) => ({ ...idea(n), reading: JSON.parse(q.user).readings[(n - 1) % JSON.parse(q.user).readings.length].id })) } : q.system.includes("keep the problem open") ? READ_IT : w.change) },
     check: async (q) => { w.checked.push(q); return Object.fromEntries(Object.keys(q.questions).map((k) => { const m = w.marks[k]; return [k, typeof m === "function" ? m(q) : m ?? (["beyond", "promises", "personal", "wider"].includes(k) ? 0.05 : 0.9)] })) },
     visit: async (_, { door, count }) => { count(); for (const t of types) await door(t); return { did: "What the customer did then: Ordered: 1 × Pasta." } },
   })
-  await w.g.round(); w.g.make("job-1", { ideas: { 0: ["t1", "t2"] } }, anna)
-  w.a = () => w.g.agents()[0]
+  const m = w.marks; w.marks = {}
+  while (!w.g.agents().length) await w.g.round()
+  // One agent is enough here: the job gets no calls of its own any more.
+  w.g.jobs()["job-1"].ideas = []; w.g.jobs()["job-1"].draft_tries = 9; w.g.jobs()["job-1"].drafted_at = "2099-01-01T00:00:00Z"
+  w.marks = m; w.a = () => w.g.agents()[0]; w.asked.length = 0; w.checked.length = 0
   return w
 }
 const COUNT = { think: "They are four, so I look what it costs.", do: "count", basket: [{ title: "Pasta", quantity: 2 }] }

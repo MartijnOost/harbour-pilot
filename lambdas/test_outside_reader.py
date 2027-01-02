@@ -1,12 +1,12 @@
 """Run with: python3 lambdas/test_outside_reader.py  (no AWS, no web: stand-ins)."""
 import hashlib, importlib.util, json, os, sys, types
 os.environ.update(TABLE="t", MODEL="m", ATI_KEY_SHA256=hashlib.sha256(b"first").hexdigest() + "," + hashlib.sha256(b"copy").hexdigest(), SEARCHES_PER_DAY="8")
-counts, asked, replies = {}, [], {}
+counts, asked, replies, said = {}, [], {}, []
 class Table:
     def update_item(self, Key, **k): counts[Key["k"]] = counts.get(Key["k"], 0) + 1; return {"Attributes": {"n": counts[Key["k"]]}}
 class Client:
     def converse(self, **k):
-        s = k["system"][0]["text"]; kind = "plan" if s == m.PLAN else "pick" if s == m.PICK else "read"
+        s = k["system"][0]["text"]; kind = "plan" if s in (m.PLAN, m.PLAN_PEOPLE) else "pick" if s in (m.PICK, m.PICK_PEOPLE) else "read"; said.append(s)
         return {"output": {"message": {"content": [{"text": replies[kind]}]}}}
 sys.modules["boto3"] = types.SimpleNamespace(resource=lambda n: types.SimpleNamespace(Table=lambda t: Table()), client=lambda n: Client())
 spec = importlib.util.spec_from_file_location("reader", os.path.join(os.path.dirname(os.path.abspath(__file__)), "harbour-outside-reader", "index.py")); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
@@ -64,7 +64,11 @@ for what, a in {"a sentence that is not on the page": {"sentence": "Deze zin sta
     keep = replies["read"]; replies["read"] = json.dumps({**json.loads(keep), **a})
     t(f"no finding with {what}", m.many(lambda u: m.finding("w", u, None), ["https://shop.be/a"])[0][0] is None); replies["read"] = keep
 keep = replies["pick"]; replies["pick"] = ""; t("an answer that was cut off is a failure, never 'nothing found'", call({"action": "look", "far": 2, "wanted": "customers trade points"})[0] == 502); replies["pick"] = keep
-n = len(asked); replies["plan"] = replies["plan"].replace("wet 2027", "wet korting")
+said.clear(); before = list(asked); hold = m.web_search; m.web_search = lambda w: [{"url": "https://shop.be/a", "title": "A", "text": "x"}]
+code, r = call({"action": "look", "far": 2, "wanted": "people who cook for a guest", "about": "people"}); m.web_search = hold
+t("asked about people, it uses the questions about people, and the same checks", code == 200 and len(r["findings"]) == 1 and set(said) == {m.PLAN_PEOPLE, m.PICK_PEOPLE, m.READ_PEOPLE})
+t("about anything else is refused", call({"action": "look", "far": 2, "wanted": "people who cook for a guest", "about": "me"})[0] == 400)
+n = len(asked); counts.pop(next(k for k in counts if "searches" in k)); [m.take("searches", 99) for _ in asked]; replies["plan"] = replies["plan"].replace("wet 2027", "wet korting")
 call({"action": "look", "far": 1, "wanted": "customers trade points"}); t("one step out: the listed sources only, no search", len(asked) == n)
 for _ in range(4): call({"action": "look", "far": 2, "wanted": "customers trade points"})
 t("the day's searches stop at the limit", len(asked) == 8)

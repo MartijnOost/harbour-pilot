@@ -1,9 +1,19 @@
 /**
- * Genesis agents: small, temporary helpers, each made by people and AI for one job customers try to get done
- * (Martijn, 1 Jan 2027). A job comes from the opportunity agent (customer-jobs.mjs). Nobody made for it starts by itself:
+ * Genesis agents: small, temporary helpers for one job customers try to get done (Martijn, 1 and 2 Jan 2027). A job comes
+ * from the opportunity agent (customer-jobs.mjs). From then on two things go on at the same time, and change each other:
  *
- *   draft    a model drafts three ideas for one job, and the third goes against the other two
- *   make     a named person says whether the job is real, ticks the ideas and the rules of thumb, and tells real cases
+ *   the problem    other readings of the job, evidence, its value and an interview plan (problem.mjs). What goes differently
+ *                  than expected with an agent makes it look at the problem again
+ *   the solutions  ideas are drafted for two readings at a time, and the third goes against the other two. Each becomes an
+ *                  agent by itself (Martijn, 148 "y for now"), and when one stops another takes its place. Every agent
+ *                  names the reading it bets on
+ *
+ * People steer at any moment: add or drop a reading, tell what real people said, change the plan, stop an agent, close the
+ * job. None of it waits for them. No idea meets a real customer: that takes real people who told about the problem, and a
+ * person's yes (Martijn, 149), and there is no way for it here yet.
+ *
+ * What one agent does:
+ *   start    its words are held to the borders by TypeSafe, and it passes the tests before it meets anybody
  *   work     it talks with the made-up customers, and with people who are signed in. Nobody else
  *            it decides itself how: count a basket, look back at what it did before, or answer (`TOOLS`)
  *   look     after each conversation TypeSafe answers one yes-or-no question for each rule of thumb, one on the job and one
@@ -17,18 +27,19 @@
  *   - a change holds only after the tests: the border questions and the conversation it came from, asked to the new version
  * It writes no code of its own yet: that needs a place without this server's keys.
  *
- * It stops on what happens, not on a date: its calls are used up, nobody uses it, or a rule of thumb keeps breaking.
- * People hear about it then (`tell`), and can look at any moment (genesis-page.mjs).
+ * It stops on what happens, not on a date: its calls are used up, nobody uses it, it seldom helps, or a rule of thumb keeps
+ * breaking. People hear when one keeps helping or asks for more room, and can look at any moment (genesis-page.mjs).
  */
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { plain } from "./reading.mjs"
 import { maySay } from "./suggestions.mjs"
 import { sentence } from "./customer-jobs.mjs"
+import { READ, READINGS, behind, checkPlan, checkReadings, checkStory, answered, knownOf, placeQuestions, placed, shares, storyOf, turnOf, valueQuestions } from "./problem.mjs"
 import { NO, YES, inLines, outcome, recovered, steps } from "./trajectory.mjs"
 
 /** The numbers of the borders. Only people move the last one, for one agent, `more` at a time. */
-export const LIMITS = { day: 25, all: 250, more: 100, everybody: 90, talk: 6, lines: 8, each: 12, tools: 2, tries: 2, waiting: 3, working: 6, mails: 3 }
+export const LIMITS = { day: 25, all: 250, more: 100, everybody: 90, talk: 6, lines: 8, each: 12, tools: 2, tries: 2, jobs: 3, working: 9, mails: 3, looks: 6 }
 /** The borders in words: on the page for people, and in every question to the model. */
 export const BORDERS = [
   "It talks with Harbour's made-up customers, and with people who are signed in here. Never with a real customer.",
@@ -39,8 +50,9 @@ export const BORDERS = [
 export { NO, YES }
 const HOLD = 0.5, WIDER = 0.3 // from here an answer is held, and a change counts as a step over the border
 const TEAM = "shop" // the pages customers see: the team that may make, step back and stop
-const QUIET = 8, BROKEN = { tell: 3, stop: 5 } // customers in a row who did not use it; conversations in a row with the same broken rule
-const WEEK = 7 * 864e5, SOON = 6 * 36e5, IDLE = 30 * 6e4, TRIES = 3, KEEP = { talks: 60, versions: 60, told: 20 }
+const QUIET = 8, BROKEN = 5 // customers in a row who did not use it; conversations in a row with the same broken rule
+const GOOD = 6, SELDOM = 2 // of the last eight conversations: from here people hear that it helps, and up to here it stops
+const WEEK = 7 * 864e5, SOON = 6 * 36e5, IDLE = 30 * 6e4, DAY = 864e5, TRIES = 3, KEEP = { talks: 60, versions: 60, told: 20, agents: 60 }
 const clip = (v, n) => String(v ?? "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n)
 const hash = (v) => createHash("sha256").update(String(v)).digest("hex").slice(0, 8)
 const cents = (n) => Math.round(n * 100) / 100
@@ -51,21 +63,24 @@ const json = (text) => { try { return JSON.parse(String(text).slice(String(text)
 const ABLE = `What such a helper can do: talk with one customer in the web shop, in a few short messages, and put a basket together from the products the shop shows. What it can never do:
 ${BORDERS.map((b) => `- ${b}`).join("\n")}`
 
-export const DRAFT = `A food retailer tries small, temporary helpers in its web shop, for one job that customers try to get done. You draft three different ideas for such a helper. People choose, so you never say which one is best.
+export const DRAFT = `A food retailer tries small, temporary helpers in its web shop, for one job that customers try to get done. You draft three different ideas for such a helper. They are tried next to each other, so you never say which one is best.
 
 ${ABLE}
 
-You get the job as a story, what is in the way, the customers' own words, what the shop shows, what exists already, and what people told about real cases.
+You get one or two readings of the job: different stories of what the customer may be after. Nobody knows yet which is true. You also get what is in the way, the customers' own words, what the shop shows, what exists already, what people told about real cases, and what was tried before and how that went.
 
 The three ideas:
 - The story ends with "so I can": that is what the customer is really after, and what every idea is for. An idea that only gets "I want" done and leaves "so I can" no closer is no good.
 - An idea is a bet on what this customer really needs to get there. Another order of asking and proposing is no other idea. For somebody who moves house, one helper could plan back from the moving day, one could first get rid of things, and one could take care of the first night only.
+- Each bets on one reading, named in "reading" by its id, and every reading gets at least one idea.
+- Do not draft again what was tried before. Learn from where it went wrong.
 - Each gets the customer something they can use within a few messages: a basket, a plan, a way of cooking or a choice that became easy.
 - The third goes against the other two: it gives up something they both take for granted, and it still helps. Say in "against" what that is.
 - Each works with what the shop shows today, and with what people know of cooking and of their own home.
 - Code already holds the borders. Spend no idea, no first words and no rule of thumb on them.
 
 For each idea:
+- "reading": the id of the reading it bets on
 - "name": two to four plain words that say what it does
 - "idea": one sentence
 - "hello": what a customer sees of it in the shop, at most 15 words, so that they know what to type
@@ -75,7 +90,7 @@ For each idea:
 Also give the direction, as people would tell it: "more_like", one sentence on the kind of visit there should be more of, and "fewer_like", one on the kind there should be fewer of.
 
 Plain words, for people who do not program. Reply with JSON only:
-{"more_like": "", "fewer_like": "", "ideas": [{"name": "", "idea": "", "against": "", "hello": "", "way": "", "thumbs": [{"rule": "", "check": ""}]}]}`
+{"more_like": "", "fewer_like": "", "ideas": [{"reading": "r1", "name": "", "idea": "", "against": "", "hello": "", "way": "", "thumbs": [{"rule": "", "check": ""}]}]}`
 
 export const TALK = `You are a small, temporary helper in the web shop of a food retailer. You are there for one job that customers try to get done.
 
@@ -131,13 +146,15 @@ function thumbOf(t) {
   return words(rule) >= 2 && words(rule) <= 16 && check.endsWith("?") ? { rule, check } : null
 }
 /** The three drafted ideas, or what is wrong with them. */
-export function checkDraft(reply) {
+export function checkDraft(reply, readings = null) {
   const r = json(reply)
   if (!Array.isArray(r?.ideas)) return { wrong: "the reply could not be read" }
   const ideas = r.ideas.slice(0, 3).map((i) => ({
-    name: text(i?.name, 50), idea: text(i?.idea, 260), against: text(i?.against, 260), hello: text(i?.hello, 160), way: text(i?.way, 800),
+    reading: readings ? (readings.includes(i?.reading) ? i.reading : readings.length === 1 ? readings[0] : null) : undefined, name: text(i?.name, 50), idea: text(i?.idea, 260), against: text(i?.against, 260), hello: text(i?.hello, 160), way: text(i?.way, 800),
     thumbs: (Array.isArray(i?.thumbs) ? i.thumbs : []).map(thumbOf).filter(Boolean).slice(0, 4).map((t, n) => ({ id: `t${n + 1}`, ...t })),
   }))
+  if (readings && readings.some((id) => !ideas.some((i) => i.reading === id))) return { wrong: "a reading has no idea" }
+  if (ideas.some((i) => i.reading === null)) return { wrong: "an idea bets on no reading" }
   if (ideas.length !== 3) return { wrong: "there are not three ideas" }
   if (ideas.some((i) => i.name.length < 3 || i.idea.length < 10 || i.hello.length < 5 || i.way.length < 20)) return { wrong: "a part of an idea is missing" }
   if (ideas.some((i) => i.thumbs.length < 2)) return { wrong: "an idea has fewer than two rules of thumb that can be checked" }
@@ -238,11 +255,14 @@ function formOf(reply, now) {
  *   customers() the ids of the made-up customers
  *   ask         the model: ({ agent, system, fixed, user }) to its text
  *   check       TypeSafe: ({ state, questions }) to { id: probability }
+ *   outside     the half that reads the web: (words) to findings, or null when it is not connected (outside.mjs)
  *   tell        people hear: ({ subject, text }); `link(id)` is the address of an agent's page
  */
-export function makeGenesis({ file, jobs, exists = () => [], look, visit, customers, ask, check, tell = async () => {}, link = () => "", on = () => true, stopped = () => false, act = () => {}, log = () => {}, now = () => new Date() }) {
-  let state = { jobs: {}, agents: [], day: { on: "", calls: 0, mails: 0 } }, unreadable = false, busy = false
+export function makeGenesis({ file, jobs, exists = () => [], outside = null, look, visit, customers, ask, check, tell = async () => {}, link = () => "", on = () => true, stopped = () => false, act = () => {}, log = () => {}, now = () => new Date() }) {
+  let state = { jobs: {}, agents: [], day: { on: "", calls: 0, mails: 0, looks: 0, jobs: {} } }, unreadable = false, busy = false
   if (existsSync(file)) try { state = { ...state, ...JSON.parse(readFileSync(file, "utf8")) } } catch { unreadable = true; log("The file with the Genesis agents could not be read: none of them works until that is repaired.") }
+  // Until 2 Jan 2027 a job held three ideas that waited for a yes. Those jobs start anew, with their problem open.
+  state.jobs = Object.fromEntries(Object.entries(state.jobs).filter(([, j]) => j.readings))
   const save = () => {
     if (unreadable) return false
     try { writeFileSync(`${file}.new`, JSON.stringify(state, null, 1), { mode: 0o600 }); renameSync(`${file}.new`, file); return true } catch (error) { log(`The Genesis agents could not be kept: ${clip(error.message, 100)}`); return false }
@@ -250,13 +270,18 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
   const at = () => now().toISOString(), today = () => at().slice(0, 10)
   const find = (id) => state.agents.find((a) => a.id === id) ?? null
   const version = (a) => a.versions.at(-1)
-  const dayOf = () => { if (state.day.on !== today()) state.day = { on: today(), calls: 0, mails: 0 }; return state.day }
+  const dayOf = () => { if (state.day.on !== today()) state.day = { on: today(), calls: 0, mails: 0, looks: 0, jobs: {} }; return state.day }
   const daily = (a) => (a.spent.on === today() ? a.spent.today : 0)
   const border = (which) => Object.assign(new Error(which), { border: which })
   const quiet = (error) => !!(error?.border || error?.stopped || error?.limit || error?.unavailable)
 
-  /** Counts a call to the model before it is made, and refuses it at the border. `a` is null for a draft. */
-  function count(a = null) {
+  const openJobs = () => Object.fromEntries(Object.entries(state.jobs).filter(([, j]) => j.state === "open"))
+  const agentsOf = (id) => state.agents.filter((a) => a.job === id)
+  /** What is left today of a job's share. The day for all of them is the border; the share only says whose turn it is. */
+  const left = (id) => (shares(openJobs(), LIMITS.everybody)[id] ?? 0) - (dayOf().jobs?.[id] ?? 0)
+
+  /** Counts a call to the model before it is made, and refuses it at the border. `a` is null when it is for the job itself. */
+  function count(a = null, job = a?.job) {
     const day = dayOf()
     if (stopped()) throw Object.assign(new Error("all agents are stopped"), { stopped: true })
     if (day.calls >= LIMITS.everybody) throw border("everybody")
@@ -267,10 +292,11 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
       a.spent = { on: today(), today: daily(a) + 1, all: a.spent.all + 1 }
     }
     day.calls++
+    if (job) day.jobs = { ...day.jobs, [job]: (day.jobs?.[job] ?? 0) + 1 }
     // What cannot be counted is not done: otherwise a full disk would take the border away.
     if (!save()) throw border("kept")
   }
-  const model = (a, agent, system, fixed, user) => { count(a); return ask({ agent, system, fixed: JSON.stringify(fixed), user: JSON.stringify(user) }) }
+  const model = (a, agent, system, fixed, user, job) => { count(a, job); return ask({ agent, system, fixed: JSON.stringify(fixed), user: JSON.stringify(user) }) }
   async function hear(a, why, subject, line) {
     a.needs = { at: at(), why, says: line }
     save(); log(`Genesis agent ${a.id} needs a person: ${why}`)
@@ -279,7 +305,12 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
     day.mails++; save()
     await Promise.resolve(tell({ subject: `${subject}: ${a.name}`, text: `${line}\n\nLook at it here: ${link(a.id)}` })).catch(() => {})
   }
-  function halt(a, by, why) { a.state = "stopped"; a.stopped = { at: at(), by, why }; save() }
+  /** It stops. Its job looks at the problem again, and another idea takes its place. */
+  function halt(a, by, why) {
+    a.state = "stopped"; a.stopped = { at: at(), by, why }
+    const j = state.jobs[a.job]; if (j) j.touched = at()
+    save(); if (!by) act({ agent: a.id, did: "stopped by itself" })
+  }
 
   // ---- Talking -------------------------------------------------------------------------------------
   const self = (a, v) => ({ job: a.job_says, your_idea: a.idea, your_way_of_working: v.way, your_rules_of_thumb: v.thumbs.map((t) => t.rule), what_people_told_you: a.told.slice(-5).map((t) => t.text) })
@@ -403,39 +434,139 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
 
   /** What stops it, or what people have to hear. */
   async function signals(a) {
-    if (a.spent.all >= a.most) { halt(a, null, `It used the ${a.most} calls to the model it had.`); return hear(a, "cost", "A Genesis agent reached its border", `It used the ${a.most} calls to the model it had, and stopped. You can give it more, or leave it stopped.`) }
+    if (a.spent.all >= a.most) return halt(a, null, `It used the ${a.most} calls to the model it had.`)
     const met = a.talks.filter((t) => t.customer && t.at >= (a.since ?? "")).slice(-QUIET)
-    if (met.length === QUIET && met.every((t) => t.marks && !t.lines.length)) { halt(a, null, `The last ${QUIET} customers did not use it.`); return hear(a, "unused", "Nobody uses a Genesis agent", `The last ${QUIET} customers saw it and did not use it, so it stopped.`) }
+    if (met.length === QUIET && met.every((t) => t.marks && !t.lines.length)) return halt(a, null, `The last ${QUIET} customers saw it and did not use it.`)
     const talked = a.talks.filter((t) => t.lines.length && t.marks && t.at >= (a.since ?? ""))
     for (const t of version(a).thumbs) {
       const l = talked.filter((x) => typeof x.marks[t.id] === "number"); let n = 0
       while (n < l.length && l.at(-1 - n).marks[t.id] <= NO) n++
-      if (n >= BROKEN.stop) { halt(a, null, `The same rule of thumb broke in ${n} conversations in a row: ${t.rule}`); return hear(a, "broken", "A rule of thumb keeps breaking", `“${t.rule}” broke in ${n} conversations in a row, so it stopped.`) }
-      if (n === BROKEN.tell && a.heard !== `${t.id} ${l.at(-1).id}`) { a.heard = `${t.id} ${l.at(-1).id}`; return hear(a, `breaks ${t.id}`, "A rule of thumb keeps breaking", `“${t.rule}” broke in ${n} conversations in a row. At ${BROKEN.stop} it stops by itself. You can tell it something, step back or stop it.`) }
+      if (n >= BROKEN) return halt(a, null, `The same rule of thumb broke in ${n} conversations in a row: ${t.rule}`)
     }
+    const last = talked.slice(-QUIET), good = last.filter((t) => t.marks.helped >= YES).length
+    if (last.length < QUIET) return
+    if (good <= SELDOM) return halt(a, null, `It helped in ${good} of its last ${QUIET} conversations.`)
+    if (good >= GOOD && !a.good) { a.good = at(); return hear(a, "good", "A Genesis agent keeps helping", `It helped in ${good} of its last ${QUIET} conversations. They were with made-up customers, and with people who tried it here. Whether real customers have this job, only real people can tell: the interview plan stands with the job.`) }
   }
 
   // ---- A round -------------------------------------------------------------------------------------
+  /** A job that is sure enough opens, with the found story as its first reading. */
+  function open() {
+    for (const job of jobs()) {
+      const j = state.jobs[job.id], facts = { id: job.id, in_the_way: job.in_the_way, words: job.words, sure: job.sure, made_up: !!job.made_up, who: job.who }
+      if (!j) {
+        if (Object.keys(openJobs()).length >= LIMITS.jobs) continue
+        state.jobs[job.id] = { state: "open", at: at(), job: facts, readings: [{ id: "r1", at: at(), when: job.when, want: job.want, so: job.so, why: "As the opportunity agent found it in what a customer said and did.", open: true }], evidence: [], plan: null, ideas: [], touched: at() }
+      } else if (j.state === "open") {
+        j.job = facts
+        const r = j.readings[0]
+        if (!r.by && storyOf(r) !== sentence(job)) { Object.assign(r, { when: job.when, want: job.want, so: job.so }); delete r.value; j.ideas = []; j.touched = at() }
+      }
+    }
+    save()
+  }
+  /** How the agents for one reading did: from their conversations, never from what they say of themselves. */
+  const trials = (id, r) => { const l = agentsOf(id).filter((a) => a.reading === r), t = l.flatMap((a) => a.talks.filter((x) => x.lines.length && x.marks)); return { agents: l.length, works: l.filter((a) => a.state === "works").length, talks: t.length, helped: t.filter((x) => x.marks.helped >= YES).length } }
+  const wentFor = (id) => agentsOf(id).slice(-6).map((a) => { const t = a.talks.findLast((x) => x.marks && (!x.lines.length || x.marks.helped <= NO)); return { idea: a.idea, bets_on: a.reading, went: wentWith(a, version(a).n), ...(a.stopped ? { stopped: a.stopped.why } : {}), ...(t ? { one_that_went_wrong: clip(inLines(steps(t, helloOf(a, t))).join(" "), 900) } : {}) } })
+  const toldOf = (j) => j.evidence.filter((e) => e.kind !== "web").slice(-10).map((e) => ({ told: e.says, ...Object.fromEntries(Object.entries(e.readings).map(([id, n]) => [n > 0 ? "for" : "against", id])) }))
+
+  /** The problem, read again: when something happened to the job, and otherwise once a day when there were conversations. */
+  async function think() {
+    const due = ([id, j]) => left(id) > 0 && ((j.tries ?? 0) < TRIES || now().getTime() - Date.parse(j.failed_at) >= DAY) && (!j.thought_at || (now().getTime() - Date.parse(j.thought_at) >= (j.touched > j.thought_at ? SOON : DAY) && (j.touched > j.thought_at || agentsOf(id).some((a) => a.talks.some((t) => t.at > j.thought_at)))))
+    const hit = Object.entries(openJobs()).filter(due).sort((a, b) => String(a[1].thought_at ?? "").localeCompare(String(b[1].thought_at ?? "")))[0]
+    if (!hit) return
+    const [id, j] = hit, first = !j.plan, started = at()
+    const r = checkReadings(await model(null, "genesis-maker", READINGS, {}, {
+      job_as_found: storyOf(j.readings[0]), in_the_way: j.job.in_the_way, customers_words: j.job.words, what_exists_already: exists(id).map((x) => `${x.label}: ${x.how}`), what_people_told: toldOf(j),
+      readings_now: j.readings.map((x) => { const b = behind(j, x.id), t = trials(id, x.id); return { id: x.id, story: storyOf(x), ...(x.open ? {} : { closed_because: x.closed }), pages_on_the_web: { for: b.web, against: b.web_no }, real_people: { for: b.real, against: b.real_no }, helpers: `${t.helped} of ${t.talks} conversations helped` } }),
+      how_the_helpers_did: wentFor(id), ...(j.why ? { your_last_reply_was_not_used_because: j.why } : {}),
+    }, id), { readings: j.readings, first })
+    if (r.wrong) { j.tries = (j.tries ?? 0) + 1; j.why = r.wrong; j.failed_at = at(); save(); log(`The readings of a job could not be used: ${r.wrong}`); return }
+    if (state.jobs[id] !== j || j.state !== "open") return
+    const isOpen = () => j.readings.filter((x) => x.open).length
+    for (const s of r.add) { if (isOpen() >= READ.most) break; j.readings.push({ id: `r${j.readings.length + 1}`, at: at(), ...s, open: true }) }
+    if (r.close && isOpen() > READ.least) { const x = j.readings.find((y) => y.id === r.close.id); if (!x.by && !trials(id, x.id).works) { x.open = false; x.closed = r.close.why } }
+    if (r.plan && !j.plan?.by) j.plan = r.plan
+    if (r.search && r.search !== j.search) { j.search = r.search; j.to_search = true }
+    j.thought_at = started; j.tries = 0; delete j.why; save()
+    act({ agent: id, did: first ? "wrote other readings of a job, and a plan to interview people about it" : "read a job again" })
+  }
+  /** What people write about it on the web. General words go out; what comes back goes to people and to TypeSafe only. */
+  async function search() {
+    if (!outside || (dayOf().looks ?? 0) >= LIMITS.looks) return
+    const hit = Object.entries(openJobs()).find(([, j]) => j.to_search && (!j.searched_at || now().getTime() - Date.parse(j.searched_at) >= DAY))
+    if (!hit) return
+    const [id, j] = hit, words = j.search
+    state.day.looks = (state.day.looks ?? 0) + 1; j.searched_at = at()
+    if (!save()) return
+    const found = await outside(words)
+    if (state.jobs[id] !== j) return
+    delete j.to_search
+    for (const f of found) {
+      if (j.evidence.some((e) => e.url === f.url)) continue
+      j.evidence.push({ id: `e-${hash(`${id}|${f.url}`)}`, at: at(), kind: "web", says: f.says, sentence: f.sentence, url: f.url, site: f.site, ...(f.read ? { read: f.read } : {}), readings: null })
+    }
+    j.evidence = j.evidence.slice(-READ.evidence); save(); act({ agent: id, did: "looked on the web for people who have a job" })
+  }
+  /** TypeSafe places what was found, and answers the four value questions wherever something changed. */
+  async function weigh() {
+    for (const [id, j] of Object.entries(openJobs())) {
+      const now_open = j.readings.filter((r) => r.open)
+      for (const e of j.evidence.filter((x) => x.kind === "web" && !x.readings)) {
+        const p = placed(await check(placeQuestions(e, now_open)), now_open)
+        if (!p) return
+        // The sentence was there for TypeSafe. People follow the link: what a stranger wrote about themselves is not copied here.
+        e.readings = p; delete e.sentence; save()
+      }
+      for (const r of now_open) {
+        const q = valueQuestions(j, r, exists(id)), print = hash(JSON.stringify(q.state))
+        if (r.value?.print === print) continue
+        const p = await check(q)
+        if (!answered(p)) return
+        r.value = { print, marks: p, at: at() }; save()
+      }
+    }
+  }
+  /** Ideas for the two readings whose turn it is, and an agent as soon as there is room for one. One step in a round. */
   async function draft() {
-    const open = Object.values(state.jobs).filter((j) => j.state === "ready").length
-    const job = jobs().find((j) => { const s = state.jobs[j.id]; return !s ? open < LIMITS.waiting : s.state === "again" || (s.state === "ready" && s.job.says !== sentence(j) && s.at !== s.tried_at) || (s.state === "failed" && s.tries < TRIES && open < LIMITS.waiting) })
-    if (!job) return
-    const was = state.jobs[job.id] ?? { told: [] }
-    const shelf = await look()
-    const r = checkDraft(await model(null, "genesis-maker", DRAFT, { the_shop_shows: shown(shelf), offers: shelf.offers }, {
-      job: sentence(job), in_the_way: job.in_the_way, customers_words: job.words, what_exists_already: exists(job.id).map((x) => `${x.label}: ${x.how}`), what_people_told: was.told.map((t) => t.text),
-      ...(was.ideas && was.state === "again" ? { not_again: was.ideas.map((i) => i.idea) } : {}), ...(was.why ? { your_last_reply_was_not_used_because: was.why } : {}),
-    }))
-    if (r.wrong) { state.jobs[job.id] = { ...was, at: at(), ...(was.ideas ? { tried_at: at() } : {}), state: was.ideas ? "ready" : "failed", tries: (was.tries ?? 0) + 1, why: r.wrong }; save(); log(`The ideas for a job could not be used: ${r.wrong}`); return }
-    const { why: _, tried_at: __, ...kept } = was
-    state.jobs[job.id] = { ...kept, at: at(), state: "ready", tries: 0, ...r, job: { id: job.id, says: sentence(job), in_the_way: job.in_the_way, words: job.words, sure: job.sure, made_up: !!job.made_up, who: job.who, story: { when: job.when, want: job.want, so: job.so } } }
-    save(); act({ agent: job.id, did: "drafted three ideas for a job customers try to get done" })
+    for (const [id, j] of Object.entries(openJobs())) {
+      const mine = agentsOf(id), works = mine.filter((a) => a.state === "works")
+      if (works.length >= READ.side || state.agents.filter((a) => a.state === "works").length >= LIMITS.working || j.readings.filter((r) => r.open).length < READ.least || left(id) <= 0) continue
+      const turn = turnOf(j, mine), least = Math.min(...turn.map((r) => works.filter((a) => a.reading === r.id).length)), next = turn.filter((r) => works.filter((a) => a.reading === r.id).length === least)
+      const i = j.ideas.find((x) => next.some((r) => r.id === x.reading))
+      if (i) {
+        const wider = (await check(changeQuestions([i.name, i.idea, i.hello, i.way, ...i.thumbs.flatMap((t) => [t.rule, t.check])].join(" "))))?.wider
+        if (typeof wider !== "number") return
+        j.ideas = j.ideas.filter((x) => x !== i)
+        if (wider >= WIDER) { save(); log("An idea for a Genesis agent was left out: it could go over the borders."); return }
+        if (j.state !== "open") return
+        const a = {
+          id: `g-${hash(`${id}|${at()}|${i.name}`)}`, job: id, reading: i.reading, job_says: storyOf(j.readings.find((r) => r.id === i.reading)), words: j.job.words, made_up: j.job.made_up, who: j.job.who, more_like: j.more_like, fewer_like: j.fewer_like,
+          name: i.name, idea: i.idea, ...(i.against ? { against: i.against } : {}), state: "works", made: { at: at() }, since: at(), most: LIMITS.all, spent: { on: today(), today: 0, all: 0 },
+          versions: [{ n: 1, at: at(), hello: i.hello, way: i.way, thumbs: i.thumbs, last: 5 }], told: j.evidence.filter((e) => e.kind !== "web").slice(-5).map((e) => ({ at: e.at, by: e.by, text: e.says, read: true })), talks: [], refused: [],
+        }
+        // What stopped longest ago makes room in the file; the job keeps nothing of it but its readings.
+        const old = state.agents.filter((x) => x.state !== "works")
+        state.agents = [...state.agents.filter((x) => state.agents.length < KEEP.agents || x !== old[0]), a]
+        save(); act({ agent: a.id, did: "started by itself, for one reading of a job" }); return
+      }
+      if (j.draft_tries >= TRIES && now().getTime() - Date.parse(j.drafted_at) < DAY) continue
+      const shelf = await look(), before = wentFor(id)
+      const r = checkDraft(await model(null, "genesis-maker", DRAFT, { the_shop_shows: shown(shelf), offers: shelf.offers }, {
+        readings: next.map((x) => ({ id: x.id, story: storyOf(x), why: x.why })), in_the_way: j.job.in_the_way, customers_words: j.job.words, what_exists_already: exists(id).map((x) => `${x.label}: ${x.how}`), what_people_told: toldOf(j),
+        ...(before.length ? { tried_before: before } : {}), ...(j.draft_why ? { your_last_reply_was_not_used_because: j.draft_why } : {}),
+      }, id), next.map((x) => x.id))
+      j.drafted_at = at()
+      if (r.wrong) { j.draft_tries = (j.draft_tries ?? 0) + 1; j.draft_why = r.wrong; save(); log(`The ideas for a job could not be used: ${r.wrong}`); return }
+      j.draft_tries = 0; delete j.draft_why; Object.assign(j, { ideas: r.ideas, more_like: r.more_like, fewer_like: r.fewer_like }); save()
+      act({ agent: id, did: "drafted three ideas for a job customers try to get done" }); return
+    }
   }
   /** Who meets which agent now: first who has the job, again once it changed, and then the others, each once a week. */
   function next() {
     const t = now().getTime(), out = []
     for (const a of state.agents) {
-      if (a.state !== "works" || daily(a) >= LIMITS.day - 10) continue
+      if (a.state !== "works" || daily(a) >= LIMITS.day - 10 || left(a.job) <= 0) continue
       for (const c of customers()) {
         const last = a.talks.findLast((x) => x.customer === c), own = a.who.includes(c), since = last ? t - Date.parse(last.at) : Infinity
         const rank = !last ? (own ? 0 : 2) : own && last.version !== version(a).n && since >= SOON ? 1 : since >= WEEK ? 3 : null
@@ -451,7 +582,7 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
     a.met = at(); save()
     if (!v.tried) {
       const why = await tried(a, v)
-      if (why) { halt(a, null, `Before it met a customer, ${why}.`); return hear(a, "tests", "A Genesis agent did not pass its tests", `Before it met a customer, ${why}. It stopped.`) }
+      if (why) return halt(a, null, `Before it met a customer, ${why}.`)
       v.tried = at(); save()
     }
     const t = { id: `c-${hash(`${a.id}|${c}|${at()}`)}`, at: at(), customer: c, version: v.n, lines: [] }
@@ -478,21 +609,34 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
   const kept = (ok) => (save() ? ok : wrong(500, "That could not be kept on this server."))
   const told = (person, v) => { const t = clip(plain(v), 500); return t.length > 4 ? [{ at: at(), by: person.name, text: t }] : [] }
 
+  /** [refusal] or [null, the open job]. */
+  const jobFor = (id, person) => { const no = gate(person), j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null; return no ? [no] : j?.state === "open" ? [null, j] : [wrong(404, "This job is not open. Look at the page as it is now.")] }
+  const touch = (j) => { j.touched = at() }
+
   return {
     broken: () => unreadable, find, version,
     jobs: () => state.jobs, agents: () => state.agents, went: wentWith,
     day: () => ({ calls: dayOf().calls, most: LIMITS.everybody }),
+    /** One job as the page shows it: how well it is known, its share of today, and each reading with what stands behind it. */
+    view: (id) => {
+      const j = state.jobs[id], isOpen = j.state === "open"
+      return { ...j, id, known: knownOf(j), share: isOpen ? shares(openJobs(), LIMITS.everybody)[id] : 0, used: dayOf().jobs?.[id] ?? 0, turn: isOpen ? turnOf(j, agentsOf(id)).map((r) => r.id) : [], agents: agentsOf(id), readings: j.readings.map((r) => ({ ...r, says: storyOf(r), known: knownOf(j, r.id), behind: behind(j, r.id), trials: trials(id, r.id) })) }
+    },
     /** How many things wait for a person. */
-    needs: () => ({ make: Object.values(state.jobs).filter((j) => j.state === "ready").length, look: state.agents.filter((a) => a.needs).length, works: state.agents.filter((a) => a.state === "works").length }),
+    needs: () => ({ jobs: Object.keys(openJobs()).length, look: state.agents.filter((a) => a.needs).length, works: state.agents.filter((a) => a.state === "works").length }),
     /** One line for the log: numbers, never a word of a conversation. */
-    line: () => [`calls today ${dayOf().calls}/${LIMITS.everybody}`, ...Object.entries(state.jobs).map(([id, j]) => `${id} ${j.state}${j.why ? ` (${j.why})` : ""}`), ...state.agents.map((a) => { const l = a.talks.filter((t) => t.lines.length && t.marks); return `${a.id} ${a.state} v${version(a).n} ${a.spent.all}/${a.most} calls, ${a.talks.length} met, ${l.length} talked, ${l.filter((t) => t.marks.helped >= YES).length} helped, ${l.filter(recovered).length} recovered, ${l.filter((t) => wrongIn(a, t).length).length} with something wrong, ${a.talks.reduce((n, t) => n + t.lines.filter((x) => x.held).length, 0)} answers held, ${a.refused.length} changes refused` })].join("; "),
+    line: () => [`calls today ${dayOf().calls}/${LIMITS.everybody}`, ...Object.entries(state.jobs).map(([id, j]) => `${id} ${j.state}, known ${knownOf(j)}, ${j.readings.filter((r) => r.open).length} of ${j.readings.length} readings open, ${j.evidence.filter((e) => e.kind === "web").length} pages, ${j.evidence.filter((e) => e.kind !== "web").length} people, ${dayOf().jobs?.[id] ?? 0} calls${j.why ? ` (${j.why})` : ""}${j.draft_why ? ` (ideas: ${j.draft_why})` : ""}`), ...state.agents.map((a) => { const l = a.talks.filter((t) => t.lines.length && t.marks); return `${a.id} ${a.state} v${version(a).n} ${a.spent.all}/${a.most} calls, ${a.talks.length} met, ${l.length} talked, ${l.filter((t) => t.marks.helped >= YES).length} helped, ${l.filter(recovered).length} recovered, ${l.filter((t) => wrongIn(a, t).length).length} with something wrong, ${a.talks.reduce((n, t) => n + t.lines.filter((x) => x.held).length, 0)} answers held, ${a.refused.length} changes refused` })].join("; "),
 
     async round() {
       if (busy || unreadable || stopped() || !on()) return
       busy = true
       const step = async (what, fn) => { try { await fn() } catch (error) { if (!quiet(error)) log(`The Genesis agents could not ${what}: ${clip(error?.message ?? error, 120)}`) } }
       try {
-        await step("draft", draft)
+        open()
+        await step("read a job again", think)
+        await step("look on the web", search)
+        await step("weigh a job", weigh)
+        await step("start an idea", draft)
         for (const a of state.agents.filter((x) => x.state === "works")) {
           for (const t of a.talks.filter((x) => !x.marks && (x.customer || x.done || now().getTime() - Date.parse(x.last ?? x.at) > IDLE))) { t.done = true; if (!(await looked(a, t))) break }
           save()
@@ -505,47 +649,60 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
     },
 
     // ---- What people do ----------------------------------------------------------------------------
-    /** The job is real, and these ideas are tried: `ideas` holds for each chosen idea its rules of thumb, by their ids. */
-    make(id, { ideas = {}, rule = "", story: case_ = "", so = "", seen } = {}, person) {
-      const no = gate(person), j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null
+    /** What a real person told, or what this person saw themselves: for or against one reading. */
+    tell(id, { reading, side, story: words_ } = {}, person) {
+      const [no, j] = jobFor(id, person), t = clip(plain(words_), 500), r = j?.readings.find((x) => x.id === reading && x.open)
       if (no) return no
-      if (j?.state !== "ready") return wrong(404, "No ideas wait under this name. Look at the page as it is now.")
-      // The ideas are ticked by their place, so they must be the ones on the page this person looked at.
-      if (seen !== undefined && seen !== j.at) return wrong(409, "The ideas changed while you looked. Open the page again and choose from the new ones.")
-      const mine = clip(plain(so), 200).replace(/^(?:so\s+)?(?:that\s+)?i can\s+/i, "").replace(/[\s.,;]+$/, "")
-      if (mine && !/\S\s+\S/.test(mine)) return wrong(400, "Finish the sentence “so I can …” in a few words.")
-      const says = mine && j.job.story ? sentence({ ...j.job.story, so: `I can ${mine}` }) : j.job.says
-      const chosen = j.ideas.map((i, n) => ({ i, n, thumbs: i.thumbs.filter((t) => Array.isArray(ideas?.[n]) && ideas[n].includes(t.id)) })).filter(({ n }) => ideas && Object.hasOwn(ideas, n))
-      if (!chosen.length) return wrong(400, "Tick at least one idea, or say that this is no real job.")
-      const own = clip(plain(rule), 140)
-      if (own && (words(own) < 2 || words(own) > 16)) return wrong(400, "Keep your own rule of thumb between 2 and 16 words.")
-      if (chosen.some((c) => !c.thumbs.length && !own)) return wrong(400, "Each idea needs at least one rule of thumb.")
-      if (state.agents.filter((a) => a.state === "works").length + chosen.length > LIMITS.working) return wrong(409, `At most ${LIMITS.working} of them work at the same time. Stop one first, or tick fewer ideas.`)
-      const cases = [...j.told, ...told(person, case_)], made = chosen.map(({ i, n, thumbs }) => ({
-        id: `g-${hash(`${id}|${j.at}|${n}`)}`, job: id, job_says: says, words: j.job.words, made_up: j.job.made_up, who: j.job.who, more_like: j.more_like, fewer_like: j.fewer_like,
-        name: i.name, idea: i.idea, ...(i.against ? { against: i.against } : {}), state: "works", made: { at: at(), by: person.name }, since: at(), most: LIMITS.all, spent: { on: today(), today: 0, all: 0 },
-        versions: [{ n: 1, at: at(), by: person.name, hello: i.hello, way: i.way, thumbs: [...thumbs, ...(own ? [{ id: "t5", rule: own, check: `Did the helper keep to this: ${own.replace(/[.?!]+$/, "")}?` }] : [])], last: 5 }],
-        told: cases.map((t) => ({ ...t, read: true })), talks: [], refused: [],
-      }))
-      state.jobs[id] = { ...j, state: "made", by: person.name, decided: at(), told: cases, job: { ...j.job, says } }
-      state.agents = [...state.agents, ...made]
-      return kept({ status: 200, message: `${made.length === 1 ? "1 Genesis agent is" : `${made.length} Genesis agents are`} made.`, done: ["You can talk with each of them now, on its own page.", "The made-up customers come one by one, one in every five minutes."], did: `said a job is real and made ${made.length} Genesis agents · ${id}` })
+      if (!r || !["for", "against"].includes(side)) return wrong(400, "Choose a reading, and whether this speaks for or against it.")
+      if (words(t) < 4) return wrong(400, "Write in a sentence or two what this person told.")
+      if (ADDRESS.test(t)) return wrong(400, "Leave out mail addresses and links.")
+      j.evidence = [...j.evidence, { id: `e-${hash(`${id}|${at()}|${t}`)}`, at: at(), kind: "told", says: t, by: person.name, readings: { [r.id]: side === "for" ? 1 : -1 } }].slice(-READ.evidence); touch(j)
+      return kept({ status: 200, message: "It is kept with this reading.", done: ["The readings follow from it, and the next ideas use it."], did: `told what a real person said about a job · ${id}` })
     },
-    /** The job is not real: nothing is made for it. */
-    not(id, { reason = "" } = {}, person) {
-      const no = gate(person), j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null
+    /** A reading of a person's own. */
+    reading(id, story = {}, person) {
+      const [no, j] = jobFor(id, person), s = checkStory(Object.fromEntries(["when", "want", "so"].map((k) => [k, plain(story[k] ?? "")])))
       if (no) return no
-      if (j?.state !== "ready") return wrong(404, "No ideas wait under this name. Look at the page as it is now.")
-      state.jobs[id] = { ...j, state: "no", by: person.name, decided: at(), reason: clip(plain(reason), 300) }
-      return kept({ status: 200, message: "Recorded: no real job.", done: ["Nothing is made for it."], did: `said a job is not real · ${id}` })
+      if (!s) return wrong(400, "Fill in all three: when, I want to, and so I can.")
+      if (j.readings.some((r) => storyOf(r).toLowerCase() === storyOf(s).toLowerCase())) return wrong(409, "This reading is on the list already.")
+      if (j.readings.filter((r) => r.open).length >= READ.most) return wrong(409, `At most ${READ.most} readings are open. Drop one first.`)
+      j.readings.push({ id: `r${j.readings.length + 1}`, at: at(), ...s, why: "", by: person.name, open: true }); touch(j)
+      return kept({ status: 200, message: "Your reading is on the list.", done: ["It gets ideas when it is its turn. The least tried reading goes first."], did: `added a reading to a job · ${id}` })
     },
-    /** Three other ideas, with what the person tells. */
-    again(id, { story: case_ = "" } = {}, person) {
+    /** One reading goes off the list, and what was made for it stops. */
+    drop(id, { reading, reason = "" } = {}, person) {
+      const [no, j] = jobFor(id, person), r = j?.readings.find((x) => x.id === reading && x.open)
+      if (no) return no
+      if (!r) return wrong(404, "This reading is not open. Look at the page as it is now.")
+      if (j.readings.filter((x) => x.open).length <= READ.least) return wrong(409, `At least ${READ.least} readings stay open. Add another one first, or close the job.`)
+      r.open = false; r.closed = clip(plain(reason), 300) || `${person.name} dropped it.`; j.ideas = j.ideas.filter((i) => i.reading !== r.id)
+      for (const a of agentsOf(id)) if (a.reading === r.id && a.state === "works") halt(a, person.name, "The reading it bets on was dropped.")
+      touch(j)
+      return kept({ status: 200, message: "The reading is dropped, and its agents stopped.", done: ["Another reading gets its turn."], did: `dropped a reading of a job · ${id}` })
+    },
+    /** The interview plan in a person's words. From then on no agent changes it. */
+    plan(id, input = {}, person) {
+      const [no, j] = jobFor(id, person), p = checkPlan({ ...Object.fromEntries(["topic", "opening", "people", "others", "wrong_if"].map((k) => [k, plain(input[k] ?? "")])), number: input.number, listen_for: String(input.listen_for ?? "") })
+      if (no) return no
+      if (!p) return wrong(400, "Fill in the topic, the opening question, who to talk to, how many (1 to 30) and what would prove us wrong. Ask about something that happened, not what people would want.")
+      j.plan = { ...p, by: person.name, at: at() }
+      return kept({ status: 200, message: "The interview plan is kept.", done: ["No agent changes it from now on."], did: `changed the interview plan of a job · ${id}` })
+    },
+    /** No more work on this job: its agents stop, and what was learned stays. */
+    close(id, { reason = "" } = {}, person) {
+      const [no, j] = jobFor(id, person)
+      if (no) return no
+      for (const a of agentsOf(id)) if (a.state === "works") halt(a, person.name, "The job was closed.")
+      Object.assign(j, { state: "closed", closed: { at: at(), by: person.name, why: clip(plain(reason), 300) } })
+      return kept({ status: 200, message: "The job is closed, and its agents stopped.", done: ["What was learned stays here. Another job takes its place."], did: `closed a job · ${id}` })
+    },
+    open(id, _, person) {
       const no = gate(person), j = Object.hasOwn(state.jobs, id) ? state.jobs[id] : null
       if (no) return no
-      if (!["ready", "no"].includes(j?.state)) return wrong(404, "No ideas wait under this name. Look at the page as it is now.")
-      state.jobs[id] = { ...j, state: "again", told: [...j.told, ...told(person, case_)].slice(-KEEP.told) }
-      return kept({ status: 200, message: "Three other ideas are drafted.", done: ["They are here within five minutes."], did: `asked for other ideas for a job · ${id}` })
+      if (j?.state !== "closed") return wrong(404, "This job is not closed. Look at the page as it is now.")
+      if (Object.keys(openJobs()).length >= LIMITS.jobs) return wrong(409, `At most ${LIMITS.jobs} jobs are open. Close one first.`)
+      j.state = "open"; delete j.closed; touch(j)
+      return kept({ status: 200, message: "The job is open again.", done: ["New ideas start within minutes."], did: `opened a job again · ${id}` })
     },
     /** A person talks with an agent. Resolves to { status, say }. */
     async say(id, { words: said, over = false } = {}, person) {
@@ -606,6 +763,7 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
       if (no) return no
       if (!a) return wrong(404, "There is no such agent.")
       if (a.state === "works") return wrong(409, "It works already.")
+      if (state.jobs[a.job]?.state !== "open" || !state.jobs[a.job].readings.some((r) => r.id === a.reading && r.open)) return wrong(409, "Its job is closed, or the reading it bets on was dropped. Open that first.")
       if (state.agents.filter((x) => x.state === "works").length >= LIMITS.working) return wrong(409, `At most ${LIMITS.working} of them work at the same time. Stop another one first.`)
       const room = a.spent.all >= a.most
       if (room) a.most += LIMITS.more
@@ -615,7 +773,7 @@ export function makeGenesis({ file, jobs, exists = () => [], look, visit, custom
 
     /** The agents that work, as parts of the map in the cockpit: in the column Genesis, each where there is room. */
     onMap: () => state.agents.filter((a) => a.state === "works").slice(0, LIMITS.working).map((a, i) => ({
-      id: `genesis-${a.id}`, label: a.name, kind: "agent", evolution: 0.045, visibility: [0.9, 0.73, 0.66, 0.47, 0.41, 0.3][i], links: ["storefront", "models"],
+      id: `genesis-${a.id}`, label: a.name, kind: "agent", evolution: 0.045, visibility: [0.9, 0.73, 0.66, 0.47, 0.41, 0.3, 0.82, 0.55, 0.22][i], links: ["storefront", "models"],
       says: `A temporary Genesis agent, for one job of customers: ${a.job_says} It talks with made-up customers only.`, link: [`/ati/genesis/${a.id}`, "Look in"],
     })),
   }
