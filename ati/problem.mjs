@@ -62,7 +62,7 @@ export function checkStory(r) {
   if (Object.values(s).some((t) => t.length < 4 || ADDRESS.test(t)) || /^(?:not|no longer)\b/i.test(s.so)) return null
   return { ...s, so: `I can ${s.so}` }
 }
-const ASKS_WISH = /\b(?:would|could) you (?:like|use|want|pay|buy|try)\b|\bdo you want\b/i
+export const ASKS_WISH = /\b(?:would|could) you (?:like|use|want|pay|buy|try)\b|\bdo you want\b/i
 /** The interview plan in its form, or null. */
 export function checkPlan(p) {
   const t = (k, n = 300) => { const v = clip(p?.[k], n); return ADDRESS.test(v) ? "" : v }
