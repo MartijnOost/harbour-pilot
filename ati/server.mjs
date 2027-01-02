@@ -32,6 +32,8 @@ import { makeCustomers, WHO } from "./customers.mjs"
 import { makeJobs, visitLines } from "./customer-jobs.mjs"
 import { makeGenesis } from "./genesis.mjs"
 import { genesisPage, monitorPage } from "./genesis-page.mjs"
+import { makeInterviews } from "./interviews.mjs"
+import { interviewPage } from "./interview-page.mjs"
 import { customersPage, makeScore } from "./job-score.mjs"
 import { dashboard, TEAMS as DASHBOARD_TEAMS } from "./dashboard.mjs"
 import { specCheck } from "./spec-check.mjs"
@@ -1125,6 +1127,12 @@ const genesis = makeGenesis({
   check: (q) => opportunity.check(q), tell: (m) => sendMail({ kind: "triage", ...m }),
   act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
 })
+/** Talks with real people about such a job (interviews.mjs): behind the sign-in, and only the summary they agreed to is kept. */
+const interviews = makeInterviews({
+  jobs: () => genesis.openJobs(), may: (person) => genesis.mayTell(person), heard: (id, r) => genesis.heard(id, r), log: say,
+  ask: async (q) => (await callModel({ agent: "genesis", ...q, max_tokens: 2500 })).text, check: (q) => opportunity.check(q),
+  act: ({ agent, did }) => acts.add({ agent: "genesis", did: `${did} · ${agent}` }),
+})
 let genesisSaid = ""
 const genesisRound = async () => {
   if (READING_OPEN) return
@@ -1508,17 +1516,18 @@ createServer(async (req, res) => {
     }
     // The Genesis agents: the jobs that wait for a person, every agent, and the monitor of one (genesis-page.mjs).
     if (req.method === "GET" && (path === "/ati/genesis" || path.startsWith("/ati/genesis/"))) {
-      const a = path === "/ati/genesis" ? null : genesis.find(path.slice("/ati/genesis/".length))
-      if (!a && path !== "/ati/genesis") return send(404, { error: "There is no such agent." })
-      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, a ?? { jobs: genesis.jobs(), agents: genesis.agents(), day: genesis.day() })
+      const a = path === "/ati/genesis" ? null : genesis.find(path.slice("/ati/genesis/".length)), jobs = genesis.openJobs(), about = path.startsWith("/ati/genesis/talk/") ? path.slice("/ati/genesis/talk/".length) : null
+      const job = about && Object.hasOwn(jobs, about) ? { id: about, ...jobs[about] } : null
+      if (!a && !job && path !== "/ati/genesis") return send(404, { error: "There is no such agent." })
+      if (!String(req.headers.accept ?? "").includes("text/html")) return send(200, a ?? (job ? { id: job.id, plan: job.plan } : null) ?? { jobs: genesis.jobs(), agents: genesis.agents(), day: genesis.day() })
       const nonce = randomBytes(16).toString("base64")
       res.writeHead(200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       })
-      return res.end(a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
+      return res.end(job ? interviewPage(job, { style: DESK_STYLE, nonce }) : a ? monitorPage(a, genesis, { style: DESK_STYLE, nonce }) : genesisPage(genesis, { style: DESK_STYLE, nonce, works: !READING_OPEN, on: madeUp(), exists: existsFor }))
     }
-    if (req.method === "POST" && ["/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/close", "/ati/genesis/open", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say"].includes(path)) {
+    if (req.method === "POST" && ["/ati/genesis/tell", "/ati/genesis/reading", "/ati/genesis/drop", "/ati/genesis/plan", "/ati/genesis/close", "/ati/genesis/open", "/ati/genesis/told", "/ati/genesis/back", "/ati/genesis/stop", "/ati/genesis/start", "/ati/genesis/say", "/ati/genesis/interview"].includes(path)) {
       if (limited(ip, "ge", 40, 10 * 60e3)) return send(429, { error: "Too many tries. Wait a few minutes." })
       let raw = ""
       for await (const chunk of req) {
@@ -1527,6 +1536,10 @@ createServer(async (req, res) => {
       }
       let input
       try { input = JSON.parse(raw || "{}") ?? {} } catch { return send(400, { error: "Send it as JSON." }) }
+      if (path === "/ati/genesis/interview") {
+        const { did: _, status, message, ...more } = await interviews[input.what === "start" ? "start" : "step"](input, who(keyOf(req)))
+        return send(status, status === 200 ? { message, ...more } : { error: message })
+      }
       const person = who(keyOf(req)), r = await genesis[path.slice("/ati/genesis/".length)](String(input.id ?? "").slice(0, 40), input, person)
       if (r.did) byPerson(r.did, person)
       return send(r.status, r.status === 200 ? { message: r.message, done: r.done ?? [], ...(r.say ? { say: r.say, held: r.held } : {}) } : { error: r.message })

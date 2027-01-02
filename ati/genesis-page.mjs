@@ -29,9 +29,9 @@ const CSS = `
 #live{margin-bottom:14px}input[type=text]{display:block;width:100%;min-height:44px;padding:8px 12px;border-radius:8px;border:1px solid #3b4a44;background:#0f1211;color:#e9eeeb}.field{display:block;margin:12px 0 4px}.card+.card{margin-top:14px}
 .say{margin:0 0 8px;padding:8px 12px;border-radius:10px;max-width:46rem;border:1px solid #26302c;white-space:pre-wrap;overflow-wrap:anywhere}.say.it{background:#18241f;border-color:#2f5e49}.steps{list-style:none;margin:8px 0;padding:0}.step{margin:0 0 6px 12px;padding:2px 0 2px 12px;border-left:2px solid #2f5e49;font-size:14px;color:#a3b0aa;overflow-wrap:anywhere}.step.bad{border-color:#c98a2b}.k{color:#a3b0aa;font-size:13px}.talk{border-top:1px solid #26302c;padding:14px 0}.talk:first-child{border:0;padding-top:0}.marks{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.bar{height:8px;border-radius:4px;background:#222a27;overflow:hidden;margin:4px 0 8px}.bar i{display:block;height:100%;background:#4fd1a1}.needs{border-color:#8a6d2b}`
 
-const head = (title, sub, links) => `<header class="top"><div><span class="brand">${esc(title)}</span><span class="muted">${esc(sub)}</span></div>
+export const head = (title, sub, links) => `<header class="top"><div><span class="brand">${esc(title)}</span><span class="muted">${esc(sub)}</span></div>
 <div class="me"><span id="who" class="small soft">Not signed in.</span> ${links.map(([to, w]) => `<a class="small" href="${to}">${w}</a>`).join(" ")}</div></header>`
-const page = (title, style, body, nonce, script) => `<!doctype html>
+export const page = (title, style, body, nonce, script) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} · Harbour</title><style>${style}${CSS}</style></head>
 <body><div class="page">${body}</div>
@@ -80,7 +80,7 @@ ${field(`p-wrong-${k}`, "What would prove us wrong", p.wrong_if)}<div class="act
 function jobHtml(j, exists, g) {
   const k = esc(j.id), open = j.readings.filter((r) => r.open), gone = j.readings.filter((r) => !r.open), works = families(j.agents.filter((a) => a.state === "works")), stopped = j.agents.filter((a) => a.state !== "works").reverse()
   const one = (a) => agentHtml(a, g, open.findIndex((r) => r.id === a.reading) + 1)
-  const loose = j.evidence.filter((e) => e.kind === "web" && e.readings && !Object.keys(e.readings).length)
+  const fits_none = (e) => e.readings && !Object.keys(e.readings).length, loose = j.evidence.filter((e) => e.kind === "web" && fits_none(e)), other = j.evidence.filter((e) => e.kind !== "web" && (!e.readings || fits_none(e)))
   return `<article class="item" id="j-${k}"><div class="meta">${pill(j.known > 1 ? "green" : "amber", KNOWN[j.known])}<span class="muted">Today: ${j.used} calls, its share is ${j.share}</span></div>
 <h3>${esc(j.readings[0].says)}</h3>
 <dl class="parts"><dt>In the way</dt><dd>${esc(j.job.in_the_way)}</dd><dt>The customer's words</dt><dd>${j.job.words.length ? j.job.words.map((w) => `“${esc(w)}”`).join("<br>") : "None: it rests on what the customer did."}${j.job.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>
@@ -90,7 +90,8 @@ ${open.map((r, i) => readingHtml(j, r, i + 1)).join("\n")}
 <div class="box"><p><strong>There is no job here.</strong></p><p class="small muted">This one always stays on the list. ${j.known > 1 ? "Real people told about the problem, which speaks against it." : "No real person has told about the problem yet, so it may still be true."}</p></div>
 ${loose.length ? `<details><summary class="small">Found on the web, fits none of these: ${loose.length}</summary><p class="small muted">It may point to another job.</p><ul class="notes small">${loose.map((e) => `<li>${esc(e.says)} <a href="${esc(e.url)}" rel="noopener noreferrer">${esc(e.site)}</a></li>`).join("")}</ul></details>` : ""}
 ${gone.length ? `<details><summary class="small">Dropped readings: ${gone.length}</summary><ul class="notes small">${gone.map((r) => `<li>${esc(r.says)} <span class="muted">${esc(r.closed)}</span></li>`).join("")}</ul></details>` : ""}
-${planHtml(k, j.plan)}</section>
+${other.length ? `<p class="small"><strong>Told by real people, and not placed with a reading</strong></p><ul class="notes small">${other.map((e) => `<li>“${esc(e.says)}” <span class="muted">${e.readings ? "It fits none of these, so it may point to another one." : "TypeSafe places it within minutes."}</span></li>`).join("")}</ul>` : ""}
+${planHtml(k, j.plan)}${j.plan ? `<p><a class="btn plain" href="/ati/genesis/talk/${k}">Talk with a real person about it</a></p>` : ""}</section>
 <section><h4>The solutions: what is being tried now?</h4>
 ${works.length ? works.slice(0, 4).map(one).join("\n") + (works.length > 4 ? `<details><summary class="small">And ${count(works.length - 4, "more agent", "more agents")} at work</summary>${works.slice(4).map(one).join("\n")}</details>` : "") : '<p class="small muted">None yet. Ideas start by themselves, within minutes after there is a second reading.</p>'}
 ${stopped.length ? `<details><summary class="small">Tried and stopped: ${stopped.length}</summary>${stopped.slice(0, 12).map((a) => agentHtml(a, g)).join("\n")}</details>` : ""}

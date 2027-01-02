@@ -172,7 +172,7 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - No idea meets a real customer before real people told about the problem and a person said yes (Martijn, 149). There is no way for it in the code.
 - Only what a person fills in as told by a real person counts as real. Pages from the web stand next to it, made-up customers never count. What a stranger wrote goes to TypeSafe and to people, never to a model, and the sentence itself is not kept: it may say something personal.
 - The function that reads outside has a second set of questions for this (`about: "people"`), put on AWS by hand on 2 Jan 2027; version 1 there is the one from before.
-- The interview plan follows Bob Moesta: one time that really happened, never what somebody would want. `checkPlan` refuses an opening question that asks for a wish. Agents may ask real people about the problem once the team says yes, and offer help only after real people told about it (Martijn, 163 a, 2 Jan 2027). Nothing in the code does that yet: how they talk with people is his choice first. Once a person changed the plan, no agent does.
+- The interview plan follows Bob Moesta: one time that really happened, never what somebody would want. `checkPlan` refuses an opening question that asks for a wish. Agents may ask real people about the problem once the team says yes, and offer help only after real people told about it (Martijn, 163 a, 2 Jan 2027). See the next section. Once a person changed the plan, no agent does.
 - The borders are in code and in `BORDERS`, and the two say the same. An agent changes its own words, way of working and rules of thumb, never a border. What it asks beyond them goes to a person (`room`).
 - It talks with made-up customers and with people who are signed in, never with a real customer. It gets what the shop shows and nothing else: no login, no key, no answer key. An order a made-up customer places with it never reaches the shop, and the opportunity agent does not read those visits.
 - An answer goes out only after code and TypeSafe let it pass. Without TypeSafe there is a fixed sentence. Prices and totals come from code.
@@ -191,6 +191,16 @@ Rules learned from mistakes made here. Each one cost a fix; follow them before o
 - People hear by mail when one keeps helping or asks for more room, at most three mails a day. The log has one line, "Genesis agents:", with numbers and never a word of a conversation.
 - Not on the guest copy. The switch for made-up customers on the card "What we watch" stops them too.
 - On 1 Jan 2027 the instructions were tried on the live model outside the server; TypeSafe could not be asked from there. Look at how many answers it holds on the live page before its questions change.
+
+## Agents that talk with real people (2 Jan 2027)
+- `ati/interviews.mjs`, page `/ati/genesis/talk/<job>` (`ati/interview-page.mjs`). Two ways on one engine (Martijn, 166 a): the agent asks alone, or it sits next to somebody who asks and suggests the next question from their notes.
+- Only behind the sign-in, for who may steer the Genesis agents. Nobody else gets a link before Martijn tried it and said yes (167 a, 169). Before that, the privacy page needs its line: that is the site's stream.
+- It says first that it is AI, in code's own words (`HELLO`): EU law asks for it since 2 August 2026.
+- Kept is only the summary the person agreed to, without a name (168 a). The conversation is never written to a file or a log, and is gone after a yes, a no, an hour or a restart. Do not add a place where it stays.
+- The agent that asks gets the topic and what to listen for, never our readings of the job: it would lead people to them.
+- Each question passes code and TypeSafe (`askQuestions`): it leads to nothing, pries for nothing and asks for no wish. Otherwise, and without TypeSafe or the model, a fixed question goes out.
+- What was kept goes to the job as told by a real person; TypeSafe says for which reading it speaks (`weigh`), not the person and not the agent.
+- On the live model (2 Jan 2027) the summary kept a first name and a shop's name until the instruction held an example of leaving them out. Try that again when the instruction changes.
 
 ## The stop button (27 Dec 2026)
 - One button in the control room stops every agent (`ati/stop.mjs`). It is held where every agent has to pass: `callModel`, `session` (the shop), the relay, `triage.choose`, the server's door and the QA agent's start. A new agent goes through these; a new way out gets `goOn`.

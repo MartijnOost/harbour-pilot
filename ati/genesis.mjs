@@ -515,7 +515,7 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
   /** How the agents for one reading did: from their conversations, never from what they say of themselves. */
   const trials = (id, r) => { const l = agentsOf(id).filter((a) => a.reading === r), t = l.flatMap((a) => a.talks.filter((x) => x.lines.length && x.marks)); return { agents: l.length, works: l.filter((a) => a.state === "works").length, talks: t.length, helped: t.filter((x) => x.marks.helped >= YES).length } }
   const wentFor = (id) => agentsOf(id).slice(-12).map((a) => { const t = a.talks.findLast((x) => x.marks && (!x.lines.length || x.marks.helped <= NO)); return { idea: a.idea, bets_on: a.reading, went: wentWith(a, version(a).n), ...(a.stopped ? { stopped: a.stopped.why } : {}), ...(t ? { one_that_went_wrong: clip(inLines(steps(t, helloOf(a, t))).join(" "), 900) } : {}) } })
-  const toldOf = (j) => j.evidence.filter((e) => e.kind !== "web").slice(-10).map((e) => ({ told: e.says, ...Object.fromEntries(Object.entries(e.readings).map(([id, n]) => [n > 0 ? "for" : "against", id])) }))
+  const toldOf = (j) => j.evidence.filter((e) => e.kind !== "web").slice(-10).map((e) => ({ told: e.says, ...Object.fromEntries(Object.entries(e.readings ?? {}).map(([id, n]) => [n > 0 ? "for" : "against", id])) }))
 
   /** The problem, read again: when something happened to the job, and otherwise once a day when there were conversations. */
   async function think() {
@@ -559,8 +559,8 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
   async function weigh() {
     for (const [id, j] of Object.entries(openJobs())) {
       const now_open = j.readings.filter((r) => r.open)
-      for (const e of j.evidence.filter((x) => x.kind === "web" && !x.readings)) {
-        const p = placed(await check(placeQuestions(e, now_open)), now_open)
+      for (const e of j.evidence.filter((x) => !x.readings)) {
+        const p = placed(await check(placeQuestions(e.sentence ? e : { ...e, sentence: e.says }, now_open)), now_open)
         if (!p) return
         // The sentence was there for TypeSafe. People follow the link: what a stranger wrote about themselves is not copied here.
         e.readings = p; delete e.sentence; save()
@@ -755,6 +755,15 @@ export function makeGenesis({ file, jobs, exists = () => [], outside = null, loo
       if (ADDRESS.test(t)) return wrong(400, "Leave out mail addresses and links.")
       j.evidence = [...j.evidence, { id: `e-${hash(`${id}|${at()}|${t}`)}`, at: at(), kind: "told", says: t, by: person.name, readings: { [r.id]: side === "for" ? 1 : -1 } }].slice(-READ.evidence); touch(j)
       return kept({ status: 200, message: "It is kept with this reading.", done: ["The readings follow from it, and the next ideas use it."], did: `told what a real person said about a job · ${id}` })
+    },
+    /** Who may hold a talk with a real person here (interviews.mjs), and what came of one: it has no name, and TypeSafe says for which reading it speaks. */
+    mayTell: (person) => gate(person),
+    openJobs,
+    heard(id, { says, via }) {
+      const j = openJobs()[id]
+      if (!j) return wrong(409, "This job was closed in the meantime, so nothing was kept.")
+      j.evidence = [...j.evidence, { id: `e-${hash(`${id}|${at()}|${says}`)}`, at: at(), kind: "told", says: clip(says, 700), by: via === "alone" ? "an agent that asked" : "somebody who asked, with an agent beside them", readings: null }].slice(-READ.evidence); touch(j)
+      return kept({ status: 200, message: "It is kept with the job, without a name. The conversation itself is gone." })
     },
     /** A reading of a person's own. */
     reading(id, story = {}, person) {
