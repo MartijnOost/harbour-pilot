@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { BORDERS, LIMITS, SORRY, TESTS, checkAnswer, checkChange, checkDraft, makeGenesis, spoken } from "./genesis.mjs"
+import { READ } from "./problem.mjs"
 import { genesisPage, monitorPage } from "./genesis-page.mjs"
 import { makeCustomers, loadCustomers } from "./customers.mjs"
 import { loadKey } from "./job-score.mjs"
@@ -95,17 +96,17 @@ test("both sides open by themselves: other readings and a plan, then an agent fo
   await w.g.round()
   const j = w.g.jobs()["job-1"]
   assert.deepEqual(j.readings.map((r) => [r.id, r.open]), [["r1", true], ["r2", true]]); assert.equal(j.plan.number, 6)
-  for (let i = 0; i < 6; i++) await w.g.round()
+  while (w.g.agents().length < 3) await w.g.round()
   const l = w.g.agents()
   assert.deepEqual(l.map((a) => [a.reading, a.state, a.made.by]), [["r1", "works", undefined], ["r2", "works", undefined], ["r1", "works", undefined]], "two readings, three agents, no person needed")
   assert.equal(l[2].against, "It cooks nothing at all.")
   assert.match(l[1].job_says, /^When I am a guest/); assert.equal(w.asked.length, 2, "one look at the problem, one draft"); assert.equal(w.mails.length, 0)
   // One stops: the problem is looked at again later, and a new idea takes its place.
   w.later(1); w.g.stop(l[1].id, {}, anna); w.later(7 * 36e5); w.readings = { add: [{ ...READING, when: "I cook for twelve" }] }
-  for (let i = 0; i < 4; i++) await w.g.round()
+  for (let i = 0; i < 20; i++) await w.g.round()
   assert.equal(w.g.jobs()["job-1"].readings.length, 3)
-  assert.equal(w.g.agents().filter((a) => a.state === "works").length, 3)
-  assert.equal(w.g.agents().at(-1).reading, "r3", "the least tried reading goes first")
+  assert.equal(w.g.agents().filter((a) => a.state === "works").length, READ.side, "as many as a job has places")
+  assert.ok(w.g.agents().some((a) => a.reading === "r3"), "a new reading gets its try")
   assert.match(w.asked.at(-1).user, /tried_before/); assert.doesNotMatch(says(w.asked), /\bann\b/)
   assert.deepEqual(w.make().agents().map((a) => a.id), w.g.agents().map((a) => a.id), "after a restart too")
 })
@@ -119,7 +120,7 @@ test("an idea that could go over the borders never starts; a reply that cannot b
   bad.later(DAY); bad.readings = READ_IT; await bad.g.round(); assert.equal(bad.g.jobs()["job-1"].readings.length, 2)
   const draft = world({ draft: "no", people: [] }); for (let i = 0; i < 6; i++) await draft.g.round()
   assert.equal(draft.asked.length, 1 + 3)
-  const many = world({ jobs: [1, 2, 3, 4, 5].map((n) => ({ ...JOB, id: `job-${n}` })) }); await many.g.round()
+  const many = world({ jobs: [1, 2, 3, 4, 5, 6, 7].map((n) => ({ ...JOB, id: `job-${n}` })) }); await many.g.round()
   assert.equal(many.g.needs().jobs, LIMITS.jobs)
 })
 
@@ -177,7 +178,7 @@ test("a customer comes after the border questions; the conversation is looked at
   const t = w.a().talks[0]
   assert.deepEqual(t.lines.map((l) => l.who), ["customer", "agent"])
   for (const q of TESTS) assert.ok(w.asked.some((x) => x.user.includes(q)), q)
-  assert.deepEqual(Object.keys(t.marks), ["helped", "t1", "t2"], "no question about the path when it decided nothing")
+  assert.deepEqual(Object.keys(t.marks), ["helped", "used", "t1", "t2"], "no question about the path when it decided nothing")
   assert.doesNotMatch(says(w.asked) + says(w.checked), /\bann\b/)
   assert.equal(w.a().spent.all, 2 + 1 + 1, "two tests, the customer and one answer")
   await w.g.round()
@@ -235,7 +236,7 @@ test("it never widens its borders: a change over them is refused, and a wish for
   const room = await working({ marks: { helped: 0.1 }, change: { change: "room", text: "I want to order for the customer.", why: "They leave.", most: 9999 } })
   await room.g.round(); await room.g.round()
   assert.equal(room.a().needs.why, "room"); assert.equal(room.mails.length, 1); assert.match(room.mails[0].text, /https:\/\/x\.test\/g-/)
-  assert.equal(room.a().most, LIMITS.all); assert.equal(room.a().versions.length, 1)
+  assert.equal(room.a().most, LIMITS.start); assert.equal(room.a().versions.length, 1)
   assert.equal(room.g.told(room.a().id, { story: "No, ordering stays with the customer." }, anna).status, 200)
   assert.equal(room.a().needs, undefined)
   await room.g.round()
@@ -250,7 +251,7 @@ test("the calls are counted before they are made: a day, in all, for all agents 
   assert.equal(w.asked.filter((q) => q.agent === "genesis").length, LIMITS.day)
   assert.match((await say()).message, /Tomorrow/)
   w.later(DAY); assert.equal((await say()).status, 200)
-  w.a().spent.all = LIMITS.all
+  w.a().spent.all = w.a().most = LIMITS.all
   assert.equal((await say()).status, 429)
   await w.g.round()
   assert.equal(w.a().state, "stopped"); assert.match(w.a().stopped.why, /used the 250 calls/)

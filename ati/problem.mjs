@@ -22,7 +22,7 @@ const end = (t) => clip(t, 260).replace(/[\s.,;]+$/, "")
 const ADDRESS = /@|https?:|www\./i
 const json = (t) => { try { return JSON.parse(String(t).slice(String(t).indexOf("{"), String(t).lastIndexOf("}") + 1)) } catch { return null } }
 /** At most so many readings are open, at least so many stay, and so many get ideas at the same time (Martijn, 145). `side`: ideas next to each other for one job. */
-export const READ = { most: 5, least: 2, ideas: 2, side: 3, add: 3, evidence: 60 }
+export const READ = { most: 5, least: 2, ideas: 2, side: 8, add: 3, evidence: 60 }
 export const storyOf = (s) => `When ${end(s.when)}, I want ${end(s.want)}, so ${end(s.so)}.`
 
 export const READINGS = `A food retailer wants to understand one job that customers try to get done. Small helpers try solutions at the same time. You keep the problem open: you write other ways to read what happened, and a plan to interview people about it. You never say which reading is right or best.
@@ -35,7 +35,7 @@ New readings:
 - Each has exactly the keys "when", "want", "so" and "why".
 - Each new one could be true for the same visit, and would lead to quite other help. The same story in other words is no new reading.
 - Look from another side: another person in the same situation (the guest and not the host), another moment (the days before, or the day after), a smaller step, a wider goal, or what they do today that works well enough.
-- When a helper went wrong in an unexpected way, ask what the customer may have been after instead.
+- When a helper went wrong in an unexpected way, or was used for something else than it was made for, ask what the customer may have been after instead.
 - Stay with what was seen and told. Say nothing of somebody's health, belief or feelings that they did not say themselves.
 - The first time you write two or three. Later at most one, and none when nothing new was seen.
 - "close" may name one reading that what was told speaks against, with why. Never close one only because it was tried little.

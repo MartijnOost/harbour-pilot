@@ -7,7 +7,7 @@
  *
  * Everybody signed in with a role may look and talk. The team that owns the pages customers see steers, steps back and stops.
  */
-import { BORDERS, LIMITS } from "./genesis.mjs"
+import { BORDERS, LIMITS, SIZES, sizeOf, valued } from "./genesis.mjs"
 import { KNOWN, READ, VALUE } from "./problem.mjs"
 import { KINDS, NO, YES, outcome, steps } from "./trajectory.mjs"
 
@@ -16,6 +16,11 @@ const when = (at) => `${esc(String(at ?? "").slice(0, 16).replace("T", " "))} UT
 const count = (n, one, many) => `${n} ${n === 1 ? one : many}`
 const STATE = { works: ["green", "Works"], stopped: ["grey", "Stopped"] }
 const pill = (kind, words) => `<span class="pill ${kind}">${esc(words)}</span>`
+const DID = { started: ["grey", "Started"], variation: ["green", "Variation"], grew: ["green", "Grew"], stopped: ["amber", "Stopped"], surprise: ["amber", "Surprise"] }
+const worth = (a) => { const l = a.talks.filter((t) => t.customer && t.marks); return `${l.filter(valued).length} of ${count(l.length, "customer", "customers")} did something with it` }
+/** Who showed the most value first, and each variation right under the one it comes from. */
+const families = (l) => { const by = [...l].sort((x, y) => y.earned - x.earned), of = (a) => [a, ...by.filter((b) => b.parent?.id === a.id).flatMap(of)]; return by.filter((a) => !l.some((b) => b.id === a.parent?.id)).flatMap(of) }
+const family = (a) => (a.parent ? `<p class="small"><span class="muted">A variation of </span><a href="/ati/genesis/${esc(a.parent.id)}">${esc(a.parent.name)}</a><span class="muted">. Changed: </span>${esc(a.parent.changed)}</p>` : "")
 const MADE_UP = "Found in what made-up customers said and did. It does not show that real customers have this job."
 
 const CSS = `
@@ -73,7 +78,8 @@ ${field(`p-topic-${k}`, "Topic", p.topic)}${field(`p-opening-${k}`, "Opening que
 ${field(`p-wrong-${k}`, "What would prove us wrong", p.wrong_if)}<div class="acts">${button("plan", k, "Keep my changes")}</div></details>`
 }
 function jobHtml(j, exists, g) {
-  const k = esc(j.id), open = j.readings.filter((r) => r.open), gone = j.readings.filter((r) => !r.open), works = j.agents.filter((a) => a.state === "works"), stopped = j.agents.filter((a) => a.state !== "works").reverse()
+  const k = esc(j.id), open = j.readings.filter((r) => r.open), gone = j.readings.filter((r) => !r.open), works = families(j.agents.filter((a) => a.state === "works")), stopped = j.agents.filter((a) => a.state !== "works").reverse()
+  const one = (a) => agentHtml(a, g, open.findIndex((r) => r.id === a.reading) + 1)
   const loose = j.evidence.filter((e) => e.kind === "web" && e.readings && !Object.keys(e.readings).length)
   return `<article class="item" id="j-${k}"><div class="meta">${pill(j.known > 1 ? "green" : "amber", KNOWN[j.known])}<span class="muted">Today: ${j.used} calls, its share is ${j.share}</span></div>
 <h3>${esc(j.readings[0].says)}</h3>
@@ -86,7 +92,7 @@ ${loose.length ? `<details><summary class="small">Found on the web, fits none of
 ${gone.length ? `<details><summary class="small">Dropped readings: ${gone.length}</summary><ul class="notes small">${gone.map((r) => `<li>${esc(r.says)} <span class="muted">${esc(r.closed)}</span></li>`).join("")}</ul></details>` : ""}
 ${planHtml(k, j.plan)}</section>
 <section><h4>The solutions: what is being tried now?</h4>
-${works.length ? works.map((a) => agentHtml(a, g, open.findIndex((r) => r.id === a.reading) + 1)).join("\n") : '<p class="small muted">None yet. Ideas start by themselves, within minutes after there is a second reading.</p>'}
+${works.length ? works.slice(0, 4).map(one).join("\n") + (works.length > 4 ? `<details><summary class="small">And ${count(works.length - 4, "more agent", "more agents")} at work</summary>${works.slice(4).map(one).join("\n")}</details>` : "") : '<p class="small muted">None yet. Ideas start by themselves, within minutes after there is a second reading.</p>'}
 ${stopped.length ? `<details><summary class="small">Tried and stopped: ${stopped.length}</summary>${stopped.slice(0, 12).map((a) => agentHtml(a, g)).join("\n")}</details>` : ""}
 <p class="small muted">Before an idea may meet real customers, real people have to tell about the problem, and you have to say yes.</p></section></div>
 <details><summary><strong>Tell what a real person said</strong></summary>
@@ -101,9 +107,9 @@ ${open.length > READ.least ? `<label class="field small" for="d-of-${k}">Drop</l
 }
 function agentHtml(a, g, bets = 0) {
   const v = g.version(a), talked = a.talks.filter((t) => t.lines.length)
-  return `<div class="box" id="a-${esc(a.id)}"><p>${pill(...STATE[a.state])} <span class="muted small">Version ${v.n}</span></p>
-<p><strong><a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a></strong></p><p>${esc(a.idea)}</p>${a.against ? `<p class="small"><span class="muted">Against the others: </span>${esc(a.against)}</p>` : ""}<p class="small"><span class="muted">It bets on${bets ? ` reading ${bets}` : ""}: </span>${esc(a.job_says)}</p>
-<p class="small muted">${count(talked.length, "conversation", "conversations")} · version ${v.n}: ${esc(g.went(a, v.n))} · ${a.spent.all} of ${a.most} calls used</p>${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p class="small">${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}.` : "It stopped by itself."} ${esc(a.stopped.why)}</p>` : ""}</div>`
+  return `<div class="box" id="a-${esc(a.id)}"><p>${pill(...STATE[a.state])} ${pill(sizeOf(a) ? "green" : "grey", SIZES[sizeOf(a)][0])} <span class="muted small">Version ${v.n}</span></p>
+<p><strong><a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a></strong></p><p>${esc(a.idea)}</p>${family(a)}${a.against ? `<p class="small"><span class="muted">Against the others: </span>${esc(a.against)}</p>` : ""}<p class="small"><span class="muted">It bets on${bets ? ` reading ${bets}` : ""}: </span>${esc(a.job_says)}</p>
+<p class="small muted">${count(talked.length, "conversation", "conversations")} · ${worth(a)} · version ${v.n}: ${esc(g.went(a, v.n))} · ${a.spent.all} of ${a.most} calls used</p>${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p class="small">${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}.` : "It stopped by itself."} ${esc(a.stopped.why)}</p>` : ""}</div>`
 }
 
 export function genesisPage(g, { style = "", nonce = "", works = true, on = true, exists = () => [] } = {}) {
@@ -114,6 +120,7 @@ export function genesisPage(g, { style = "", nonce = "", works = true, on = true
 <p class="soft">Agents work on both sides of a job at the same time. On one side they keep asking what customers are really after. On the other, small agents try something and learn from every conversation. Each side changes the other, and you steer at any moment.</p>
 ${works ? on ? "" : "<p><strong>They do not work at the moment:</strong> the card “What we watch” does not count the made-up customers.</p>" : "<p>On this copy the Genesis agents do not work.</p>"}${g.broken() ? "<p><strong>The file with the Genesis agents cannot be read, so none of them works.</strong></p>" : ""}
 <p class="small muted">Today: ${day.calls} of at most ${day.most} calls to the model for all of them together. Every open job gets the same share. TypeSafe answers four questions on what a job is worth to people; the answers are there to read, and steer nothing.</p></section>
+<section class="card"><h2>What happened last</h2><p class="sub">An agent starts with ${LIMITS.start} calls to the model. Each conversation in which TypeSafe sees value, over all its steps, earns it ${LIMITS.earn} more. One that earns nothing stops. One that grew may make a variation of itself, with one thing changed.</p>${g.events().length ? `<ul class="notes">${g.events().map((e) => `<li>${pill(...DID[e.kind])} <span class="muted small">${when(e.at)}</span> <a href="/ati/genesis/${esc(e.id)}">${esc(e.name)}</a>: ${esc(e.says)}</li>`).join("")}</ul>` : '<p class="muted">Nothing yet.</p>'}</section>
 ${open.length ? open.map((j) => `<section class="card">${jobHtml(j, exists(j.id), g)}</section>`).join("\n") : '<section class="card"><p class="muted">The opportunity agent opens a job when it is sure enough that customers try to get it done.</p></section>'}
 ${closed.length ? `<section class="card"><h2>Closed jobs</h2>${closed.map((j) => { const k = esc(j.id); return `<div class="box"><p>${esc(j.readings[0].says)} <span class="muted">${esc(j.closed.by)}${j.closed.why ? `: ${esc(j.closed.why)}` : ""}</span></p>${j.agents.length ? `<p class="small muted">${count(j.agents.length, "agent was", "agents were")} tried: ${j.agents.map((a) => `<a href="/ati/genesis/${esc(a.id)}">${esc(a.name)}</a>`).join(", ")}</p>` : ""}<div class="acts">${button("open", k, "Open it again")}</div><p id="said-${k}" class="said" role="status" hidden></p></div>` }).join("\n")}</section>` : ""}`, nonce, `
   const DOING = { tell: "Telling…", reading: "Adding…", drop: "Dropping…", plan: "Keeping…", close: "Closing…", open: "Opening…" };
@@ -131,10 +138,10 @@ ${closed.length ? `<section class="card"><h2>Closed jobs</h2>${closed.map((j) =>
 const SAID = ["shown", "message", "answer", "recovery", "fallback"]
 function talkHtml(t, a) {
   const rule = (k) => a.versions.flatMap((v) => v.thumbs).findLast((x) => x.id === k)?.rule ?? k
-  return `<div class="talk"><p class="small muted">${when(t.at)} · ${t.customer ? "a made-up customer" : esc(t.person)} · version ${t.version}</p>
+  return `<div class="talk"><p class="small muted">${when(t.at)} · ${t.customer ? "a made-up customer" : esc(t.person)} · version ${t.version}${t.earned ? ` · earned ${LIMITS.earn} calls` : ""}</p>
 <ol class="steps">${steps(t, a.versions.find((v) => v.n === t.version)?.hello).map((x) => `<li class="${SAID.includes(x.kind) ? `say${x.kind === "message" ? "" : " it"}` : x.kind === "failure" ? "step bad" : "step"}"><span class="k">${x.n}. ${esc(KINDS[x.kind])}</span> ${esc(x.text)}${x.kind === "fallback" ? `\n<span class="small muted">Its own answer was held: ${esc(t.lines.find((l) => l.held && l.text === x.text)?.held)}.</span>` : ""}</li>`).join("\n")}</ol>
 <p class="small"><strong>How it ended:</strong> ${esc(outcome(t))}.</p>
-${t.marks && t.lines.length ? `<p class="marks">${Object.entries(t.marks).map(([k, p]) => pill(held(p)[0], `${k === "helped" ? "Closer to the job" : k === "path" ? "Each step followed" : rule(k)}: ${held(p)[1]}`)).join(" ")}</p>` : t.lines.length ? '<p class="small muted">Not looked at yet.</p>' : ""}</div>`
+${t.marks && t.lines.length ? `<p class="marks">${Object.entries(t.marks).map(([k, p]) => pill(held(p)[0], `${k === "helped" ? "Closer to the job" : k === "used" ? "The customer did something with it" : k === "path" ? "Each step followed" : rule(k)}: ${held(p)[1]}`)).join(" ")}</p>` : t.lines.length ? '<p class="small muted">Not looked at yet.</p>' : ""}</div>`
 }
 function changeHtml(a, v, i, g) {
   const was = a.versions[i - 1]
@@ -152,6 +159,10 @@ function liveHtml(a, g) {
 ${a.needs ? `<p>${pill("amber", "Needs you")} ${esc(a.needs.says)}</p>` : ""}${a.stopped ? `<p><strong>${a.stopped.by ? `Stopped by ${esc(a.stopped.by)}` : "It stopped by itself"}</strong>, ${when(a.stopped.at)}. ${esc(a.stopped.why)}</p>` : ""}</section>
 <section class="card"><h2>The reading it bets on</h2><p class="rule">${esc(a.job_says)}</p>
 <dl class="parts"><dt>It rests on</dt><dd>${a.words.length ? a.words.map((w) => `“${esc(w)}”`).join("<br>") : "What a customer did."}${a.made_up ? `<br><span class="muted">${MADE_UP}</span>` : ""}</dd>${a.against ? `<dt>Against the others</dt><dd>${esc(a.against)}</dd>` : ""}<dt>More visits like</dt><dd>${esc(a.more_like)}</dd><dt>Fewer visits like</dt><dd>${esc(a.fewer_like)}</dd><dt>Started</dt><dd>By itself, ${when(a.made.at)}</dd>${a.told.length ? `<dt>What people told it</dt><dd>${a.told.map((t) => `“${esc(t.text)}” <span class="muted">${esc(t.by)}</span>`).join("<br>")}</dd>` : ""}</dl></section>
+<section class="card"><h2>How it grows</h2><p>${pill(sizeOf(a) ? "green" : "grey", SIZES[sizeOf(a)][0])} ${worth(a)}.</p>
+<p class="small muted">It started with ${LIMITS.start} calls. Each conversation with value earns it ${LIMITS.earn} more, up to ${LIMITS.all}: the customer came closer to the job, did something with what it gave, and its steps did not go astray. TypeSafe answers that. With ${SIZES[1][1]} such conversations it may make a variation of itself, with ${SIZES[2][1]} a second one.</p>
+${a.parent ? `<dl class="parts"><dt>A variation of</dt><dd><a href="/ati/genesis/${esc(a.parent.id)}">${esc(a.parent.name)}</a>${g.find(a.parent.id) ? ` <span class="muted">· ${worth(g.find(a.parent.id))}</span>` : ""}</dd><dt>What changed</dt><dd>${esc(a.parent.changed)}</dd><dt>Why</dt><dd>${esc(a.parent.why)} <span class="muted">It comes from step ${a.parent.from.step} of a conversation: “${esc(a.parent.from.text)}”</span></dd><dt>It was wrong if</dt><dd>${esc(a.parent.wrong_if)}</dd></dl>` : ""}
+${g.variations(a.id).length ? `<p><strong>Its variations</strong></p><ul class="notes">${g.variations(a.id).map((b) => `<li>${pill(...STATE[b.state])} <a href="/ati/genesis/${esc(b.id)}">${esc(b.name)}</a>: ${esc(b.parent.changed)} <span class="muted">· ${worth(b)}</span></li>`).join("")}</ul>` : ""}</section>
 <section class="card"><h2>How it works now</h2><dl class="parts"><dt>It says first</dt><dd>“${esc(v.hello)}”</dd><dt>Its way of working</dt><dd>${esc(v.way)}</dd><dt>Rules of thumb</dt><dd><ul class="notes">${v.thumbs.map((t) => `<li>${esc(t.rule)} <span class="muted">· ${kept(t.id)}</span><br><span class="muted small">The check: ${esc(t.check)}</span></li>`).join("")}</ul></dd></dl></section>
 <section class="card"><h2>Its borders</h2><p class="sub">It cannot change these.</p><ul class="notes">${BORDERS.map((b) => `<li>${esc(b)}</li>`).join("")}<li>At most ${LIMITS.day} calls to the model a day, and ${a.most} in all.</li></ul>
 <p class="small">Used: ${a.spent.all} of ${a.most} in all, ${today} of ${LIMITS.day} today. What its made-up customers cost is in it.</p><div class="bar"><i style="width:${Math.min(100, Math.round(100 * a.spent.all / a.most))}%"></i></div></section>
